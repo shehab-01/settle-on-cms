@@ -5,6 +5,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
 from api.routers import test_router
+from api.routers.illegal_stay import router as illegal_stay_router
+from api.routers.visa import router as visa_router
+from api.routers.uploads import router as uploads_router
+from api.routers.indicators import router as indicators_router
+from api.routers.admin import router as admin_router
 
 
 class HealthCheck(BaseModel):
@@ -13,9 +18,9 @@ class HealthCheck(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create all tables on startup (safe to run repeatedly)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # Schema is owned by Alembic migrations (see backend/alembic).
+    # async with engine.begin() as conn:
+    #     await conn.run_sync(Base.metadata.create_all)
     print("Database connected")
     yield
     await engine.dispose()
@@ -43,6 +48,11 @@ app.add_middleware(
 )
 
 app.include_router(test_router.router, tags=["Test Router"])
+app.include_router(illegal_stay_router)
+app.include_router(visa_router)
+app.include_router(uploads_router)
+app.include_router(indicators_router)
+app.include_router(admin_router)
 
 
 @app.get("/", tags=["Root"])
