@@ -1,0 +1,110 @@
+"use client";
+
+import * as React from "react";
+
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { DataTable, type Column } from "@/components/common/data-table";
+import { getStudentList } from "@/lib/api/students";
+import { useUIStore } from "@/stores/ui-store";
+import type { StudentListRow } from "@/types/student";
+import { cn } from "@/lib/utils";
+
+const COLUMNS: Column[] = [
+  { header: "학번" },
+  { header: "이름" },
+  { header: "국적" },
+  { header: "학과" },
+  { header: "지도교수" },
+  { header: "담당자" },
+  { header: "최근 상담일" },
+  { header: "최근 로그인일" },
+  { header: "위험점수" },
+];
+
+const RISK_TONE: Record<StudentListRow["riskTone"], string> = {
+  high: "bg-red-lt text-red border-red-md",
+  mid: "bg-amber-lt text-amber-ink border-[#F5D78A]",
+  low: "bg-green-lt text-green border-[#B9E6C2]",
+};
+
+export function StudentsTable() {
+  const [rows, setRows] = React.useState<StudentListRow[]>([]);
+  const [query, setQuery] = React.useState("");
+  const openStudent = useUIStore((s) => s.openStudent);
+  const openRisk = useUIStore((s) => s.openRisk);
+
+  React.useEffect(() => {
+    getStudentList().then(setRows);
+  }, []);
+
+  const filtered = rows.filter((r) => {
+    const q = query.trim();
+    if (q && !r.id.includes(q) && !r.name.toLowerCase().includes(q.toLowerCase())) return false;
+    return true;
+  });
+
+  return (
+    <>
+      <div className="mb-[14px] flex flex-wrap items-center gap-[9px]">
+        <Select defaultValue="all">
+          <SelectTrigger className="w-auto min-w-[130px] text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" className="text-xs">전체 학적상태</SelectItem>
+            <SelectItem value="enrolled" className="text-xs">재학</SelectItem>
+            <SelectItem value="leave" className="text-xs">휴학</SelectItem>
+          </SelectContent>
+        </Select>
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="학번 또는 이름 검색"
+          className="min-w-[170px] flex-1 text-xs"
+        />
+      </div>
+
+      <DataTable
+        columns={COLUMNS}
+        rows={filtered}
+        renderRow={(r) => (
+          <>
+            <td>{r.id}</td>
+            <td>
+              <button
+                onClick={() => openStudent(r.id)}
+                className="font-bold text-blue hover:underline"
+              >
+                {r.name}
+              </button>
+            </td>
+            <td>{r.nation}</td>
+            <td>{r.dept}</td>
+            <td>{r.prof}</td>
+            <td>{r.staff}</td>
+            <td>{r.lastCounsel}</td>
+            <td>{r.lastLogin}</td>
+            <td>
+              <button
+                onClick={() => openRisk(r.id)}
+                className={cn(
+                  "inline-flex items-center gap-[5px] rounded-full border px-[10px] py-[3px] text-xs font-extrabold transition hover:brightness-95",
+                  RISK_TONE[r.riskTone],
+                )}
+              >
+                {r.score}점 ›
+              </button>
+            </td>
+          </>
+        )}
+      />
+    </>
+  );
+}

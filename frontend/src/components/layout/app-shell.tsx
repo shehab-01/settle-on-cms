@@ -1,0 +1,86 @@
+"use client";
+
+import * as React from "react";
+import { usePathname } from "next/navigation";
+
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { activeGroupFromPath } from "@/config/navigation";
+import { AppHeader } from "./app-header";
+import { PrimarySidebar } from "./primary-sidebar";
+import { SecondarySidebar } from "./secondary-sidebar";
+import { QuickActionFab } from "./quick-action-fab";
+import {
+  OnboardingDialog,
+  shouldAutoShowOnboarding,
+} from "./onboarding-dialog";
+import { StudentProfileDrawer } from "@/components/student/student-profile-drawer";
+import { RiskScoreModal } from "@/components/student/risk-score-modal";
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const activeGroup = activeGroupFromPath(pathname);
+  const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
+  const [onboardingOpen, setOnboardingOpen] = React.useState(false);
+
+  // auto-show onboarding on first visit (per browser)
+  React.useEffect(() => {
+    if (shouldAutoShowOnboarding()) {
+      const t = setTimeout(() => setOnboardingOpen(true), 600);
+      return () => clearTimeout(t);
+    }
+  }, []);
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden">
+      <AppHeader
+        onOpenMobileNav={() => setMobileNavOpen(true)}
+        onOpenHelp={() => setOnboardingOpen(true)}
+      />
+
+      <div className="flex flex-1 overflow-hidden">
+        {/* desktop rails */}
+        <div className="hidden md:block">
+          <PrimarySidebar />
+        </div>
+        {activeGroup && (
+          <div className="hidden md:block">
+            <SecondarySidebar group={activeGroup} />
+          </div>
+        )}
+
+        {/* main content — fades in on each navigation */}
+        <main className="flex-1 overflow-y-auto bg-background">
+          <div
+            key={pathname}
+            className="animate-in fade-in-0 slide-in-from-bottom-1 px-4 pb-11 pt-6 duration-150 md:px-7"
+          >
+            {children}
+          </div>
+        </main>
+      </div>
+
+      {/* mobile nav */}
+      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <SheetContent side="left" className="w-[300px] gap-0 p-0">
+          <SheetTitle className="sr-only">메뉴</SheetTitle>
+          <div className="flex h-full">
+            <PrimarySidebar onNavigate={() => setMobileNavOpen(false)} />
+            {activeGroup && (
+              <SecondarySidebar
+                group={activeGroup}
+                variant="sheet"
+                onNavigate={() => setMobileNavOpen(false)}
+              />
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* global overlays — openable from anywhere */}
+      <StudentProfileDrawer />
+      <RiskScoreModal />
+      <QuickActionFab />
+      <OnboardingDialog open={onboardingOpen} onOpenChange={setOnboardingOpen} />
+    </div>
+  );
+}

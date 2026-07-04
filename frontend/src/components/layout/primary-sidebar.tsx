@@ -1,0 +1,111 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ChevronRight } from "lucide-react";
+
+import {
+  primaryNav,
+  activeGroupFromPath,
+  type PrimaryItem,
+  type PhaseBadge,
+} from "@/config/navigation";
+import { cn } from "@/lib/utils";
+
+function PhaseBadgePill({ badge }: { badge: PhaseBadge }) {
+  return (
+    <span
+      className={cn(
+        "ml-1 rounded-full px-[7px] py-[1.5px] text-[9px] font-bold tracking-[.02em]",
+        badge.tone === "phase-b"
+          ? "bg-[#E0F4F8] text-[#0C7B93]"
+          : "bg-purple-lt text-purple",
+      )}
+    >
+      {badge.text}
+    </span>
+  );
+}
+
+type PrimarySidebarProps = {
+  /** fired after any nav click — used to close the mobile sheet */
+  onNavigate?: () => void;
+};
+
+export function PrimarySidebar({ onNavigate }: PrimarySidebarProps) {
+  const pathname = usePathname();
+  const activeGroup = activeGroupFromPath(pathname);
+
+  function isItemActive(item: PrimaryItem): boolean {
+    if (item.type === "link") return pathname === item.href;
+    if (item.type === "group") return activeGroup === item.id;
+    return false;
+  }
+
+  return (
+    <nav className="h-full w-[13rem] shrink-0 overflow-y-auto border-r border-slate-200 bg-white py-[14px]">
+      {primaryNav.map((section, si) => (
+        <div key={section.label}>
+          {section.divider && <div className="mx-[18px] my-[10px] h-px bg-slate-100" />}
+          <div
+            className={cn(
+              "px-[18px] pb-[7px] pt-4 text-[10px] font-bold uppercase tracking-[.08em] text-slate-400",
+              si === 0 && "pt-0.5",
+            )}
+          >
+            {section.label}
+            {section.badge && <PhaseBadgePill badge={section.badge} />}
+          </div>
+
+          {section.items.map((item) => {
+            const active = isItemActive(item);
+
+            if (item.type === "locked") {
+              return (
+                <div
+                  key={item.label}
+                  aria-disabled
+                  title="Phase 1-B/1-C에서 개발 예정입니다."
+                  className="relative flex cursor-not-allowed items-center px-[18px] py-2 text-[13px] font-medium text-slate-600 opacity-40"
+                >
+                  {item.label}
+                  {item.badge && (
+                    <span className="ml-auto rounded-full bg-purple-lt px-[7px] py-[1.5px] text-[9px] font-bold text-purple">
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+              );
+            }
+
+            const href = item.type === "link" ? item.href : item.basePath;
+
+            return (
+              <Link
+                key={item.label}
+                href={href}
+                onClick={onNavigate}
+                className={cn(
+                  "relative flex items-center px-[18px] py-2 text-[13px] font-medium text-slate-600 transition-colors",
+                  "hover:bg-slate-50 hover:text-slate-800",
+                  active &&
+                    "bg-blue-lt font-bold text-blue before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-blue before:content-['']",
+                )}
+              >
+                {item.label}
+                {item.type === "group" && (
+                  <ChevronRight
+                    className={cn(
+                      "ml-auto size-[13px] shrink-0",
+                      active ? "text-blue" : "text-slate-300",
+                    )}
+                  />
+                )}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}

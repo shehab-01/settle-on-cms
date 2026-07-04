@@ -1,0 +1,138 @@
+"use client";
+
+import * as React from "react";
+
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { SectionCard } from "@/components/common/section-card";
+import { FormField } from "@/components/common/form-field";
+import {
+  MessagePreviewModal,
+  type PreviewData,
+} from "@/components/common/message-preview-modal";
+
+const TARGETS = [
+  "미달자 전체 (327명)",
+  "미응시 (193명)",
+  "2급 (54명)",
+  "3급 (80명)",
+];
+const SCHEDULE = ["즉시 발송", "예약 발송"];
+const TIMES = ["즉시 발송", "09:00", "14:00"];
+const LANGS = ["한국어", "영어", "한국어+영어"];
+
+export function LangAlertForm() {
+  const [target, setTarget] = React.useState(TARGETS[0]);
+  const [schedule, setSchedule] = React.useState(SCHEDULE[0]);
+  const [time, setTime] = React.useState(TIMES[0]);
+  const [lang, setLang] = React.useState(LANGS[0]);
+  const [subject, setSubject] = React.useState(
+    "[한국어대] TOPIK 취득 안내 — 인증 기준 충족을 위해 참여해주세요",
+  );
+  const [content, setContent] = React.useState(
+    `안녕하세요. 강서대학교 국제처에서 TOPIK 성적이 인증 기준에 미달되고 있음을 안내드립니다.
+다음 시행일: 2026.07.19 (접수 마감: 2026.06.30)
+www.topik.go.kr / 문의: 02-2173-XXXX`,
+  );
+  const [previewOpen, setPreviewOpen] = React.useState(false);
+  const [preview, setPreview] = React.useState<PreviewData | null>(null);
+
+  const count = target.match(/(\d+명)/)?.[1] ?? "";
+
+  function openPreview() {
+    setPreview({
+      title: subject,
+      content,
+      target,
+      channels: [lang],
+      count: count ? `${count} 발송 예정` : "",
+      emergency: false,
+    });
+    setPreviewOpen(true);
+  }
+
+  return (
+    <>
+      <SectionCard title="TOPIK 취득 촉구 알림" className="mb-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <FormField label="발송 대상">
+            <Select value={target} onValueChange={setTarget}>
+              <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {TARGETS.map((t) => (
+                  <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+          <FormField label="발송 예약">
+            <Select value={schedule} onValueChange={setSchedule}>
+              <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {SCHEDULE.map((s) => (
+                  <SelectItem key={s} value={s} className="text-xs">{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+          <FormField label="발송 시각">
+            <Select value={time} onValueChange={setTime}>
+              <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {TIMES.map((t) => (
+                  <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+          <FormField label="안내 언어">
+            <Select value={lang} onValueChange={setLang}>
+              <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {LANGS.map((l) => (
+                  <SelectItem key={l} value={l} className="text-xs">{l}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+        </div>
+
+        <FormField label="제목" className="mt-3">
+          <Input value={subject} onChange={(e) => setSubject(e.target.value)} className="text-xs" />
+        </FormField>
+
+        <FormField label="내용" className="mt-3">
+          <Textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            className="min-h-[84px] text-xs leading-[1.6]"
+          />
+        </FormField>
+
+        <div className="mt-[14px] flex justify-end gap-2">
+          <button className="rounded-lg bg-slate-100 px-[14px] py-[6px] text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-200">
+            저장
+          </button>
+          <button
+            onClick={openPreview}
+            className="rounded-lg bg-slate-100 px-[14px] py-[6px] text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-200"
+          >
+            미리보기
+          </button>
+          <button className="rounded-lg bg-blue px-[14px] py-[6px] text-[11.5px] font-bold text-white transition hover:opacity-90">
+            즉시 발송{count ? ` (${count})` : ""}
+          </button>
+        </div>
+      </SectionCard>
+
+      <MessagePreviewModal open={previewOpen} onOpenChange={setPreviewOpen} data={preview} />
+    </>
+  );
+}

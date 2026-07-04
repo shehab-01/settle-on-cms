@@ -1,174 +1,195 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-mono: var(--font-geist-mono);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+/* ============================================================
+   SettleOn theme tokens
+   - shadcn token NAMES are preserved (components reference them)
+   - VALUES come from the original HTML palette
+   - dashboard palette (blue/slate/status tiers) is exposed below
+     via @theme inline so utilities like `text-slate-500`,
+     `bg-blue-lt`, `border-slate-200`, `bg-c-risk` work.
+   ============================================================ */
 
-  --font-sans: var(--font-inter), sans-serif;
-  --font-display: var(--font-inter), sans-serif;
-}
-
-/* Netflix Light Mode */
 :root {
-  --background: #F5F5F1;
-  --foreground: #141414;
-  --card: #FFFFFF;
-  --card-foreground: #141414;
-  --popover: #FFFFFF;
-  --popover-foreground: #141414;
-  --primary: #E50914;
-  --primary-foreground: #FFFFFF;
-  --secondary: #F0EFEB;
-  --secondary-foreground: #141414;
-  --muted: #F0EFEB;
-  --muted-foreground: #757575;
-  --accent: #F0EFEB;
-  --accent-foreground: #141414;
-  --destructive: #E50914;
-  --border: #E5E5E0;
-  --input: #E5E5E0;
-  --ring: #E50914;
-  --radius: 0.5rem;
+  --radius: 0.75rem; /* --r: 12px  |  --r-sm derives to 8px */
 
-  /* Chart colors */
-  --chart-1: #E50914;
-  --chart-2: #F5831A;
-  --chart-3: #F7C948;
-  --chart-4: #36A94D;
-  --chart-5: #1D70E0;
+  /* ---- shadcn base tokens ---- */
+  --background: #f8f9fb; /* slate-50 : app canvas */
+  --foreground: #1d2939; /* slate-800 */
+  --card: #ffffff;
+  --card-foreground: #101828; /* slate-900 */
+  --popover: #ffffff;
+  --popover-foreground: #1d2939;
+  --primary: #3b5bdb; /* blue */
+  --primary-foreground: #ffffff;
+  --secondary: #f1f3f6; /* slate-100 */
+  --secondary-foreground: #344054; /* slate-700 */
+  --muted: #f1f3f6;
+  --muted-foreground: #667085; /* slate-500 */
+  --accent: #eef1fd; /* blue-lt */
+  --accent-foreground: #3b5bdb; /* blue */
+  --destructive: #d6336c; /* red */
+  --destructive-foreground: #ffffff;
+  --border: #e4e7ec; /* slate-200 */
+  --input: #e4e7ec;
+  --ring: #3b5bdb; /* blue */
 
-  /* Sidebar */
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #141414;
-  --sidebar-primary: #E50914;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #F5F5F1;
-  --sidebar-accent-foreground: #141414;
-  --sidebar-border: #E5E5E0;
-  --sidebar-ring: #E50914;
+  /* charts (recharts reads these via var(--chart-N)) */
+  --chart-1: #3b5bdb; /* blue */
+  --chart-2: #6741d9; /* purple */
+  --chart-3: #2f9e44; /* green */
+  --chart-4: #e8a317; /* amber */
+  --chart-5: #d6336c; /* red */
 
-  /* Resolve legacy --font-serif references → Inter */
-  --font-serif: var(--font-inter), sans-serif;
+  /* ---- shadcn sidebar tokens ---- */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #475467; /* slate-600 */
+  --sidebar-primary: #3b5bdb; /* blue */
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eef1fd; /* blue-lt */
+  --sidebar-accent-foreground: #3b5bdb;
+  --sidebar-border: #e4e7ec; /* slate-200 */
+  --sidebar-ring: #3b5bdb;
 
-  /* Netflix brand tokens */
-  --nf-red: #E50914;
-  --nf-dark: #141414;
-  --nf-bg: #F5F5F1;
-  --nf-surface: #FFFFFF;
-  --nf-muted: #757575;
-  --nf-border: #E5E5E0;
-  --nf-highlight: #FFF0F0;
+  /* ============================================================
+     Dashboard palette (from HTML :root). Kept as raw vars so we
+     can also expose them as utilities in @theme inline below.
+     ============================================================ */
+  --blue: #3b5bdb;      --blue-lt: #eef1fd;   --blue-md: #dce3fa;
+  --green: #2f9e44;     --green-lt: #effbf1;  --green-md: #d8f4dd;
+  --orange: #e8590c;    --orange-lt: #fff4ed; --orange-md: #ffe3d1;
+  --red: #d6336c;       --red-lt: #fdf1f5;    --red-md: #fbdde8;
+  --amber: #e8a317;     --amber-lt: #fefaec;
+  --purple: #6741d9;    --purple-lt: #f3f0fd;
 
-  /* Legacy tokens (keep for backward compat) */
-  --nutritrack-bg: #F5F5F1;
-  --nutritrack-primary: #E50914;
-  --nutritrack-neutral: #757575;
-  --nutritrack-text: #141414;
-  --nutritrack-highlight: #FFF0F0;
+  --slate-50: #f8f9fb;  --slate-100: #f1f3f6; --slate-200: #e4e7ec;
+  --slate-300: #d0d5dd; --slate-400: #98a2b3; --slate-500: #667085;
+  --slate-600: #475467; --slate-700: #344054; --slate-800: #1d2939;
+  --slate-900: #101828;
+
+  /* 4-tier certification status colors */
+  --c-safe: #2f9e44;    --c-watch: #e8a317;
+  --c-warning: #e8590c; --c-risk: #d6336c;
+
+  /* amber text (used a lot in HTML for caution copy) */
+  --amber-ink: #8a6306;
+
+  /* layout rail widths from HTML (--s1w / --s2w / --hh) */
+  --rail-primary: 13rem;   /* 208px */
+  --rail-secondary: 11.5rem; /* 184px */
+  --header-h: 3.5rem;      /* 56px */
 }
 
 .dark {
-  --background: #141414;
-  --foreground: #F5F5F1;
-  --card: #1F1F1F;
-  --card-foreground: #F5F5F1;
-  --popover: #1F1F1F;
-  --popover-foreground: #F5F5F1;
-  --primary: #E50914;
-  --primary-foreground: #FFFFFF;
-  --secondary: #2A2A2A;
-  --secondary-foreground: #F5F5F1;
-  --muted: #2A2A2A;
-  --muted-foreground: #A0A0A0;
-  --accent: #2A2A2A;
-  --accent-foreground: #F5F5F1;
-  --destructive: #E50914;
-  --border: rgba(255,255,255,0.1);
-  --input: rgba(255,255,255,0.15);
-  --ring: #E50914;
-  --sidebar: #1A1A1A;
-  --sidebar-foreground: #F5F5F1;
-  --sidebar-primary: #E50914;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #2A2A2A;
-  --sidebar-accent-foreground: #F5F5F1;
-  --sidebar-border: rgba(255,255,255,0.1);
-  --sidebar-ring: #E50914;
+  /* Placeholder dark theme — invert canvas, keep brand hues.
+     Refine later; light is the primary target for this product. */
+  --background: #101828;
+  --foreground: #f1f3f6;
+  --card: #1d2939;
+  --card-foreground: #f8f9fb;
+  --popover: #1d2939;
+  --popover-foreground: #f8f9fb;
+  --primary: #5b7cfa;
+  --primary-foreground: #0b1220;
+  --secondary: #344054;
+  --secondary-foreground: #f1f3f6;
+  --muted: #344054;
+  --muted-foreground: #98a2b3;
+  --accent: #24304a;
+  --accent-foreground: #b9c7fb;
+  --destructive: #e35d8a;
+  --destructive-foreground: #0b1220;
+  --border: #344054;
+  --input: #344054;
+  --ring: #5b7cfa;
+  --sidebar: #1d2939;
+  --sidebar-foreground: #cdd4e0;
+  --sidebar-primary: #5b7cfa;
+  --sidebar-primary-foreground: #0b1220;
+  --sidebar-accent: #24304a;
+  --sidebar-accent-foreground: #b9c7fb;
+  --sidebar-border: #344054;
+  --sidebar-ring: #5b7cfa;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* shadcn tokens → utilities */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* dashboard palette → utilities (bg-blue, text-slate-500, border-slate-200 …) */
+  --color-blue: var(--blue);           --color-blue-lt: var(--blue-lt);     --color-blue-md: var(--blue-md);
+  --color-green: var(--green);         --color-green-lt: var(--green-lt);   --color-green-md: var(--green-md);
+  --color-orange: var(--orange);       --color-orange-lt: var(--orange-lt); --color-orange-md: var(--orange-md);
+  --color-red: var(--red);             --color-red-lt: var(--red-lt);       --color-red-md: var(--red-md);
+  --color-amber: var(--amber);         --color-amber-lt: var(--amber-lt);   --color-amber-ink: var(--amber-ink);
+  --color-purple: var(--purple);       --color-purple-lt: var(--purple-lt);
+
+  --color-slate-50: var(--slate-50);   --color-slate-100: var(--slate-100); --color-slate-200: var(--slate-200);
+  --color-slate-300: var(--slate-300); --color-slate-400: var(--slate-400); --color-slate-500: var(--slate-500);
+  --color-slate-600: var(--slate-600); --color-slate-700: var(--slate-700); --color-slate-800: var(--slate-800);
+  --color-slate-900: var(--slate-900);
+
+  --color-c-safe: var(--c-safe);       --color-c-watch: var(--c-watch);
+  --color-c-warning: var(--c-warning); --color-c-risk: var(--c-risk);
+
+  /* layout sizes → spacing utilities (w-rail-primary, h-header …) */
+  --spacing-rail-primary: var(--rail-primary);
+  --spacing-rail-secondary: var(--rail-secondary);
+  --spacing-header: var(--header-h);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html,
   body {
-    @apply bg-background text-foreground;
-    font-feature-settings: "cv11", "ss01";
+    height: 100%;
   }
-  html {
-    @apply font-sans;
-  }
-}
-
-/* Netflix-style utility classes */
-@layer utilities {
-  .nf-heading {
-    font-family: var(--font-sans);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--nf-dark);
-  }
-  .nf-card {
-    background: var(--nf-surface);
-    border: 1px solid var(--nf-border);
-    border-radius: 6px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
-  }
-  .nf-card-hover {
-    transition: box-shadow 0.2s ease, transform 0.2s ease;
-  }
-  .nf-card-hover:hover {
-    box-shadow: 0 8px 24px rgba(0,0,0,0.1);
-    transform: translateY(-1px);
+  body {
+    @apply bg-background text-foreground antialiased;
+    /* Korean-first stack. Add Pretendard / Noto Sans KR via next/font
+       in app/layout.tsx for best glyph coverage (see Part 1 notes). */
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR",
+      var(--font-inter, ui-sans-serif), system-ui, sans-serif;
+    font-size: 13.5px; /* HTML base */
   }
 }

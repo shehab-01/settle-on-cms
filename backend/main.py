@@ -5,9 +5,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
 from api.routers import test_router
-from api.routers import meal_plan_router
-from api.routers import workout_router
-from api.routers import profile_router
 
 
 class HealthCheck(BaseModel):
@@ -19,14 +16,14 @@ async def lifespan(app: FastAPI):
     # Create all tables on startup (safe to run repeatedly)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    print("Neon Database connected")
+    print("Database connected")
     yield
     await engine.dispose()
-    print("Neon Database disconnected")
+    print("Database disconnected")
 
 
 app = FastAPI(
-    title="Health Log",
+    title="settle-on-cms",
     description="A complete example with Pydantic, Router, and CORS",
     version="1.0.0",
     lifespan=lifespan,
@@ -34,8 +31,7 @@ app = FastAPI(
 
 origins = [
     "http://localhost",
-    "http://localhost:3000",
-    "http://localhost:3010",
+    "http://localhost:2020",
 ]
 
 app.add_middleware(
@@ -47,9 +43,6 @@ app.add_middleware(
 )
 
 app.include_router(test_router.router, tags=["Test Router"])
-app.include_router(meal_plan_router.router, tags=["Meal Plan Router"])
-app.include_router(workout_router.router, tags=["Workout Router"])
-app.include_router(profile_router.router, tags=["Profile Router"])
 
 
 @app.get("/", tags=["Root"])
@@ -62,3 +55,9 @@ async def read_root():
 async def health_check():
     """Returns ok if the app is healthy."""
     return HealthCheck(status="ok")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host="0.0.0.0", port=3030, reload=True)
