@@ -64,7 +64,7 @@ async def main() -> None:
                     code=DROPOUT_RATE,
                     cert="CERTIFIED",
                     school=school,
-                    enrolled=enrolled,
+                    denominator=enrolled,
                     numerator=dropouts,
                     eval_year=EVAL_YEAR,
                 )

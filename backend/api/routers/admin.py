@@ -7,26 +7,31 @@ destructive and requires ?confirm=yes.
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.deps import get_current_tenant_id
+from api.deps import get_current_tenant_id, require_active
 from api.services.summary import (
     certification_summary,
     recalc_all,
     reset_tenant_data,
 )
 from database import get_db
+from models.foundation import User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
-EVAL_YEAR = 2026
+from api.config import tenant_eval_year
 
 
 @router.post("/recalc-all")
 async def post_recalc_all(
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
+    user: User = Depends(require_active),
 ):
-    ran = await recalc_all(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
-    summary = await certification_summary(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
+    eval_year = await tenant_eval_year(session, tenant_id)
+    ran = await recalc_all(
+        session, tenant_id=tenant_id, eval_year=eval_year, actor_user_id=user.id
+    )
+    summary = await certification_summary(session, tenant_id=tenant_id, eval_year=eval_year)
     return {"recalculated": ran, "summary": summary}
 
 

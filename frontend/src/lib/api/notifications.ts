@@ -1,8 +1,10 @@
-import { USE_MOCK, mock, axiosInstance } from "@/lib/api/client";
-import { NOTIFICATIONS } from "@/data/notifications";
+import { axiosInstance } from "@/lib/api/client";
 import type { Notification } from "@/types/student";
 
+/** LIVE — actionable alerts derived from visa expiry + risk engine + indicators. */
 export async function getNotifications(): Promise<Notification[]> {
-  if (USE_MOCK) return mock(NOTIFICATIONS);
-  return axiosInstance.get<Notification[]>("/notifications").then((r) => r.data);
+  return axiosInstance
+    .get<Notification[]>("/notifications")
+    .then((r) => r.data)
+    .catch(() => []);
 }

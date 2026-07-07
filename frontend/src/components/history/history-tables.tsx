@@ -1,8 +1,10 @@
 "use client";
 
+import * as React from "react";
+
 import { DataTable, type Column } from "@/components/common/data-table";
 import { Pill } from "@/components/common/pill";
-import { HIST_DOCS, HIST_REQUESTS } from "@/data/history";
+import { getEvidence, type EvidenceRow } from "@/lib/api/evidence";
 
 const DOC_COLUMNS: Column[] = [
   { header: "자료명" },
@@ -12,20 +14,26 @@ const DOC_COLUMNS: Column[] = [
   { header: "상태" },
 ];
 
+/** 교육부 제출자료 현황 — live from the 증빙자료 관리대장 (sheet 15). */
 export function HistDocsTable() {
+  const [rows, setRows] = React.useState<EvidenceRow[]>([]);
+  React.useEffect(() => {
+    getEvidence().then((r) => setRows(r.items)).catch(() => {});
+  }, []);
+
   return (
     <DataTable
       columns={DOC_COLUMNS}
-      rows={HIST_DOCS}
+      rows={rows}
       unit="건"
       renderRow={(d) => (
         <>
-          <td>{d.name}</td>
+          <td>{d.title}</td>
           <td>{d.indicator}</td>
-          <td>{d.owner}</td>
-          <td>{d.date}</td>
+          <td>{d.manager}</td>
+          <td>{d.last_modified}</td>
           <td>
-            <Pill tone={d.status === "작성 완료" ? "green" : "red"}>{d.status}</Pill>
+            <Pill tone={d.tone}>{d.status_label}</Pill>
           </td>
         </>
       )}
@@ -33,31 +41,3 @@ export function HistDocsTable() {
   );
 }
 
-const REQ_COLUMNS: Column[] = [
-  { header: "접수일" },
-  { header: "요청 내용" },
-  { header: "관련 지표" },
-  { header: "처리기한" },
-  { header: "상태" },
-];
-
-export function HistRequestTable() {
-  return (
-    <DataTable
-      columns={REQ_COLUMNS}
-      rows={HIST_REQUESTS}
-      unit="건"
-      renderRow={(r) => (
-        <>
-          <td>{r.date}</td>
-          <td>{r.content}</td>
-          <td>{r.indicator}</td>
-          <td>{r.deadline}</td>
-          <td>
-            <Pill tone={r.status.tone}>{r.status.label}</Pill>
-          </td>
-        </>
-      )}
-    />
-  );
-}

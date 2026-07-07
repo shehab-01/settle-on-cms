@@ -55,6 +55,23 @@ function compareVal(v: number, cmp: Cmp, t: number): boolean {
   return v >= t;
 }
 
+// INVESTIGATION_RISK bands — mirrors seeds/illegal_stay.py INVESTIGATION_RULES
+// (실태조사 비율기준과 동일: 4YEAR ≥30명 → ≥5%; COLLEGE/GRAD 30~300 → ≥8%, ≥300 → ≥5%).
+// Below the ratio bands (COUNT 구간) there is no ratio rule — a failing small
+// school classifies as CERTIFICATION_RISK, never INVESTIGATION_RISK.
+const INVESTIGATION_BANDS: {
+  school: SchoolType;
+  min: number;
+  max: number | null;
+  pct: number;
+}[] = [
+  { school: "4YEAR", min: 30, max: null, pct: 5 },
+  { school: "COLLEGE", min: 30, max: 300, pct: 8 },
+  { school: "COLLEGE", min: 300, max: null, pct: 5 },
+  { school: "GRAD_SCHOOL", min: 30, max: 300, pct: 8 },
+  { school: "GRAD_SCHOOL", min: 300, max: null, pct: 5 },
+];
+
 export type SimInput = {
   cert: CertStatus;
   school: SchoolType;
@@ -86,8 +103,11 @@ export function runSimulation({ cert, school, count, illegal }: SimInput): SimRe
   const passed = compareVal(value, row.cmp, row.val);
 
   const ratioPct = (illegal / count) * 100;
+  const band = INVESTIGATION_BANDS.find(
+    (b) => b.school === school && count >= b.min && (b.max === null || count < b.max),
+  );
   let risk: RiskLevel = "NORMAL";
-  if (ratioPct >= 5) risk = "INVESTIGATION_RISK";
+  if (band && ratioPct >= band.pct) risk = "INVESTIGATION_RISK";
   else if (!passed) risk = "CERTIFICATION_RISK";
 
   return {

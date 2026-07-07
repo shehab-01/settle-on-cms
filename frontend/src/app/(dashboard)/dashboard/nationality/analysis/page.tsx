@@ -1,8 +1,20 @@
+"use client";
+
+import * as React from "react";
+
 import { PageHeader } from "@/components/common/page-header";
 import { SimpleTable } from "@/components/common/simple-table";
-import { NATION_ANALYSIS } from "@/data/nation";
+import { getNationAnalysis, type NationAnalysisRow } from "@/data/nation";
 
 export default function Page() {
+  const [rows, setRows] = React.useState<NationAnalysisRow[]>([]);
+
+  React.useEffect(() => {
+    getNationAnalysis()
+      .then(setRows)
+      .catch(() => setRows([]));
+  }, []);
+
   return (
     <>
       <PageHeader
@@ -13,7 +25,7 @@ export default function Page() {
       <SimpleTable
         title="국적별 위험지표 교차표"
         columns={["국적", "인원", "불법체류율", "중도탈락률", "언어능력충족"]}
-        rows={NATION_ANALYSIS.map((r) => [r.nation, r.count, r.illegal, r.dropout, r.lang])}
+        rows={rows.map((r) => [r.nation, r.count, r.illegal, r.dropout, r.lang])}
       />
     </>
   );

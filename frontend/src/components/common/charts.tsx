@@ -50,7 +50,10 @@ export function BarChartMini({
             fontSize: 12,
             boxShadow: "0 2px 6px rgba(16,24,40,.06)",
           }}
-          formatter={(v: number) => [fmt ? fmt(v) : v, ""]}
+          formatter={(value) => {
+            const v = typeof value === "number" ? value : Number(value);
+            return [fmt ? fmt(v) : v, ""];
+          }}
         />
         <Bar dataKey="value" fill={color} radius={[4, 4, 0, 0]} maxBarSize={54} />
       </RBarChart>
@@ -85,7 +88,10 @@ export function LineChartMini({
             fontSize: 12,
             boxShadow: "0 2px 6px rgba(16,24,40,.06)",
           }}
-          formatter={(v: number) => [fmt ? fmt(v) : v, ""]}
+          formatter={(value) => {
+            const v = typeof value === "number" ? value : Number(value);
+            return [fmt ? fmt(v) : v, ""];
+          }}
         />
         <Area
           type="monotone"

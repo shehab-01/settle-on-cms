@@ -6,7 +6,7 @@ export default function Page() {
     <>
       <PageHeader
         title="교육부 제출자료 현황"
-        subtitle="2026년 모니터링 기준 · 총 8건 중 6건 작성 완료"
+        subtitle="2026년 모니터링 기준 · 증빙자료 관리대장(sheet 15) 연동"
         breadcrumb={["인증이력", "제출자료"]}
       />
       <HistDocsTable />

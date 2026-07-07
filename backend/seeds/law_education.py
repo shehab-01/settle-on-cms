@@ -1,8 +1,12 @@
 """Seed the KOREAN_LAW_EDU indicator and its threshold rows (CEO doc).
 
-Universal: >= 60% completion (CERTIFIED), no school-type or size variance. Because
-the schema keys thresholds by school_type, we seed one row per school_type
-(4YEAR / COLLEGE / GRAD_SCHOOL), each min=0 / max=NULL / RATIO / GTE / 60.
+Universal bar, no school-type or size variance. Because the schema keys
+thresholds by school_type, we seed one row per school_type (4YEAR / COLLEGE /
+GRAD_SCHOOL), each min=0 / max=NULL / RATIO / GTE.
+
+  CERTIFIED:      >= 60% completion
+  NOT_CERTIFIED:  >= 40% completion  (deficient below 40%; normalized to the
+                  "not deficient" >= bar, consistent with the illegal-stay seed)
 
 Denominator = enrolled foreign baseline (enrollment_count); numerator = students
 who completed. Idempotent.
@@ -27,6 +31,8 @@ from models.rule_engine import Indicator, IndicatorThreshold
 KOREAN_LAW_EDU = "KOREAN_LAW_EDU"
 EFFECTIVE_YEAR = 2025
 SCHOOL_TYPES = ["4YEAR", "COLLEGE", "GRAD_SCHOOL"]
+# (certification_status, completion-rate bar) — comparator always GTE.
+LAW_BARS = [("CERTIFIED", 60), ("NOT_CERTIFIED", 40)]
 
 
 def _async_psycopg_url() -> str:
@@ -60,7 +66,7 @@ async def seed(session) -> int:
     rows = [
         dict(
             indicator_code=KOREAN_LAW_EDU,
-            certification_status="CERTIFIED",
+            certification_status=cert,
             school_type=school,
             region=None,
             applicant_type=None,
@@ -68,11 +74,12 @@ async def seed(session) -> int:
             max_students=None,
             judge_type="RATIO",
             comparator="GTE",
-            threshold_value=Decimal("60"),
+            threshold_value=Decimal(bar),
             required_grade=None,
             effective_year=EFFECTIVE_YEAR,
             note=None,
         )
+        for (cert, bar) in LAW_BARS
         for school in SCHOOL_TYPES
     ]
     thr = pg_insert(IndicatorThreshold).values(rows)

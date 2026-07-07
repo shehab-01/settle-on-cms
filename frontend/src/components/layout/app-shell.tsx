@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { activeGroupFromPath } from "@/config/navigation";
+import { getMe } from "@/lib/api/auth";
+import { useAuthStore } from "@/stores/auth-store";
 import { AppHeader } from "./app-header";
 import { PrimarySidebar } from "./primary-sidebar";
 import { SecondarySidebar } from "./secondary-sidebar";
@@ -18,9 +20,36 @@ import { RiskScoreModal } from "@/components/student/risk-score-modal";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const activeGroup = activeGroupFromPath(pathname);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const [onboardingOpen, setOnboardingOpen] = React.useState(false);
+
+  // Hydrate the signed-in user; route operators to /admin and pending users to
+  // /pending. 401 (no/expired session past refresh) → /login.
+  React.useEffect(() => {
+    getMe()
+      .then((me) => {
+        if (me.status !== "active") {
+          router.replace("/pending");
+          return;
+        }
+        if (me.role === "super_admin") {
+          router.replace("/admin");
+          return;
+        }
+        useAuthStore.getState().hydrate(
+          {
+            id: me.id,
+            name: me.name ?? me.email,
+            email: me.email,
+            role: me.role,
+          },
+          me.tenant_name,
+        );
+      })
+      .catch(() => router.replace("/login"));
+  }, [router]);
 
   // auto-show onboarding on first visit (per browser)
   React.useEffect(() => {

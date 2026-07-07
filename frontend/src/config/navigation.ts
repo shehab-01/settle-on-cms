@@ -35,7 +35,7 @@ export type PrimarySection = {
   items: PrimaryItem[];
 };
 
-export type SecondaryItem = { label: string; href: string };
+export type SecondaryItem = { label: string; href: string; disabled?: boolean };
 export type SecondaryGroup = { id: CertGroupId; title: string; items: SecondaryItem[] };
 
 export const DASHBOARD_ROOT = "/dashboard";
@@ -185,7 +185,7 @@ export const secondaryNav: Record<CertGroupId, SecondaryGroup> = {
       { label: "알림발송 이력", href: "/dashboard/operations/alertlog" },
       { label: "상담 이력", href: "/dashboard/operations/counsel" },
       { label: "민원 이력", href: "/dashboard/operations/complaint" },
-      { label: "공지사항", href: "/dashboard/operations/notice" },
+      { label: "공지사항", href: "/dashboard/operations/notice", disabled: true },
       { label: "감사로그", href: "/dashboard/operations/audit" },
     ],
   },

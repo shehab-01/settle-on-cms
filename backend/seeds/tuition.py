@@ -1,10 +1,16 @@
 """Seed the TUITION_BURDEN indicator and its threshold rows (CEO doc).
 
-CERTIFIED only (like dropout/law-ed). Higher ratio = better, so all GTE
-(normalized: passed=True means "meets requirement"). Region matters here.
+Higher ratio = better, so all rows use GTE (normalized: passed=True means "meets
+the applicable bar / not deficient", consistent with the illegal-stay seed).
+Region matters for the CERTIFIED bar; the NOT_CERTIFIED deficiency bar does not
+vary by region, so it is seeded for both regions with the same value.
 
-  4YEAR / GRAD_SCHOOL:  METRO >= 80% | NON_METRO >= 70%
-  COLLEGE:              all regions >= 70%  (seeded for both METRO + NON_METRO)
+  CERTIFIED:
+    4YEAR / GRAD_SCHOOL:  METRO >= 80% | NON_METRO >= 70%
+    COLLEGE:              all regions >= 70%
+  NOT_CERTIFIED (deficient below; normalized to "not deficient" >= bar):
+    4YEAR / GRAD_SCHOOL:  >= 60%   (fail if < 60%)
+    COLLEGE:              >= 50%   (fail if < 50%)
 
 min=0 / max=NULL (no size variance). effective_year 2025. Idempotent.
   docker compose ... exec backend python seeds/tuition.py
@@ -28,14 +34,20 @@ from models.rule_engine import Indicator, IndicatorThreshold
 TUITION_BURDEN = "TUITION_BURDEN"
 EFFECTIVE_YEAR = 2025
 
-# (school, region, threshold)
+# (cert, school, region, threshold) — comparator is always GTE (see module doc).
 TUITION_THRESHOLDS = [
-    ("4YEAR", "METRO", 80),
-    ("4YEAR", "NON_METRO", 70),
-    ("GRAD_SCHOOL", "METRO", 80),
-    ("GRAD_SCHOOL", "NON_METRO", 70),
-    ("COLLEGE", "METRO", 70),
-    ("COLLEGE", "NON_METRO", 70),
+    ("CERTIFIED", "4YEAR", "METRO", 80),
+    ("CERTIFIED", "4YEAR", "NON_METRO", 70),
+    ("CERTIFIED", "GRAD_SCHOOL", "METRO", 80),
+    ("CERTIFIED", "GRAD_SCHOOL", "NON_METRO", 70),
+    ("CERTIFIED", "COLLEGE", "METRO", 70),
+    ("CERTIFIED", "COLLEGE", "NON_METRO", 70),
+    ("NOT_CERTIFIED", "4YEAR", "METRO", 60),
+    ("NOT_CERTIFIED", "4YEAR", "NON_METRO", 60),
+    ("NOT_CERTIFIED", "GRAD_SCHOOL", "METRO", 60),
+    ("NOT_CERTIFIED", "GRAD_SCHOOL", "NON_METRO", 60),
+    ("NOT_CERTIFIED", "COLLEGE", "METRO", 50),
+    ("NOT_CERTIFIED", "COLLEGE", "NON_METRO", 50),
 ]
 
 
@@ -70,7 +82,7 @@ async def seed(session) -> int:
     rows = [
         dict(
             indicator_code=TUITION_BURDEN,
-            certification_status="CERTIFIED",
+            certification_status=cert,
             school_type=school,
             region=region,
             applicant_type=None,
@@ -83,7 +95,7 @@ async def seed(session) -> int:
             effective_year=EFFECTIVE_YEAR,
             note=None,
         )
-        for (school, region, v) in TUITION_THRESHOLDS
+        for (cert, school, region, v) in TUITION_THRESHOLDS
     ]
     thr = pg_insert(IndicatorThreshold).values(rows)
     thr = thr.on_conflict_do_update(

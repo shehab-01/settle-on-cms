@@ -51,7 +51,10 @@ async def get_illegal_risk_list(
                 VisaRecord.student_no == Student.student_no,
             ),
         )
-        .where(Student.tenant_id == tenant_id)
+        .where(
+            Student.tenant_id == tenant_id,
+            IllegalStayConfirmation.confirmed.is_(True),
+        )
     )
     for student, conf, visa in (await session.execute(confirmed_stmt)).all():
         confirmed.add(student.student_no)

@@ -7,7 +7,8 @@ GET /visa/expire — 만료 임박 (expiry within 90 days), bucketed. VisaExpire
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import and_, select
+from pydantic import BaseModel
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id
@@ -18,6 +19,37 @@ from models.domain import Student, VisaRecord
 router = APIRouter(prefix="/visa", tags=["visa"])
 
 EXPIRE_WINDOW_DAYS = 90
+
+
+class VisaTypeCount(BaseModel):
+    type: str
+    count: int
+
+
+class VisaSummary(BaseModel):
+    total: int
+    by_type: list[VisaTypeCount]
+
+
+@router.get("/summary", response_model=VisaSummary)
+async def get_visa_summary(
+    session: AsyncSession = Depends(get_db),
+    tenant_id=Depends(get_current_tenant_id),
+) -> VisaSummary:
+    """비자유형 분포 — student counts grouped by visa type (from the roster)."""
+    rows = (
+        await session.execute(
+            select(Student.visa_type, func.count())
+            .where(Student.tenant_id == tenant_id)
+            .group_by(Student.visa_type)
+        )
+    ).all()
+    by_type = sorted(
+        (VisaTypeCount(type=(vt or "미지정"), count=int(n)) for vt, n in rows),
+        key=lambda x: x.count,
+        reverse=True,
+    )
+    return VisaSummary(total=sum(x.count for x in by_type), by_type=by_type)
 
 
 def _fmt(d: date) -> str:

@@ -1,10 +1,11 @@
 import { seeded, pick, ri, studentId, studentName, NATIONS } from "@/lib/seeded";
-import { USE_MOCK, mock, axiosInstance } from "@/lib/api/client";
+import { axiosInstance } from "@/lib/api/client";
 
 export type LaweduRow = {
   id: string;
   name: string;
   nation: string;
+  completed: boolean;
   noticeDate: string;
 };
 
@@ -17,12 +18,11 @@ export function generateLaweduList(): LaweduRow[] {
     const name = studentName(rng);
     const nation = pick(rng, NATIONS);
     const noticeDate = "2026.0" + ri(rng, 4, 6) + "." + String(ri(rng, 1, 28)).padStart(2, "0");
-    rows.push({ id, name, nation, noticeDate });
+    rows.push({ id, name, nation, completed: false, noticeDate });
   }
   return rows;
 }
 
 export async function getLaweduList(): Promise<LaweduRow[]> {
-  if (USE_MOCK) return mock(generateLaweduList());
   return axiosInstance.get<LaweduRow[]>("/law-education/list").then((r) => r.data);
 }

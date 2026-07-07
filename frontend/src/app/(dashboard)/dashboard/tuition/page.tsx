@@ -1,18 +1,43 @@
+"use client";
+
 import { PageHeader } from "@/components/common/page-header";
-import { KpiCard, KpiGrid } from "@/components/common/kpi-card";
 import { SectionCard } from "@/components/common/section-card";
 import { Notice } from "@/components/common/notice";
-import { Pill } from "@/components/common/pill";
 import { EvidenceButton } from "@/components/common/evidence-modal";
+import {
+  useCertificationSummary,
+  IndicatorBadge,
+  IndicatorKpis,
+} from "@/components/common/indicator-dashboard";
 import { cn } from "@/lib/utils";
 
+// "현재 적용" is derived from the live tenant baseline (never hardcoded).
 const CRITERIA = [
-  { type: "4년제 / 대학원대", region: "수도권", std: "80% 이상", current: false },
-  { type: "4년제 / 대학원대", region: "비수도권", std: "70% 이상 ← 현재 적용", current: true },
-  { type: "전문대", region: "전 지역", std: "70% 이상", current: false },
+  {
+    type: "4년제 / 대학원대",
+    region: "수도권",
+    std: "80% 이상",
+    match: (s: string, r: string) => s !== "COLLEGE" && r === "METRO",
+  },
+  {
+    type: "4년제 / 대학원대",
+    region: "비수도권",
+    std: "70% 이상",
+    match: (s: string, r: string) => s !== "COLLEGE" && r === "NON_METRO",
+  },
+  {
+    type: "전문대",
+    region: "전 지역",
+    std: "70% 이상",
+    match: (s: string) => s === "COLLEGE",
+  },
 ];
 
 export default function Page() {
+  const { summary } = useCertificationSummary();
+  const ind = summary?.core.tuition ?? null;
+  const ctx = summary?.tenant_context;
+
   return (
     <>
       <PageHeader
@@ -22,16 +47,15 @@ export default function Page() {
         right={
           <>
             <EvidenceButton indicator="등록금부담률" />
-            <Pill tone="green">충족</Pill>
+            <IndicatorBadge ind={ind} />
           </>
         }
       />
 
-      <KpiGrid cols={3}>
-        <KpiCard label="산출값" value="88%" valueTone="good" sub="외국인/내국인 1인당 실부담 등록금 비교" />
-        <KpiCard label="적용 기준" value="70% 이상" valueClassName="text-[19px]" sub="4년제 · 비수도권" />
-        <KpiCard label="대학 소재지" value="비수도권" valueClassName="text-[17px] text-blue" />
-      </KpiGrid>
+      <IndicatorKpis
+        ind={ind}
+        valueSub="외국인/내국인 1인당 실부담 등록금 비교"
+      />
 
       <SectionCard title="학교유형 × 지역 기준표">
         <div className="overflow-x-auto">
@@ -49,19 +73,25 @@ export default function Page() {
               </tr>
             </thead>
             <tbody>
-              {CRITERIA.map((row, i) => (
-                <tr
-                  key={i}
-                  className={cn(
-                    "[&>td]:border-b [&>td]:border-slate-100 [&>td]:py-[10px] [&>td]:pr-[10px] [&>td]:text-slate-600 last:[&>td]:border-b-0",
-                    row.current && "bg-blue-lt [&>td]:font-bold [&>td]:text-blue",
-                  )}
-                >
-                  <td>{row.type}</td>
-                  <td>{row.region}</td>
-                  <td>{row.std}</td>
-                </tr>
-              ))}
+              {CRITERIA.map((row, i) => {
+                const current = ctx ? row.match(ctx.school_type, ctx.region) : false;
+                return (
+                  <tr
+                    key={i}
+                    className={cn(
+                      "[&>td]:border-b [&>td]:border-slate-100 [&>td]:py-[10px] [&>td]:pr-[10px] [&>td]:text-slate-600 last:[&>td]:border-b-0",
+                      current && "bg-blue-lt [&>td]:font-bold [&>td]:text-blue",
+                    )}
+                  >
+                    <td>{row.type}</td>
+                    <td>{row.region}</td>
+                    <td>
+                      {row.std}
+                      {current && " ← 현재 적용"}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

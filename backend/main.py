@@ -10,6 +10,22 @@ from api.routers.visa import router as visa_router
 from api.routers.uploads import router as uploads_router
 from api.routers.indicators import router as indicators_router
 from api.routers.admin import router as admin_router
+from api.routers.students import router as students_router
+from api.routers.tenant import router as tenant_router
+from api.routers.dropout import router as dropout_router
+from api.routers.tuition import router as tuition_router
+from api.routers.law_education import router as law_education_router
+from api.routers.language import router as language_router
+from api.routers.nationality import router as nationality_router
+from api.routers.evidence import router as evidence_router
+from api.routers.operations import router as operations_router
+from api.routers.users import router as users_router
+from api.routers.operator import router as operator_router
+from api.routers.auth import router as auth_router
+from api.routers.history import router as history_router
+from api.routers.notifications import router as notifications_router
+from api.routers.student_records import router as student_records_router
+import config
 
 
 class HealthCheck(BaseModel):
@@ -37,13 +53,14 @@ app = FastAPI(
 origins = [
     "http://localhost",
     "http://localhost:2020",
+    config.FRONTEND_URL,
 ]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=list(dict.fromkeys(origins)),  # dedupe, preserve order
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["*"],  # includes PATCH (the approval UI) + OPTIONS preflight
     allow_headers=["*"],
 )
 
@@ -53,6 +70,21 @@ app.include_router(visa_router)
 app.include_router(uploads_router)
 app.include_router(indicators_router)
 app.include_router(admin_router)
+app.include_router(students_router)
+app.include_router(tenant_router)
+app.include_router(dropout_router)
+app.include_router(tuition_router)
+app.include_router(law_education_router)
+app.include_router(language_router)
+app.include_router(nationality_router)
+app.include_router(evidence_router)
+app.include_router(operations_router)
+app.include_router(users_router)
+app.include_router(operator_router)
+app.include_router(auth_router)
+app.include_router(history_router)
+app.include_router(notifications_router)
+app.include_router(student_records_router)
 
 
 @app.get("/", tags=["Root"])

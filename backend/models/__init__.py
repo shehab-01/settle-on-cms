@@ -7,13 +7,24 @@ from models.domain import (
     DropoutRecord,
     IllegalStayConfirmation,
     LawEducationCompletion,
+    LawEducationSession,
     Student,
     TopikScore,
     TuitionRecord,
     VisaRecord,
+    AttendanceRecord,
+    CounselingRecord,
 )
-from models.foundation import AuditLog, Tenant, User
-from models.operations import UploadBatch
+from models.foundation import AuditLog, RefreshToken, Tenant, User
+from models.operations import (
+    ActionRecord,
+    Complaint,
+    EvidenceItem,
+    SupplementRequest,
+    UploadBatch,
+    UploadMappingProfile,
+)
+from models.risk import RiskRule
 from models.rule_engine import (
     Indicator,
     IndicatorResult,
@@ -27,6 +38,7 @@ __all__ = [
     "Tenant",
     "User",
     "AuditLog",
+    "RefreshToken",
     # rule engine
     "Indicator",
     "IndicatorThreshold",
@@ -38,8 +50,17 @@ __all__ = [
     "VisaRecord",
     "DropoutRecord",
     "LawEducationCompletion",
+    "LawEducationSession",
     "TuitionRecord",
     "TopikScore",
+    "AttendanceRecord",
+    "CounselingRecord",
+    "RiskRule",
     # operations
     "UploadBatch",
+    "UploadMappingProfile",
+    "EvidenceItem",
+    "Complaint",
+    "SupplementRequest",
+    "ActionRecord",
 ]

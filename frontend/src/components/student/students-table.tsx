@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
   Select,
@@ -10,8 +12,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { DataTable, type Column } from "@/components/common/data-table";
-import { getStudentList } from "@/lib/api/students";
+import { getStudentList, createStudent, type StudentBasic } from "@/lib/api/students";
+import { StudentBasicForm } from "@/components/student/student-basic-form";
 import { useUIStore } from "@/stores/ui-store";
 import type { StudentListRow } from "@/types/student";
 import { cn } from "@/lib/utils";
@@ -37,8 +46,10 @@ const RISK_TONE: Record<StudentListRow["riskTone"], string> = {
 export function StudentsTable() {
   const [rows, setRows] = React.useState<StudentListRow[]>([]);
   const [query, setQuery] = React.useState("");
+  const [addOpen, setAddOpen] = React.useState(false);
   const openStudent = useUIStore((s) => s.openStudent);
   const openRisk = useUIStore((s) => s.openRisk);
+  const router = useRouter();
 
   React.useEffect(() => {
     getStudentList().then(setRows);
@@ -69,6 +80,22 @@ export function StudentsTable() {
           placeholder="학번 또는 이름 검색"
           className="min-w-[170px] flex-1 text-xs"
         />
+        <Dialog open={addOpen} onOpenChange={setAddOpen}>
+          <DialogTrigger asChild>
+            <Button size="sm">＋ 학생 추가</Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-2xl">
+            <StudentBasicForm
+              mode="create"
+              onSubmit={async (body) => {
+                const created = await createStudent(body as StudentBasic);
+                router.push(`/dashboard/students/${created.id}`);
+                return created;
+              }}
+              onDone={() => setAddOpen(false)}
+            />
+          </DialogContent>
+        </Dialog>
       </div>
 
       <DataTable
@@ -76,11 +103,18 @@ export function StudentsTable() {
         rows={filtered}
         renderRow={(r) => (
           <>
-            <td>{r.id}</td>
+            <td>
+              <Link
+                href={`/dashboard/students/${r.id}`}
+                className="font-semibold text-blue hover:underline"
+              >
+                {r.id}
+              </Link>
+            </td>
             <td>
               <button
                 onClick={() => openStudent(r.id)}
-                className="font-bold text-blue hover:underline"
+                className="font-bold text-slate-800 hover:text-blue"
               >
                 {r.name}
               </button>

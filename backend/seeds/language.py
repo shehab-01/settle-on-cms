@@ -3,12 +3,17 @@
 One indicator code, applicant_type NEW/ENROLLED. required_grade drives the
 numerator (who counts as meeting); threshold_value/comparator drive the pass bar.
 
+Required TOPIK grade (both cert statuses):
   NEW:      4YEAR/GRAD_SCHOOL -> TOPIK_3 ; COLLEGE -> TOPIK_2
-            rate bar: 2025 >= 30%, 2026+ >= 40%  (two rows each, effective_year)
   ENROLLED: 4YEAR/GRAD_SCHOOL -> TOPIK_4 ; COLLEGE -> TOPIK_3
-            rate bar: >= 40% (one row, effective_year 2025 covers 2026 via <=)
 
-9 rows total. region NULL, RATIO, GTE, min=0/max=NULL. Idempotent.
+Completion-rate bar (RATIO, GTE — normalized so passed=True means "meets bar"):
+  CERTIFIED:     NEW 2025 >= 30%, 2026+ >= 40% ; ENROLLED >= 40%
+  NOT_CERTIFIED: deficient below 2025 <10% / 2026+ <15%; seeded as the
+                 "not deficient" >= bar for BOTH applicant types (the standard's
+                 not-certified bar does not vary by applicant type).
+
+21 rows total (7 per school). region NULL, RATIO, GTE, min=0/max=NULL. Idempotent.
   docker compose ... exec backend python seeds/language.py
 """
 
@@ -38,18 +43,24 @@ SCHOOLS = ["4YEAR", "GRAD_SCHOOL", "COLLEGE"]
 def _rows() -> list[dict]:
     rows = []
     for school in SCHOOLS:
+        # CERTIFIED
         # NEW: 2025 -> 30, 2026 -> 40
         for year, val in ((2025, 30), (2026, 40)):
-            rows.append(_row(school, "NEW", NEW_GRADE[school], val, year))
+            rows.append(_row("CERTIFIED", school, "NEW", NEW_GRADE[school], val, year))
         # ENROLLED: 40, effective 2025 (covers 2026)
-        rows.append(_row(school, "ENROLLED", ENR_GRADE[school], 40, 2025))
+        rows.append(_row("CERTIFIED", school, "ENROLLED", ENR_GRADE[school], 40, 2025))
+        # NOT_CERTIFIED: deficiency bar 2025 <10% / 2026+ <15%, normalized to the
+        # "not deficient" >= bar; same year-varying bar for both applicant types.
+        for at, grade in (("NEW", NEW_GRADE[school]), ("ENROLLED", ENR_GRADE[school])):
+            for year, val in ((2025, 10), (2026, 15)):
+                rows.append(_row("NOT_CERTIFIED", school, at, grade, val, year))
     return rows
 
 
-def _row(school, applicant_type, grade, val, year) -> dict:
+def _row(cert, school, applicant_type, grade, val, year) -> dict:
     return dict(
         indicator_code=LANGUAGE,
-        certification_status="CERTIFIED",
+        certification_status=cert,
         school_type=school,
         region=None,
         applicant_type=applicant_type,

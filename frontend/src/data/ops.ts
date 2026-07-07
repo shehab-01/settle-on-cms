@@ -23,20 +23,10 @@ export const OPS_ALERTLOG: { datetime: string; indicator: string; target: string
   { datetime: "2026.06.05 10:00", indicator: "국적별", target: "중국", count: "356명", status: { label: "완료", tone: "green" } },
 ];
 
-export const OPS_COUNSEL = [
-  { date: "2026.06.20", id: "20231087", name: "Tran M.", type: "학적 상담", staff: "국제처 김담당" },
-  { date: "2026.06.15", id: "20241102", name: "Zhang W.", type: "비자 상담", staff: "국제처 이담당" },
-];
+// 상담 이력(OPS_COUNSEL) + 감사로그(OPS_AUDIT) are now live — see lib/api/operations.ts.
 
-export const OPS_COMPLAINT: { date: string; id: string; type: string; status: Status }[] = [
-  { date: "2026.06.12", id: "20221045", type: "장학금 관련 문의", status: { label: "처리완료", tone: "green" } },
-];
+// 민원 이력(OPS_COMPLAINT) is now live — see lib/api/operations.ts (getComplaints).
 
 export const OPS_NOTICE: { date: string; title: string; target: string; status: Status }[] = [
   { date: "2026.06.01", title: "2026년 한국법령 이해교육 일정 안내", target: "전체 재학생", status: { label: "게시중", tone: "green" } },
-];
-
-export const OPS_AUDIT = [
-  { datetime: "2026.06.20 14:32", actor: "국제처 김담당", action: "TOPIK 성적 일괄 업로드", target: "312건" },
-  { datetime: "2026.06.20 09:10", actor: "SUPER_ADMIN", action: "불법체류 확정 처리", target: "학번 20221045" },
 ];

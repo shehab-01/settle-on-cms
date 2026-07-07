@@ -1,13 +1,15 @@
 import { seeded, pick, studentId, studentName, NATIONS, DEPTS } from "@/lib/seeded";
-import { USE_MOCK, mock, axiosInstance } from "@/lib/api/client";
+import { axiosInstance } from "@/lib/api/client";
 import type { PillTone } from "@/components/common/pill";
+
+export type NationStatus = "재학" | "휴학" | "졸업" | "제적";
 
 export type NationListRow = {
   id: string;
   name: string;
   nation: string;
   dept: string;
-  status: "재학" | "휴학";
+  status: NationStatus;
 };
 
 /** 국적별 명단 (샘플 60명, seed 9009). */
@@ -19,15 +21,40 @@ export function generateNationList(): NationListRow[] {
     const name = studentName(rng);
     const nation = pick(rng, NATIONS);
     const dept = pick(rng, DEPTS);
-    const status: "재학" | "휴학" = rng() < 0.92 ? "재학" : "휴학";
+    const status: NationStatus = rng() < 0.92 ? "재학" : "휴학";
     rows.push({ id, name, nation, dept, status });
   }
   return rows;
 }
 
 export async function getNationList(): Promise<NationListRow[]> {
-  if (USE_MOCK) return mock(generateNationList());
   return axiosInstance.get<NationListRow[]>("/nation/list").then((r) => r.data);
+}
+
+export type NationSummary = {
+  total: number;
+  distinct_countries: number;
+  by_nation: { nation: string; count: number; pct: number }[];
+};
+
+/** Live: nationality distribution for the 분포 대시보드 + home chart. */
+export async function getNationSummary(): Promise<NationSummary> {
+  return axiosInstance.get<NationSummary>("/nation/summary").then((r) => r.data);
+}
+
+export type NationAnalysisRow = {
+  nation: string;
+  count: string;
+  illegal: string;
+  dropout: string;
+  lang: string;
+};
+
+/** LIVE — 국적 × 불법체류/중도탈락/언어 교차표, derived from uploaded data. */
+export async function getNationAnalysis(): Promise<NationAnalysisRow[]> {
+  return axiosInstance
+    .get<NationAnalysisRow[]>("/nation/analysis")
+    .then((r) => r.data);
 }
 
 /* ── static reference data ── */
@@ -54,7 +81,9 @@ export const NATION_ANALYSIS = [
   { nation: "우즈베키스탄", count: "76명", illegal: "3.9%", dropout: "7.1%", lang: "22%" },
 ];
 
-export const NATION_STATUS_TONE: Record<NationListRow["status"], PillTone> = {
+export const NATION_STATUS_TONE: Record<NationStatus, PillTone> = {
   재학: "green",
   휴학: "amber",
+  졸업: "slate",
+  제적: "red",
 };

@@ -41,6 +41,11 @@ class Tenant(Base, TimestampMixin):
     # Baseline avg net tuition per domestic student — the denominator of the
     # tuition-burden ratio. Set once in the institution config.
     domestic_avg_net_tuition: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    # 신입 유학생 수 (직전년도 2학기 + 평가연도 1학기 신·편입) — the LANGUAGE(NEW)
+    # denominator. NULL → the calc falls back to the uploaded NEW-row count.
+    new_student_count: Mapped[int | None] = mapped_column(Integer)
+    # Active 평가연도. NULL → api/config.DEFAULT_EVAL_YEAR.
+    eval_year: Mapped[int | None] = mapped_column(Integer)
 
     __table_args__ = (
         CheckConstraint(
@@ -53,6 +58,9 @@ class Tenant(Base, TimestampMixin):
         ),
         CheckConstraint("region IN ('METRO','NON_METRO')", name="ck_tenants_region"),
         CheckConstraint("enrollment_count >= 0", name="ck_tenants_enrollment_nonneg"),
+        CheckConstraint(
+            "new_student_count >= 0", name="ck_tenants_new_student_nonneg"
+        ),
     )
 
 
@@ -71,6 +79,8 @@ class User(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'pending'")
     )
+    # Google subject id — bound on first OAuth login (email is the invite key).
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
@@ -104,4 +114,29 @@ class AuditLog(Base, CreatedAtMixin):
 
     __table_args__ = (
         Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),
+    )
+
+
+class RefreshToken(Base, CreatedAtMixin):
+    """One row per issued refresh token (rotation + reuse detection).
+
+    On /auth/refresh the presented jti is revoked and a new row is issued; a
+    presented jti that is already revoked signals theft → revoke all of the
+    user's tokens. created_at doubles as issued_at.
+    """
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    jti: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_refresh_tokens_user", "user_id"),
     )

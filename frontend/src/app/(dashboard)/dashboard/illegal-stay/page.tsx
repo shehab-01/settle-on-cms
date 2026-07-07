@@ -1,38 +1,54 @@
+"use client";
+
 import { PageHeader } from "@/components/common/page-header";
-import { KpiCard, KpiGrid } from "@/components/common/kpi-card";
+import { KpiCard } from "@/components/common/kpi-card";
 import { SectionCard } from "@/components/common/section-card";
 import { Notice } from "@/components/common/notice";
 import { Pill } from "@/components/common/pill";
-import { LineChartMini } from "@/components/common/charts";
 import { EvidenceButton } from "@/components/common/evidence-modal";
+import { TrendChartOrEmpty } from "@/components/common/trend-chart";
 import { RuleSimulator } from "@/components/illegal-stay/rule-simulator";
+import {
+  useCertificationSummary,
+  useIndicatorTrends,
+  IndicatorBadge,
+  IndicatorKpis,
+} from "@/components/common/indicator-dashboard";
+import type { SummaryIndicator } from "@/lib/api/indicators";
 import { cn } from "@/lib/utils";
 
-const TREND = [
-  { label: "1월", value: 1.2 },
-  { label: "2월", value: 1.4 },
-  { label: "3월", value: 1.5 },
-  { label: "4월", value: 1.6 },
-  { label: "5월", value: 1.7 },
-  { label: "6월", value: 1.8 },
-];
-
-const COMPARE = {
-  labels: ["불법체류율", "중도탈락률", "등록금부담률", "법령이수율", "언어능력(신입)"],
-  cols: [
-    { head: "교육부 기준 (인증유지 · 4년제 · 847명)", values: ["2.0% 미만", "6.5% 미만", "70% 이상", "60% 이상", "40% 이상"] },
-    { head: "대학 자체 기준 (내부 목표)", values: ["1.5% 미만", "5.5% 미만", "80% 이상", "75% 이상", "45% 이상"] },
-  ],
-  current: [
-    { v: "1.8%", tone: "text-amber-ink" },
-    { v: "5.2%", tone: "text-green" },
-    { v: "88%", tone: "text-green" },
-    { v: "72%", tone: "text-green" },
-    { v: "38%", tone: "text-amber-ink" },
-  ],
+const RISK_LABEL: Record<string, { label: string; tone: "good" | "warn" | "bad" }> = {
+  NORMAL: { label: "정상 (NORMAL)", tone: "good" },
+  CERTIFICATION_RISK: { label: "인증위험", tone: "warn" },
+  INVESTIGATION_RISK: { label: "실태조사 위험", tone: "bad" },
 };
 
+/** 5-indicator live comparison — every 기준/산출값 comes from /indicators/summary. */
+function CompareRow({ label, ind }: { label: string; ind: SummaryIndicator }) {
+  return (
+    <tr className="[&>td]:border-b [&>td]:border-black/[.04] [&>td]:py-[6px] [&>td]:text-xs [&>td]:font-semibold last:[&>td]:border-none">
+      <td className="text-slate-700">{label}</td>
+      <td className="text-slate-500">{ind?.threshold_label ?? "–"}</td>
+      <td className={cn("font-bold", ind ? (ind.passed ? "text-green" : "text-amber-ink") : "text-slate-400")}>
+        {ind?.value_label ?? "데이터 없음"}
+      </td>
+      <td>
+        {ind ? (
+          <Pill tone={ind.passed ? "green" : "amber"}>{ind.passed ? "충족" : "미달"}</Pill>
+        ) : (
+          <Pill tone="slate">–</Pill>
+        )}
+      </td>
+    </tr>
+  );
+}
+
 export default function Page() {
+  const { summary } = useCertificationSummary();
+  const trends = useIndicatorTrends();
+  const ind = summary?.mandatory.illegal_stay ?? null;
+  const risk = RISK_LABEL[ind?.risk_status ?? "NORMAL"] ?? RISK_LABEL.NORMAL;
+
   return (
     <>
       <PageHeader
@@ -42,83 +58,69 @@ export default function Page() {
         right={
           <>
             <EvidenceButton indicator="불법체류율" />
-            <span className="rounded-full border border-red-md bg-red-lt px-[11px] py-[3px] text-[11.5px] font-bold text-red">
-              CERTIFICATION_RISK
-            </span>
+            <IndicatorBadge ind={ind} />
           </>
         }
       />
 
-      <KpiGrid cols={3}>
-        <KpiCard label="산출값" value="1.8%" valueTone="warn" sub="15명 / 847명" />
-        <KpiCard
-          label="적용 기준"
-          value="2.0% 미만"
-          valueClassName="text-[19px]"
-          sub="인증유지 · 4년제 · 150~1,000명"
-        />
-        <KpiCard
-          label="실태조사 위험기준"
-          value="5.0% 이상"
-          valueTone="bad"
-          valueClassName="text-[19px]"
-        />
-      </KpiGrid>
+      <IndicatorKpis
+        ind={ind}
+        third={
+          <KpiCard
+            label="위험상태"
+            value={ind ? risk.label : "–"}
+            valueTone={ind ? risk.tone : "default"}
+            valueClassName="text-[19px]"
+            sub="실태조사 비율기준 구간 기반 자동분류"
+          />
+        }
+      />
 
       <RuleSimulator />
 
       <SectionCard
-        title="대학별 기준은 어떻게 관리되는가"
+        title="교육부 기준 vs 현재 산출값"
         action={<Pill tone="blue">Rule Engine 투명성</Pill>}
         className="mb-4"
       >
         <p className="mb-1 text-xs leading-[1.7] text-slate-500">
-          SettleOn은 교육부 공식 기준을 기본값으로 두되, 대학이 더 엄격한 자체 목표를 별도로 설정할 수
-          있습니다. 실제 판정·인증 결과는 항상 교육부 기준으로 산출되며, 대학 자체 기준은 내부 조기경보
-          강화용으로만 사용됩니다.
+          모든 기준과 산출값은 DB 룰북과 업로드된 데이터에서 실시간으로 계산됩니다. 판정·인증 결과는
+          항상 교육부 기준으로 산출되며, 기준이 바뀌면 데이터 수정만으로 반영됩니다.
         </p>
 
-        <div className="mt-3 grid grid-cols-1 overflow-hidden rounded-xl border border-slate-200 md:grid-cols-3">
-          {COMPARE.cols.map((col) => (
-            <div key={col.head} className="border-b border-slate-200 p-4 md:border-b-0 md:border-r">
-              <div className="mb-[10px] text-[10.5px] font-bold uppercase tracking-[.04em] text-slate-400">
-                {col.head}
-              </div>
-              {COMPARE.labels.map((label, i) => (
-                <div
-                  key={label}
-                  className="flex justify-between border-b border-black/[.04] py-[6px] text-xs font-semibold text-slate-700 last:border-none"
-                >
-                  <span>{label}</span>
-                  <span>{col.values[i]}</span>
-                </div>
-              ))}
-            </div>
-          ))}
-          <div className="bg-blue-lt p-4">
-            <div className="mb-[10px] text-[10.5px] font-bold uppercase tracking-[.04em] text-blue">
-              현재 적용 / 산출값
-            </div>
-            {COMPARE.labels.map((label, i) => (
-              <div
-                key={label}
-                className="flex justify-between border-b border-black/[.04] py-[6px] text-xs font-semibold text-slate-700 last:border-none"
-              >
-                <span>{label}</span>
-                <span className={cn("font-bold", COMPARE.current[i].tone)}>{COMPARE.current[i].v}</span>
-              </div>
-            ))}
-          </div>
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 p-4">
+          <table className="w-full border-collapse">
+            <thead>
+              <tr>
+                {["지표", "교육부 기준 (현재 적용)", "현재 산출값", "판정"].map((h) => (
+                  <th
+                    key={h}
+                    className="border-b border-slate-200 pb-[9px] pr-[10px] text-left text-[10.5px] font-bold uppercase tracking-[.04em] text-slate-400"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <CompareRow label="불법체류율" ind={summary?.mandatory.illegal_stay ?? null} />
+              <CompareRow label="중도탈락률" ind={summary?.core.dropout ?? null} />
+              <CompareRow label="등록금부담률" ind={summary?.core.tuition ?? null} />
+              <CompareRow label="법령이수율" ind={summary?.core.law_education ?? null} />
+              <CompareRow label="언어능력(신입)" ind={summary?.core.language.new ?? null} />
+              <CompareRow label="언어능력(재학)" ind={summary?.core.language.enrolled ?? null} />
+            </tbody>
+          </table>
         </div>
 
         <Notice tone="info">
-          대학 자체 기준보다 완화되어 있어도 교육부 기준만 충족하면 인증에는 문제가 없습니다. 다만
-          SettleOn은 더 엄격한 자체 기준을 함께 보여줌으로써, 인증 탈락 전에 미리 관리할 수 있도록 돕습니다.
+          위험상태(NORMAL/인증위험/실태조사 위험)는 인증 통과 여부와 별개의 조기경보 분류입니다.
+          실태조사 비율기준(재적 30명 이상 구간)에 도달하면 실태조사 위험으로 표시됩니다.
         </Notice>
       </SectionCard>
 
-      <SectionCard title="월별 추이">
-        <LineChartMini data={TREND} color="var(--red)" unit="%" />
+      <SectionCard title="연도별 추이">
+        <TrendChartOrEmpty points={trends?.["ILLEGAL_STAY"]} color="var(--red)" />
       </SectionCard>
     </>
   );

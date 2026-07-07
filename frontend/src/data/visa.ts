@@ -1,5 +1,5 @@
 import { seeded, pick, ri, studentId, studentName, NATIONS } from "@/lib/seeded";
-import { USE_MOCK, mock, axiosInstance } from "@/lib/api/client";
+import { axiosInstance } from "@/lib/api/client";
 import type { PillTone } from "@/components/common/pill";
 
 const VISA_TYPES = ["D-2", "D-10", "E-7", "F-2"] as const;
@@ -12,7 +12,8 @@ export type VisaListRow = {
   expDate: string;
 };
 
-/** 비자유형별 명단 (샘플 60명, seed 7007). */
+/** 비자유형별 명단 (샘플 60명, seed 7007). Kept for reference; not used now that
+ *  getVisaList() is live. */
 export function generateVisaList(): VisaListRow[] {
   const rng = seeded(7007);
   const rows: VisaListRow[] = [];
@@ -37,7 +38,7 @@ export type VisaExpireRow = {
   tone: PillTone;
 };
 
-/** 만료임박 42명 = 90일14 + 60일23 + 30일5 (seed 8008). */
+/** 만료임박 42명 = 90일14 + 60일23 + 30일5 (seed 8008). Kept for reference. */
 export function generateVisaExpireList(): VisaExpireRow[] {
   const rng = seeded(8008);
   const rows: VisaExpireRow[] = [];
@@ -58,17 +59,27 @@ export function generateVisaExpireList(): VisaExpireRow[] {
   return rows;
 }
 
+/** Live: backend /visa/list already returns VisaListRow[]. */
 export async function getVisaList(): Promise<VisaListRow[]> {
-  if (USE_MOCK) return mock(generateVisaList());
   return axiosInstance.get<VisaListRow[]>("/visa/list").then((r) => r.data);
 }
 
+/** Live: backend /visa/expire already returns VisaExpireRow[] (dday + tone). */
 export async function getVisaExpireList(): Promise<VisaExpireRow[]> {
-  if (USE_MOCK) return mock(generateVisaExpireList());
   return axiosInstance.get<VisaExpireRow[]>("/visa/expire").then((r) => r.data);
 }
 
-/* ── static reference data ── */
+export type VisaSummary = {
+  total: number;
+  by_type: { type: string; count: number }[];
+};
+
+/** Live: visa-type distribution for the 비자 대시보드 + home chart. */
+export async function getVisaSummary(): Promise<VisaSummary> {
+  return axiosInstance.get<VisaSummary>("/visa/summary").then((r) => r.data);
+}
+
+/* ── static reference data (no backend yet; still local) ── */
 
 export const VISA_FLOW = [
   { label: "D-2→D-10", value: 42 },

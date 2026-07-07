@@ -20,10 +20,11 @@ import {
   type SimInput,
 } from "@/lib/rule-engine";
 
+// Color system: red = 실태조사(RISK) 단계, orange = 인증위험(WARNING) 단계.
 const RISK_META = {
   NORMAL: { label: "NORMAL", tone: "green" as const },
-  CERTIFICATION_RISK: { label: "CERTIFICATION_RISK", tone: "red" as const },
-  INVESTIGATION_RISK: { label: "INVESTIGATION_RISK", tone: "orange" as const },
+  CERTIFICATION_RISK: { label: "CERTIFICATION_RISK", tone: "orange" as const },
+  INVESTIGATION_RISK: { label: "INVESTIGATION_RISK", tone: "red" as const },
 };
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {

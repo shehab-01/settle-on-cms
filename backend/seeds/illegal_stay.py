@@ -1,9 +1,19 @@
-"""Seed the ILLEGAL_STAY indicator, its 26 threshold rows, and the >=5%
-investigation risk rule.
+"""Seed the ILLEGAL_STAY indicator, its threshold rows (incl. the 중도탈락 통과
+시 완화 기준), and the banded INVESTIGATION_RISK rules.
 
-Source of truth: frontend/src/lib/rule-engine.ts `THRESHOLD_TABLE` (transcribed
-verbatim below). This migrates that hardcoded array INTO the DB so the backend
-engine is data-driven while producing identical verdicts.
+Thresholds follow the 2025 편람 (4주기) 학위과정 tables: CERTIFIED 인증유지
+기준 (p.18-19/24) and NOT_CERTIFIED 실태조사 기본요건 (p.105-106), normalized so
+passed=True always means "meets the bar / not deficient".
+
+RELAXED rows (applicant_type='RELAXED'): 편람 각주 — 중도탈락률 지표 통과 대학은
+학위과정 불법체류율 3% 미만(재적 200명 미만 시 4%) 시 기본요건 통과 가능. The
+summary applies these when the regular band fails but dropout passed.
+
+INVESTIGATION_RISK rules mirror the 실태조사 ratio bands ("if surveyed today,
+you'd be flagged"): 4YEAR ≥30명 → ≥5%; COLLEGE/GRAD 30~300명 → ≥8%, ≥300명 → ≥5%.
+Schools below the ratio bands (COUNT 구간) are covered by the CERTIFICATION_RISK
+fallback in classify_risk — a blanket ≥5% rule would wrongly flag e.g. 1 확정 in
+10 재적, which passes the certified COUNT bar.
 
 Idempotent — safe to re-run:
   * indicators: upsert on (code).
@@ -72,6 +82,25 @@ ILLEGAL_STAY_THRESHOLDS: list[tuple] = [
     ("NOT_CERTIFIED", "GRAD_SCHOOL", 300, None, "RATIO", "LT", 5),
 ]
 
+# 중도탈락 통과 시 완화 기준 (CERTIFIED only) — resolved with
+# applicant_type='RELAXED' so the rows never collide with the regular bands.
+# (school, min, max, value) — RATIO / LT.
+RELAXED_THRESHOLDS: list[tuple] = [
+    (school, mn, mx, v)
+    for school in ("4YEAR", "COLLEGE", "GRAD_SCHOOL")
+    for (mn, mx, v) in ((0, 200, 4), (200, None, 3))
+]
+
+# INVESTIGATION_RISK ratio bands (실태조사 기본요건과 동일 서열).
+# (school, min, max, value) — GTE.
+INVESTIGATION_RULES: list[tuple] = [
+    ("4YEAR", 30, None, 5),
+    ("COLLEGE", 30, 300, 8),
+    ("COLLEGE", 300, None, 5),
+    ("GRAD_SCHOOL", 30, 300, 8),
+    ("GRAD_SCHOOL", 300, None, 5),
+]
+
 
 def _sync_to_async_psycopg_url() -> str:
     raw = os.environ.get("DATABASE_URL", "")
@@ -124,6 +153,23 @@ async def seed(session: AsyncSession) -> None:
             note=None,
         )
         for (cert, school, mn, mx, judge, cmp, val) in ILLEGAL_STAY_THRESHOLDS
+    ] + [
+        dict(
+            indicator_code=ILLEGAL_STAY,
+            certification_status="CERTIFIED",
+            school_type=school,
+            region=None,
+            applicant_type="RELAXED",
+            min_students=mn,
+            max_students=mx,
+            judge_type="RATIO",
+            comparator="LT",
+            threshold_value=Decimal(val),
+            required_grade=None,
+            effective_year=EFFECTIVE_YEAR,
+            note="중도탈락률 통과 시 완화 기준 (편람 p.18)",
+        )
+        for (school, mn, mx, val) in RELAXED_THRESHOLDS
     ]
     thr = pg_insert(IndicatorThreshold).values(rows)
     thr = thr.on_conflict_do_update(
@@ -137,20 +183,26 @@ async def seed(session: AsyncSession) -> None:
     )
     await session.execute(thr)
 
-    # 3) Risk rule: >= 5% => INVESTIGATION_RISK, all school types / sizes.
+    # 3) Risk rules: banded to the 실태조사 ratio 기준 (replaces the old blanket
+    #    >=5% rule, which mis-flagged COUNT-band schools and 5~8% COLLEGE/GRAD).
     await session.execute(
         delete(RiskStatusRule).where(RiskStatusRule.indicator_code == ILLEGAL_STAY)
     )
     await session.execute(
         pg_insert(RiskStatusRule).values(
-            indicator_code=ILLEGAL_STAY,
-            status_code="INVESTIGATION_RISK",
-            comparator="GTE",
-            threshold_value=Decimal(5),
-            school_type=None,
-            min_students=None,
-            max_students=None,
-            effective_year=EFFECTIVE_YEAR,
+            [
+                dict(
+                    indicator_code=ILLEGAL_STAY,
+                    status_code="INVESTIGATION_RISK",
+                    comparator="GTE",
+                    threshold_value=Decimal(val),
+                    school_type=school,
+                    min_students=mn,
+                    max_students=mx,
+                    effective_year=EFFECTIVE_YEAR,
+                )
+                for (school, mn, mx, val) in INVESTIGATION_RULES
+            ]
         )
     )
 
@@ -173,12 +225,14 @@ async def main() -> None:
                 .select_from(RiskStatusRule)
                 .where(RiskStatusRule.indicator_code == ILLEGAL_STAY)
             )
+        expected = len(ILLEGAL_STAY_THRESHOLDS) + len(RELAXED_THRESHOLDS)
         print(
             f"Seeded ILLEGAL_STAY: 1 indicator, {thr_count} thresholds "
-            f"(expected {len(ILLEGAL_STAY_THRESHOLDS)}), {rule_count} risk rule(s)."
+            f"(expected {expected}), {rule_count} risk rule(s) "
+            f"(expected {len(INVESTIGATION_RULES)})."
         )
-        if thr_count != len(ILLEGAL_STAY_THRESHOLDS):
-            raise SystemExit("Threshold count mismatch — investigate.")
+        if thr_count != expected or rule_count != len(INVESTIGATION_RULES):
+            raise SystemExit("Threshold/rule count mismatch — investigate.")
     finally:
         await engine.dispose()
 

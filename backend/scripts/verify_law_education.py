@@ -56,7 +56,7 @@ async def main() -> None:
                     code=KOREAN_LAW_EDU,
                     cert="CERTIFIED",
                     school=school,
-                    enrolled=enrolled,
+                    denominator=enrolled,
                     numerator=completed,
                     eval_year=EVAL_YEAR,
                 )

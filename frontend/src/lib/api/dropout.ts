@@ -1,17 +1,18 @@
-import { USE_MOCK, mock, axiosInstance } from "@/lib/api/client";
-import {
-  generateDropoutList,
-  generateDropoutRiskList,
-  type DropoutRow,
-  type DropoutRiskRow,
-} from "@/data/dropout";
+import { axiosInstance } from "@/lib/api/client";
+import type { DropoutRow, DropoutRiskRow } from "@/data/dropout";
+
+/**
+ * Dropout service — live. These endpoints exist on the backend (see
+ * backend/api/routers/dropout.py), so there is NO USE_MOCK branch.
+ *
+ *   list → GET /dropout/list  (every dropout record)
+ *   risk → GET /dropout/risk  (enrolled students on the low-attendance watchlist)
+ */
 
 export async function getDropoutList(): Promise<DropoutRow[]> {
-  if (USE_MOCK) return mock(generateDropoutList());
   return axiosInstance.get<DropoutRow[]>("/dropout/list").then((r) => r.data);
 }
 
 export async function getDropoutRiskList(): Promise<DropoutRiskRow[]> {
-  if (USE_MOCK) return mock(generateDropoutRiskList());
   return axiosInstance.get<DropoutRiskRow[]>("/dropout/risk").then((r) => r.data);
 }

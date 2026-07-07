@@ -1,9 +1,16 @@
+"use client";
+
 import { PageHeader } from "@/components/common/page-header";
 import { KpiCard, KpiGrid } from "@/components/common/kpi-card";
 import { SectionCard } from "@/components/common/section-card";
-import { LineChartMini } from "@/components/common/charts";
+import { Pill } from "@/components/common/pill";
 import { EvidenceButton } from "@/components/common/evidence-modal";
-import { LANG_TREND } from "@/data/language";
+import {
+  useCertificationSummary,
+  useIndicatorTrends,
+  LanguageKpis,
+} from "@/components/common/indicator-dashboard";
+import { TrendChartOrEmpty } from "@/components/common/trend-chart";
 
 const REQ = [
   { group: "신입생", four: "TOPIK 3급 이상", two: "TOPIK 2급 이상" },
@@ -11,6 +18,19 @@ const REQ = [
 ];
 
 export default function Page() {
+  const { summary } = useCertificationSummary();
+  const trends = useIndicatorTrends();
+  const lang = summary?.core.language;
+
+  const badge =
+    lang == null ? (
+      <Pill tone="slate">데이터 없음</Pill>
+    ) : lang.passed ? (
+      <Pill tone="green">충족</Pill>
+    ) : (
+      <Pill tone="red">미달</Pill>
+    );
+
   return (
     <>
       <PageHeader
@@ -20,29 +40,15 @@ export default function Page() {
         right={
           <>
             <EvidenceButton indicator="공인언어능력" />
-            <span className="rounded-full border border-[#F5D78A] bg-amber-lt px-[9px] py-[2px] text-[10px] font-bold text-amber-ink">
-              신입 미달
-            </span>
+            {badge}
           </>
         }
       />
 
-      <KpiGrid cols={2}>
-        <KpiCard
-          label="신입생 충족률"
-          value="38%"
-          valueTone="warn"
-          sub="기준 40% · 152명/401명"
-          tag={{ label: "기준 미달", tone: "caution" }}
-        />
-        <KpiCard
-          label="재학생 충족률"
-          value="42%"
-          valueTone="good"
-          sub="기준 40%"
-          tag={{ label: "기준 충족", tone: "pass" }}
-        />
-      </KpiGrid>
+      <LanguageKpis
+        langNew={lang?.new ?? null}
+        langEnrolled={lang?.enrolled ?? null}
+      />
 
       <SectionCard title="학교유형별 요구 등급">
         <div className="overflow-x-auto">
@@ -76,7 +82,7 @@ export default function Page() {
       </SectionCard>
 
       <SectionCard title="연도별 충족률 추이">
-        <LineChartMini data={LANG_TREND} color="var(--amber)" unit="%" />
+        <TrendChartOrEmpty points={trends?.["LANGUAGE_NEW"]} color="var(--amber)" />
       </SectionCard>
     </>
   );

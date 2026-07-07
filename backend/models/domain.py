@@ -41,12 +41,16 @@ class Student(Base, TimestampMixin):
     )
     student_no: Mapped[str] = mapped_column(String(20), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
+    name_en: Mapped[str | None] = mapped_column(String(100))             # 성명(영문)
     nationality: Mapped[str | None] = mapped_column(String(50))
+    nationality_code: Mapped[str | None] = mapped_column(String(3))     # 국적코드(ISO)
     birth_date: Mapped[date | None] = mapped_column(Date)
     admission_ym: Mapped[str | None] = mapped_column(String(7))
+    grade_year: Mapped[int | None] = mapped_column(Integer)             # 학년
     department: Mapped[str | None] = mapped_column(String(100))
     major: Mapped[str | None] = mapped_column(String(100))
     degree_program: Mapped[str | None] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(300))               # 비고
     academic_status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'ENROLLED'")
     )
@@ -85,6 +89,12 @@ class IllegalStayConfirmation(Base, CreatedAtMixin):
     confirmed_date: Mapped[date] = mapped_column(Date, nullable=False)
     reason: Mapped[str | None] = mapped_column(String(200))
     source: Mapped[str | None] = mapped_column(String(100))
+    # 불법체류확정여부 — only 확정 rows count toward the indicator numerator.
+    confirmed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    # 출입국기관통보여부 — evidence metadata; does not affect the calculation.
+    notified: Mapped[bool | None] = mapped_column(Boolean)
 
     __table_args__ = (
         UniqueConstraint(
@@ -177,6 +187,9 @@ class LawEducationCompletion(Base, CreatedAtMixin):
     )  # 이수여부
     education_date: Mapped[date | None] = mapped_column(Date)   # 교육일
     education_hours: Mapped[int | None] = mapped_column(Integer)  # 교육시간
+    # 차수 — links to a LawEducationSession; a completion only counts toward the
+    # rate if its session included the mandatory topics (성폭력·성매매·가정폭력).
+    session_no: Mapped[str | None] = mapped_column(String(20))
 
     __table_args__ = (
         UniqueConstraint(
@@ -190,6 +203,37 @@ class LawEducationCompletion(Base, CreatedAtMixin):
         ),
         Index("ix_lawedu_tenant", "tenant_id"),
         Index("ix_lawedu_tenant_completed", "tenant_id", "completed"),
+    )
+
+
+class LawEducationSession(Base, CreatedAtMixin):
+    """한국법령교육 운영현황 (official sheet 03) — one row per training 차수 (session).
+    A session only makes its completions count if it covered the mandatory topics.
+    """
+
+    __tablename__ = "law_education_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    session_no: Mapped[str] = mapped_column(String(20), nullable=False)     # 차수
+    education_date: Mapped[date | None] = mapped_column(Date)               # 교육일자
+    hours: Mapped[int | None] = mapped_column(Integer)                      # 교육시간(h)
+    topic: Mapped[str | None] = mapped_column(String(300))                 # 교육 주제
+    # 필수주제(성폭력·성매매·가정폭력) 포함여부 — false 차수는 이수 인정 불가.
+    mandatory_included: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    instructor: Mapped[str | None] = mapped_column(String(100))            # 강사/기관
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "session_no", name="uq_lawsession_tenant_session"
+        ),
+        Index("ix_lawsession_tenant", "tenant_id"),
     )
 
 
@@ -207,7 +251,16 @@ class TuitionRecord(Base, CreatedAtMixin):
     scholarship: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, server_default=text("0")
     )  # 장학금수혜액
+    # 실질적 생활비 지원 금액 (기숙사비 대납 등) — 편람상 '장학금'이 아니므로 순등록금
+    # 산정 시 장학금에서 이 몫을 빼고 차감한다.
+    living_support: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default=text("0")
+    )
     semester: Mapped[str | None] = mapped_column(String(10))  # 학기
+    # 등록여부 — 미납 students are excluded from the burden average (official 산출표).
+    registered: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
 
     __table_args__ = (
         UniqueConstraint(
@@ -234,7 +287,13 @@ class TopikScore(Base, CreatedAtMixin):
     )
     student_no: Mapped[str] = mapped_column(String(20), nullable=False)
     applicant_type: Mapped[str] = mapped_column(String(20), nullable=False)  # NEW | ENROLLED
-    topik_level: Mapped[int | None] = mapped_column(Integer)                  # 1-6
+    # 인정유형 — TOPIK | KIIP | SEJONG | TOEFL | LANG_PROG. Non-TOPIK proofs (KIIP
+    # 5단계, 세종학당, TOEFL 530 …) count as meeting the requirement (편람 대체 인정).
+    competency_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'TOPIK'")
+    )
+    topik_level: Mapped[int | None] = mapped_column(Integer)                  # 1-6 (TOPIK only)
+    recognized_level: Mapped[str | None] = mapped_column(String(30))          # 인정등급/이수단계
     test_type: Mapped[str | None] = mapped_column(String(20))                 # TOPIK/TOEFL/KIIP...
     test_date: Mapped[date | None] = mapped_column(Date)                      # 취득일
 
@@ -251,4 +310,62 @@ class TopikScore(Base, CreatedAtMixin):
         ),
         Index("ix_topik_tenant", "tenant_id"),
         Index("ix_topik_tenant_type", "tenant_id", "applicant_type"),
+    )
+
+
+class AttendanceRecord(Base, CreatedAtMixin):
+    __tablename__ = "attendance_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_no: Mapped[str] = mapped_column(String(20), nullable=False)
+    attendance_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)  # 출석률(%)
+    semester: Mapped[str | None] = mapped_column(String(10))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "student_no", name="uq_attendance_tenant_student"
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "student_no"],
+            ["students.tenant_id", "students.student_no"],
+            ondelete="CASCADE",
+            name="fk_attendance_student",
+        ),
+        Index("ix_attendance_tenant", "tenant_id"),
+    )
+
+
+class CounselingRecord(Base, CreatedAtMixin):
+    """Counseling log (per CEO doc: profile tab 3 + Operations counseling log).
+    Multiple records per student; lastCounsel = most recent counsel_date.
+    """
+
+    __tablename__ = "counseling_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_no: Mapped[str] = mapped_column(String(20), nullable=False)
+    counsel_date: Mapped[date] = mapped_column(Date, nullable=False)
+    counsel_type: Mapped[str | None] = mapped_column(String(50))
+    memo: Mapped[str | None] = mapped_column(String(500))
+    counselor: Mapped[str | None] = mapped_column(String(100))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "student_no"],
+            ["students.tenant_id", "students.student_no"],
+            ondelete="CASCADE",
+            name="fk_counsel_student",
+        ),
+        Index("ix_counsel_tenant", "tenant_id"),
+        Index("ix_counsel_tenant_student", "tenant_id", "student_no"),
     )

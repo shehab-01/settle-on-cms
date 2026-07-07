@@ -4,7 +4,8 @@ the SAME verdict as the frontend `runSimulation` for every input.
 This re-implements the frontend logic in Python (float math, exactly like the TS)
 from the SAME threshold table the seed uses, then compares it against the engine
 reading the seeded DB rows, across a matrix that hits every enrollment-bucket
-boundary and the 5% investigation line.
+boundary and the banded investigation lines (4YEAR ≥30명 → ≥5%; COLLEGE/GRAD
+30~300 → ≥8%, ≥300 → ≥5%; COUNT 구간은 비율 위험규칙 없음).
 
 Prereq: run seeds/illegal_stay.py first (this reads thresholds from the DB).
 Run inside the backend container:
@@ -28,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from api.services.rule_engine import evaluate_illegal_stay
-from seeds.illegal_stay import ILLEGAL_STAY_THRESHOLDS
+from seeds.illegal_stay import ILLEGAL_STAY_THRESHOLDS, INVESTIGATION_RULES
 
 EVAL_YEAR = 2026  # demo year; also proves 2025-seeded rows resolve for 2026
 
@@ -51,6 +52,13 @@ def _cmp(v: float, cmp: str, t: float) -> bool:
     return v >= t
 
 
+def _investigation_band(school: str, count: int):
+    for (s, mn, mx, pct) in INVESTIGATION_RULES:
+        if s == school and count >= mn and (mx is None or count < mx):
+            return pct
+    return None
+
+
 def frontend_expected(cert: str, school: str, count: int, illegal: int):
     row = _frontend_row(cert, school, count)
     if row is None:
@@ -59,7 +67,8 @@ def frontend_expected(cert: str, school: str, count: int, illegal: int):
     value = float(illegal) if judge == "COUNT" else (illegal / count) * 100
     passed = _cmp(value, cmp, val)
     ratio = (illegal / count) * 100 if count else 0.0
-    if ratio >= 5:
+    band = _investigation_band(school, count)
+    if band is not None and ratio >= band:
         risk = "INVESTIGATION_RISK"
     elif not passed:
         risk = "CERTIFICATION_RISK"

@@ -1,8 +1,20 @@
+"use client";
+
+import * as React from "react";
+
 import { PageHeader } from "@/components/common/page-header";
 import { SimpleTable } from "@/components/common/simple-table";
-import { OPS_AUDIT } from "@/data/ops";
+import { getAuditLog, type AuditRow } from "@/lib/api/operations";
 
 export default function Page() {
+  const [rows, setRows] = React.useState<AuditRow[]>([]);
+
+  React.useEffect(() => {
+    getAuditLog()
+      .then(setRows)
+      .catch(() => setRows([]));
+  }, []);
+
   return (
     <>
       <PageHeader
@@ -12,7 +24,7 @@ export default function Page() {
       />
       <SimpleTable
         columns={["일시", "수행자", "행위", "대상"]}
-        rows={OPS_AUDIT.map((r) => [r.datetime, r.actor, r.action, r.target])}
+        rows={rows.map((r) => [r.datetime, r.actor, r.action, r.target])}
       />
     </>
   );

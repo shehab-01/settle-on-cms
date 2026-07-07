@@ -1,10 +1,13 @@
 "use client";
 
-import { Menu } from "lucide-react";
+import { Menu, Building2 } from "lucide-react";
 
 import { GlobalSearch } from "./global-search";
 import { NotificationBell } from "./notification-bell";
 import { UserChip } from "./user-chip";
+import { LogoutButton } from "@/components/auth/logout-button";
+import { useAuthStore } from "@/stores/auth-store";
+import { ROLE_LABELS } from "@/data/users";
 
 type AppHeaderProps = {
   onOpenMobileNav: () => void;
@@ -12,6 +15,8 @@ type AppHeaderProps = {
 };
 
 export function AppHeader({ onOpenMobileNav, onOpenHelp }: AppHeaderProps) {
+  const user = useAuthStore((s) => s.currentUser);
+  const tenantName = useAuthStore((s) => s.tenantName);
   return (
     <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 md:px-6">
       {/* brand */}
@@ -49,8 +54,19 @@ export function AppHeader({ onOpenMobileNav, onOpenHelp }: AppHeaderProps) {
         >
           ?
         </button>
+        {tenantName && (
+          <span className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-[5px] text-xs font-bold text-slate-700 md:inline-flex">
+            <Building2 className="size-3.5 text-slate-400" />
+            {tenantName}
+          </span>
+        )}
         <NotificationBell />
-        <UserChip initial="강" name="강서대학교" role="국제처 담당자" />
+        <UserChip
+          initial={user?.name?.[0] ?? "U"}
+          name={user?.name ?? "사용자"}
+          role={user ? ROLE_LABELS[user.role] : "…"}
+        />
+        <LogoutButton className="hidden sm:inline-flex" />
       </div>
     </header>
   );

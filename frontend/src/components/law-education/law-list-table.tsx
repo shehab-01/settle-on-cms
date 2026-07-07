@@ -30,7 +30,11 @@ export function LaweduListTable() {
           <td>{r.name}</td>
           <td>{r.nation}</td>
           <td>
-            <Pill tone="red">미이수</Pill>
+            {r.completed ? (
+              <Pill tone="green">이수완료</Pill>
+            ) : (
+              <Pill tone="red">미이수</Pill>
+            )}
           </td>
           <td>{r.noticeDate}</td>
         </>

@@ -88,7 +88,8 @@ class IndicatorThreshold(Base, CreatedAtMixin):
             "region IS NULL OR region IN ('METRO','NON_METRO')", name="ck_thr_region"
         ),
         CheckConstraint(
-            "applicant_type IS NULL OR applicant_type IN ('NEW','ENROLLED')",
+            # RELAXED = 중도탈락 통과 시 불법체류율 완화 기준 행 (편람 p.18)
+            "applicant_type IS NULL OR applicant_type IN ('NEW','ENROLLED','RELAXED')",
             name="ck_thr_applicant_type",
         ),
         CheckConstraint("judge_type IN ('COUNT','RATIO')", name="ck_thr_judge_type"),

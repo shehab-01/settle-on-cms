@@ -1,13 +1,13 @@
 import { seeded, pick, ri, studentId, studentName, NATIONS } from "@/lib/seeded";
-import { USE_MOCK, mock, axiosInstance } from "@/lib/api/client";
+import { axiosInstance } from "@/lib/api/client";
 
 export type TuitionRow = {
   id: string;
   name: string;
   nation: string;
-  paid: number;
-  scholarship: number;
-  burden: number;
+  paid: number;        // 만원
+  scholarship: number; // 만원
+  burden: number;      // 실부담률 %
 };
 
 /** 장학금 과다수혜자 18명, 실부담률 30% 미만 (seed 4004). */
@@ -27,6 +27,5 @@ export function generateTuitionList(): TuitionRow[] {
 }
 
 export async function getTuitionList(): Promise<TuitionRow[]> {
-  if (USE_MOCK) return mock(generateTuitionList());
   return axiosInstance.get<TuitionRow[]>("/tuition/list").then((r) => r.data);
 }

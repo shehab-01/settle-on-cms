@@ -38,6 +38,21 @@ export function SecondarySidebar({
 
       <div className="pt-1">
         {cfg.items.map((item, idx) => {
+          if (item.disabled) {
+            return (
+              <div
+                key={item.href}
+                aria-disabled
+                title="준비 중"
+                className="mr-[10px] flex items-center justify-between rounded-r-[20px] px-[18px] py-2 text-[12.5px] font-medium text-slate-300"
+              >
+                {item.label}
+                <span className="rounded-full bg-slate-100 px-1.5 py-px text-[9.5px] font-semibold text-slate-400">
+                  준비중
+                </span>
+              </div>
+            );
+          }
           const active = exactMatch ? pathname === item.href : idx === 0;
           return (
             <Link

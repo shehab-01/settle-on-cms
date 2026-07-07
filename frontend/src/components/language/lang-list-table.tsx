@@ -70,10 +70,10 @@ export function LangListTable() {
             <td>
               <Pill tone="blue">{r.type}</Pill>
             </td>
-            <td>{r.current}</td>
             <td>
-              <span className="text-red">{r.required}</span>
+              <span className={r.below ? "text-red" : "text-green"}>{r.current}</span>
             </td>
+            <td>{r.required}</td>
           </>
         )}
       />

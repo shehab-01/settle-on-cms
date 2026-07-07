@@ -1,4 +1,8 @@
+"use client";
+
+import * as React from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 
 import { PageHeader } from "@/components/common/page-header";
@@ -9,10 +13,23 @@ import { EmptyState } from "@/components/common/empty-state";
 import { UserDetailActions } from "@/components/users/user-detail-actions";
 import { getUser } from "@/lib/api/users";
 import { ROLE_LABELS, ROLE_TONE } from "@/data/users";
+import type { UserDetail } from "@/types/user";
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const user = await getUser(id);
+export default function Page() {
+  const params = useParams<{ id: string }>();
+  const id = params?.id;
+  const [user, setUser] = React.useState<UserDetail | null | undefined>(undefined);
+
+  React.useEffect(() => {
+    if (!id) return;
+    getUser(id)
+      .then(setUser)
+      .catch(() => setUser(null));
+  }, [id]);
+
+  if (user === undefined) {
+    return <PageHeader title="불러오는 중…" breadcrumb={["사용자 관리", "상세"]} />;
+  }
 
   if (!user) {
     return (
