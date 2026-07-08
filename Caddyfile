@@ -1,0 +1,17 @@
+# Automatic HTTPS for your nip.io host. Caddy fetches + renews the TLS cert
+# itself (Let's Encrypt / ZeroSSL) as long as ports 80 and 443 are reachable
+# and SITE_ADDRESS resolves to this server (nip.io handles that for free).
+#
+# SITE_ADDRESS is the bare host, e.g.  203.0.113.10.nip.io
+{$SITE_ADDRESS} {
+	# API: strip the /api prefix so the backend sees its real routes
+	# (e.g. /api/auth/google/callback -> /auth/google/callback).
+	handle_path /api/* {
+		reverse_proxy backend:3030
+	}
+
+	# Everything else -> Next.js frontend.
+	handle {
+		reverse_proxy frontend:2020
+	}
+}

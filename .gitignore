@@ -20,6 +20,13 @@ node_modules/
 .next/
 npm-debug.log*
 
+# local env files (Next.js)
+.env.local
+.env.*.local
+
+# production secrets (filled in on the server)
+.env.prod
+
 # -----------------
 # IDE
 # -----------------
