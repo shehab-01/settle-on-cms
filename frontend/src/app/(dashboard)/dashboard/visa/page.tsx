@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { KpiCard, KpiGrid } from "@/components/common/kpi-card";
 import { SectionCard } from "@/components/common/section-card";
 import { BarChartMini } from "@/components/common/charts";
-import { VISA_FLOW, getVisaSummary } from "@/data/visa";
+import { getVisaFlow, getVisaSummary } from "@/data/visa";
 
 const unit = (n: number) => (
   <>
@@ -19,6 +19,7 @@ const KNOWN = ["D-2", "D-10", "E-7"];
 
 export default function Page() {
   const [counts, setCounts] = React.useState<Record<string, number>>({});
+  const [flow, setFlow] = React.useState<{ label: string; value: number }[]>([]);
 
   React.useEffect(() => {
     getVisaSummary()
@@ -28,6 +29,7 @@ export default function Page() {
         setCounts(map);
       })
       .catch(() => {});
+    getVisaFlow().then(setFlow).catch(() => {});
   }, []);
 
   const other = Object.entries(counts).reduce(
@@ -49,7 +51,13 @@ export default function Page() {
         <KpiCard label="F-2 / 기타" value={unit(other)} />
       </KpiGrid>
       <SectionCard title="비자 전환 흐름">
-        <BarChartMini data={VISA_FLOW} color="var(--blue)" />
+        {flow.length > 0 ? (
+          <BarChartMini data={flow} color="var(--blue)" />
+        ) : (
+          <div className="py-8 text-center text-xs text-slate-400">
+            등록된 비자 변경 예정 건이 없습니다. 비자 변경 예정 메뉴에서 등록하세요.
+          </div>
+        )}
       </SectionCard>
     </>
   );

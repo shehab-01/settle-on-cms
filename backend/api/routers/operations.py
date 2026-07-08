@@ -41,6 +41,9 @@ ACTION_KR = {
     "STUDENT_UPDATE": "학생 정보 수정",
     "STUDENT_RECORD_UPDATE": "학생 자료 입력/수정",
     "STUDENT_RECORD_DELETE": "학생 자료 삭제",
+    "VISA_CHANGE_CREATE": "비자 변경 등록",
+    "VISA_CHANGE_UPDATE": "비자 변경 수정",
+    "VISA_CHANGE_DELETE": "비자 변경 삭제",
 }
 
 # meta.template (spec.code) → 한국어 자료명 (감사로그 대상 표기용)
@@ -208,6 +211,10 @@ def _audit_target(a: AuditLog) -> str:
     if a.action in ("STUDENT_RECORD_UPDATE", "STUDENT_RECORD_DELETE"):
         sno, domain = meta.get("student_no"), meta.get("domain")
         return f"{sno} · {domain}" if sno and domain else (sno or "학생 자료")
+    if a.action.startswith("VISA_CHANGE_"):
+        sno = meta.get("student_no", "학생")
+        frm, to = meta.get("from_visa"), meta.get("to_visa")
+        return f"{sno} · {frm or '?'}→{to}" if to else sno
     if a.action == "HISTORY_IMPORT":
         return f"과거연도 {meta.get('imported', '')}건"
     if a.target_type and a.target_id:

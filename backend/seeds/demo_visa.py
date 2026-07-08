@@ -28,11 +28,11 @@ from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from models.domain import Student, VisaRecord
+from models.domain import Student, VisaChangeRequest, VisaRecord
 from models.foundation import Tenant
 
 TENANT_SLUG = "gangseo"
@@ -143,6 +143,62 @@ async def seed(session) -> tuple[int, int]:
     # 3) visa for extras across buckets
     for i, s in enumerate(extras):
         await _upsert_visa(session, tenant_id, s["student_no"], _expiry_for_index(i, today))
+
+    # 4) 연장·예약 workflow on a few near-expiry students
+    #    (student index → extension status / appointment offset-days)
+    ORG = "서울출입국·외국인청"
+    workflow = [
+        (0, "REVIEWING", -10, 5),    # red bucket: applied, reviewing, appointment booked
+        (1, "APPLIED", -3, 12),
+        (2, None, None, None),       # red bucket, 미신청 → 예약 필요 row
+        (6, "APPLIED", -7, None),    # orange bucket
+        (7, "REVIEWING", -20, 18),
+        (12, "APPROVED", -45, None),  # amber bucket: already approved
+    ]
+    for idx, status, apply_off, appt_off in workflow:
+        await session.execute(
+            update(VisaRecord)
+            .where(
+                VisaRecord.tenant_id == tenant_id,
+                VisaRecord.student_no == extras[idx]["student_no"],
+            )
+            .values(
+                extension_applied=status is not None,
+                extension_status=status,
+                extension_apply_date=(
+                    today + timedelta(days=apply_off) if apply_off is not None else None
+                ),
+                appointment_at=(
+                    today + timedelta(days=appt_off) if appt_off is not None else None
+                ),
+                appointment_reason="체류기간 연장" if appt_off is not None else None,
+                appointment_org=ORG if appt_off is not None else None,
+            )
+        )
+
+    # 5) 비자 변경 예정 (replace-all so re-runs stay clean)
+    await session.execute(
+        delete(VisaChangeRequest).where(VisaChangeRequest.tenant_id == tenant_id)
+    )
+    changes = [
+        (extras[16]["student_no"], "D-2", "D-10", 40, "PREPARING"),
+        (extras[17]["student_no"], "D-2", "D-10", 55, "SUBMITTED"),
+        (extras[18]["student_no"], "D-2", "D-10", 70, "PREPARING"),
+        (extras[19]["student_no"], "D-10", "E-7", 25, "SUBMITTED"),
+        (extras[13]["student_no"], "D-10", "F-2", 90, "PREPARING"),
+        (extras[14]["student_no"], "E-7", "F-2", 120, "APPROVED"),
+    ]
+    for sno, frm, to, off, status in changes:
+        session.add(
+            VisaChangeRequest(
+                tenant_id=tenant_id,
+                student_no=sno,
+                from_visa=frm,
+                to_visa=to,
+                planned_date=today + timedelta(days=off),
+                status=status,
+            )
+        )
 
     return len(extras), len(OVERSTAYER_NOS) + len(extras)
 

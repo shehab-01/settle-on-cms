@@ -64,7 +64,11 @@ export type StudentDetail = {
   basic: StudentBasic;
   score: number;
   riskReasons: { label: string; color: string }[];
-  visa: { id: string; visa_type: string; expiry_date: string; issue_date: string }[];
+  visa: {
+    id: string; visa_type: string; expiry_date: string; issue_date: string;
+    extension_status: string | null; extension_apply_date: string;
+    appointment_at: string; appointment_reason: string; appointment_org: string;
+  }[];
   illegal_stay: {
     id: string; confirmed: boolean; notified: boolean | null;
     confirmed_date: string; reason: string; source: string;

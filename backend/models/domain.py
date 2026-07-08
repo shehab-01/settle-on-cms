@@ -128,7 +128,10 @@ class VisaRecord(Base, TimestampMixin):
         Boolean, nullable=False, server_default=text("false")
     )
     extension_status: Mapped[str | None] = mapped_column(String(30))
+    extension_apply_date: Mapped[date | None] = mapped_column(Date)
     appointment_at: Mapped[date | None] = mapped_column(Date)
+    appointment_reason: Mapped[str | None] = mapped_column(String(100))
+    appointment_org: Mapped[str | None] = mapped_column(String(100))
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "student_no", name="uq_visa_tenant_student"),
@@ -140,6 +143,45 @@ class VisaRecord(Base, TimestampMixin):
         ),
         Index("ix_visa_tenant", "tenant_id"),
         Index("ix_visa_tenant_expiry", "tenant_id", "expiry_date"),
+    )
+
+
+class VisaChangeRequest(Base, TimestampMixin):
+    """비자 변경 예정 — a planned visa-type change (D-2→D-10 …) with workflow status.
+
+    Entered from the UI (no university Excel carries this); aggregated by
+    (from_visa, to_visa) for the 전환 흐름 chart.
+    """
+
+    __tablename__ = "visa_change_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_no: Mapped[str] = mapped_column(String(20), nullable=False)
+    from_visa: Mapped[str | None] = mapped_column(String(20))
+    to_visa: Mapped[str] = mapped_column(String(20), nullable=False)
+    planned_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'PREPARING'")
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PREPARING','SUBMITTED','APPROVED','REJECTED')",
+            name="ck_visa_change_status",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "student_no"],
+            ["students.tenant_id", "students.student_no"],
+            ondelete="CASCADE",
+            name="fk_visa_change_student",
+        ),
+        Index("ix_visa_change_tenant", "tenant_id"),
+        Index("ix_visa_change_tenant_date", "tenant_id", "planned_date"),
     )
 
 

@@ -79,28 +79,113 @@ export async function getVisaSummary(): Promise<VisaSummary> {
   return axiosInstance.get<VisaSummary>("/visa/summary").then((r) => r.data);
 }
 
-/* ── static reference data (no backend yet; still local) ── */
+/* ── 비자 변경 예정 (visa_change_requests) — live ── */
 
-export const VISA_FLOW = [
-  { label: "D-2→D-10", value: 42 },
-  { label: "D-10→E-7", value: 11 },
-  { label: "D-10→F-2", value: 28 },
-  { label: "E-7→F-2", value: 9 },
+export type VisaChangeRow = {
+  id: string; // request uuid
+  sno: string;
+  name: string;
+  cur: string;
+  next: string;
+  date: string;
+  status: { label: string; tone: PillTone };
+  statusCode: string; // PREPARING | SUBMITTED | APPROVED | REJECTED
+};
+
+export const CHANGE_STATUS_OPTIONS = [
+  { value: "PREPARING", label: "서류준비중" },
+  { value: "SUBMITTED", label: "접수완료" },
+  { value: "APPROVED", label: "승인완료" },
+  { value: "REJECTED", label: "반려" },
 ];
 
-export const VISA_CHANGE = [
-  { id: "20211023", name: "Kim(중국적) M.", cur: "D-2", next: "D-10", date: "2026.08.15", status: { label: "서류준비중", tone: "amber" as PillTone } },
-  { id: "20191002", name: "Choi(중국적) R.", cur: "D-10", next: "E-7", date: "2026.07.30", status: { label: "접수완료", tone: "blue" as PillTone } },
-  { id: "20201144", name: "Sato K.", cur: "D-10", next: "F-2", date: "2026.09.10", status: { label: "서류준비중", tone: "amber" as PillTone } },
+export async function getVisaChanges(): Promise<VisaChangeRow[]> {
+  return axiosInstance.get<VisaChangeRow[]>("/visa/changes").then((r) => r.data);
+}
+
+export async function createVisaChange(body: {
+  student_no: string;
+  to_visa: string;
+  from_visa?: string;
+  planned_date?: string; // "YYYY-MM-DD"
+  status?: string;
+}): Promise<VisaChangeRow> {
+  return axiosInstance.post<VisaChangeRow>("/visa/changes", body).then((r) => r.data);
+}
+
+export async function updateVisaChange(
+  id: string,
+  body: { status?: string; to_visa?: string; from_visa?: string; planned_date?: string },
+): Promise<VisaChangeRow> {
+  return axiosInstance.patch<VisaChangeRow>(`/visa/changes/${id}`, body).then((r) => r.data);
+}
+
+export async function deleteVisaChange(id: string): Promise<void> {
+  await axiosInstance.delete(`/visa/changes/${id}`);
+}
+
+/** Live: 전환 흐름 chart — change requests grouped by from→to. */
+export async function getVisaFlow(): Promise<{ label: string; value: number }[]> {
+  return axiosInstance.get<{ label: string; value: number }[]>("/visa/flow").then((r) => r.data);
+}
+
+/* ── 체류연장 신청현황 (visa_records.extension_*) — live ── */
+
+export type VisaExtensionRow = {
+  id: string; // student_no
+  name: string;
+  visa: string;
+  expDate: string;
+  applyDate: string;
+  status: { label: string; tone: PillTone };
+  statusCode: string; // "" | APPLIED | REVIEWING | APPROVED | REJECTED
+};
+
+export type VisaExtensionSummary = {
+  applied: number;
+  reviewing: number;
+  notApplied: number;
+  rows: VisaExtensionRow[];
+};
+
+export const EXT_STATUS_OPTIONS = [
+  { value: "NONE", label: "미신청" },
+  { value: "APPLIED", label: "신청완료" },
+  { value: "REVIEWING", label: "심사중" },
+  { value: "APPROVED", label: "승인완료" },
+  { value: "REJECTED", label: "반려" },
 ];
 
-export const VISA_EXTENSION = [
-  { id: "20221045", name: "Pham T.", visa: "D-2", expDate: "2026.07.02", applyDate: "-", status: { label: "미신청", tone: "red" as PillTone } },
-  { id: "20231210", name: "Li Y.", visa: "D-2", expDate: "2026.09.01", applyDate: "2026.06.20", status: { label: "심사중", tone: "amber" as PillTone } },
-  { id: "20231034", name: "Nguyen V.", visa: "D-2", expDate: "2027.03.01", applyDate: "2026.05.10", status: { label: "승인완료", tone: "green" as PillTone } },
-];
+export async function getVisaExtension(): Promise<VisaExtensionSummary> {
+  return axiosInstance.get<VisaExtensionSummary>("/visa/extension").then((r) => r.data);
+}
 
-export const VISA_APPOINTMENT = [
-  { id: "20231210", name: "Li Y.", reason: "체류기간 연장", datetime: "2026.07.03 10:00", org: "서울출입국·외국인청", status: { label: "예약확정", tone: "blue" as PillTone } },
-  { id: "20221045", name: "Pham T.", reason: "체류기간 연장(긴급)", datetime: "예약 필요", org: "-", status: { label: "예약 미완료", tone: "red" as PillTone } },
-];
+/* ── 출입국 방문예약 현황 (visa_records.appointment_*) — live ── */
+
+export type VisaAppointmentRow = {
+  id: string; // student_no
+  name: string;
+  reason: string;
+  datetime: string;
+  org: string;
+  status: { label: string; tone: PillTone };
+  booked: boolean;
+};
+
+export async function getVisaAppointments(): Promise<VisaAppointmentRow[]> {
+  return axiosInstance.get<VisaAppointmentRow[]>("/visa/appointments").then((r) => r.data);
+}
+
+/** Per-student 연장·예약 workflow fields (visa_records must already exist). */
+export async function patchVisaWorkflow(
+  studentNo: string,
+  body: {
+    extension_status?: string | null;
+    extension_apply_date?: string | null;
+    appointment_at?: string | null;
+    appointment_reason?: string | null;
+    appointment_org?: string | null;
+  },
+): Promise<void> {
+  await axiosInstance.patch(`/visa/student/${studentNo}`, body);
+}

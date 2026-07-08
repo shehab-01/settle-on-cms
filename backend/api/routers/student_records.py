@@ -60,6 +60,12 @@ class VisaIn(BaseModel):
     visa_type: str | None = None
     expiry_date: date
     issue_date: date | None = None
+    # 연장·예약 workflow (visa router의 EXT_STATUSES와 동일 값)
+    extension_status: str | None = None
+    extension_apply_date: date | None = None
+    appointment_at: date | None = None
+    appointment_reason: str | None = None
+    appointment_org: str | None = None
 
 
 class IllegalIn(BaseModel):
@@ -167,7 +173,13 @@ async def _clear(session, model, tenant_id, sno, key, user):
 # ── per-domain PUT (upsert) + DELETE (clear) ────────────────────────────────
 @router.put("/{sno}/visa")
 async def put_visa(sno: str, body: VisaIn, session=Depends(get_db), tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)):
-    return await _save(session, VisaRecord, tenant_id, sno, body.model_dump(), "visa", user)
+    from api.routers.visa import EXT_STATUSES
+
+    if body.extension_status is not None and body.extension_status not in EXT_STATUSES:
+        raise HTTPException(status_code=422, detail=f"extension_status must be one of {', '.join(sorted(EXT_STATUSES))}")
+    values = body.model_dump()
+    values["extension_applied"] = body.extension_status is not None
+    return await _save(session, VisaRecord, tenant_id, sno, values, "visa", user)
 
 
 @router.delete("/{sno}/visa")

@@ -48,6 +48,17 @@ const APPTYPE = [
   { value: "NEW", label: "신입" },
   { value: "ENROLLED", label: "재학" },
 ];
+// 체류연장 상태 — "NONE" is a select sentinel; converted to null on submit.
+const EXT_STATUS = [
+  { value: "NONE", label: "미신청" },
+  { value: "APPLIED", label: "신청완료" },
+  { value: "REVIEWING", label: "심사중" },
+  { value: "APPROVED", label: "승인완료" },
+  { value: "REJECTED", label: "반려" },
+];
+const EXT_LABEL: Record<string, string> = Object.fromEntries(
+  EXT_STATUS.map((o) => [o.value, o.label]),
+);
 
 type Cfg = {
   title: string;
@@ -63,8 +74,19 @@ const CFG: Record<string, Cfg> = {
       { key: "visa_type", label: "비자유형", type: "text" },
       { key: "expiry_date", label: "체류만료일", type: "date", required: true },
       { key: "issue_date", label: "발급일", type: "date" },
+      { key: "extension_status", label: "연장 상태", type: "select", options: EXT_STATUS },
+      { key: "extension_apply_date", label: "연장신청일", type: "date" },
+      { key: "appointment_at", label: "출입국 예약일", type: "date" },
+      { key: "appointment_reason", label: "예약 사유", type: "text" },
+      { key: "appointment_org", label: "방문 기관", type: "text" },
     ],
-    initial: (r) => ({ visa_type: tx(r?.visa_type as string), expiry_date: di(r?.expiry_date as string), issue_date: di(r?.issue_date as string) }),
+    initial: (r) => ({
+      visa_type: tx(r?.visa_type as string), expiry_date: di(r?.expiry_date as string), issue_date: di(r?.issue_date as string),
+      extension_status: (r?.extension_status as string) || "NONE",
+      extension_apply_date: di(r?.extension_apply_date as string),
+      appointment_at: di(r?.appointment_at as string),
+      appointment_reason: tx(r?.appointment_reason as string), appointment_org: tx(r?.appointment_org as string),
+    }),
   },
   "illegal-stay": {
     title: "불법체류 확인 입력", dataKey: "illegal_stay",
@@ -184,7 +206,7 @@ export default function Page() {
   const sections: {
     slug: string; columns: string[]; rows: React.ReactNode[][]; clearable: boolean; addLabel?: string;
   }[] = [
-    { slug: "visa", clearable: true, columns: ["비자유형", "만료일", "발급일"], rows: data.visa.map((v) => [v.visa_type, v.expiry_date, v.issue_date]) },
+    { slug: "visa", clearable: true, columns: ["비자유형", "만료일", "발급일", "연장상태", "출입국 예약일"], rows: data.visa.map((v) => [v.visa_type, v.expiry_date, v.issue_date, EXT_LABEL[v.extension_status ?? "NONE"] ?? v.extension_status, v.appointment_at]) },
     { slug: "illegal-stay", clearable: true, columns: ["확정여부", "통보여부", "확정일", "사유", "출처"], rows: data.illegal_stay.map((i) => [yn(i.confirmed, "확정", "미확정"), yn(i.notified, "통보", "미통보"), i.confirmed_date, i.reason, i.source]) },
     { slug: "dropout", clearable: true, columns: ["탈락일", "유형", "사유"], rows: data.dropout.map((d) => [d.dropout_date, d.dropout_type, d.reason]) },
     { slug: "tuition", clearable: true, columns: ["등록여부", "납입액", "장학금", "학기"], rows: data.tuition.map((t) => [yn(t.registered, "등록", "미납"), t.tuition_paid?.toLocaleString() ?? "-", t.scholarship?.toLocaleString() ?? "-", t.semester]) },
@@ -216,6 +238,9 @@ export default function Page() {
         const res = await createCounsel({ student_no: id!, ...payload });
         setMsg("상담이 등록되었습니다.");
         return res;
+      }
+      if (slug === "visa" && payload.extension_status === "NONE") {
+        payload = { ...payload, extension_status: null };
       }
       const res = await putStudentRecord(id!, slug as StudentRecordDomain, payload);
       const rc = res?.recalc;

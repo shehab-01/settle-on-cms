@@ -1,13 +1,43 @@
+"use client";
+
+import * as React from "react";
+
 import { PageHeader } from "@/components/common/page-header";
 import { AlertSendForm } from "@/components/common/alert-send-form";
+import { getVisaExpireList } from "@/data/visa";
 
 export default function Page() {
+  const [buckets, setBuckets] = React.useState<[number, number, number] | null>(null);
+
+  React.useEffect(() => {
+    getVisaExpireList()
+      .then((rows) => {
+        let d90 = 0, d60 = 0, d30 = 0;
+        for (const r of rows) {
+          if (r.dday <= 30) d30 += 1;
+          else if (r.dday <= 60) d60 += 1;
+          else d90 += 1;
+        }
+        setBuckets([d90, d60, d30]);
+      })
+      .catch(() => setBuckets([0, 0, 0]));
+  }, []);
+
+  if (!buckets) {
+    return <PageHeader title="체류만료 임박 알림" breadcrumb={["비자 관리", "알림 발송"]} />;
+  }
+  const [d90, d60, d30] = buckets;
+
   return (
     <>
       <PageHeader title="체류만료 임박 알림" breadcrumb={["비자 관리", "알림 발송"]} />
       <AlertSendForm
         cardTitle="체류 만료 사전 알림"
-        targets={["90일 이내 (14명)", "60일 이내 (23명)", "30일 이내 (5명)"]}
+        targets={[
+          `90일 이내 (${d90}명)`,
+          `60일 이내 (${d60}명)`,
+          `30일 이내 (${d30}명)`,
+        ]}
         secondaryLabel="긴급도"
         secondaryOptions={[
           { label: "일반 (이메일만)", value: "normal" },

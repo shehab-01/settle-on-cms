@@ -470,7 +470,15 @@ async def get_student_detail(
         "score": r.score if r else 0,
         "riskReasons": (r.reasons if r else []),
         "visa": [
-            {"id": str(v.id), "visa_type": v.visa_type or "-", "expiry_date": _d(v.expiry_date), "issue_date": _d(v.issue_date)}
+            {
+                "id": str(v.id), "visa_type": v.visa_type or "-",
+                "expiry_date": _d(v.expiry_date), "issue_date": _d(v.issue_date),
+                "extension_status": v.extension_status,
+                "extension_apply_date": _d(v.extension_apply_date),
+                "appointment_at": _d(v.appointment_at),
+                "appointment_reason": v.appointment_reason or "-",
+                "appointment_org": v.appointment_org or "-",
+            }
             for v in visa
         ],
         "illegal_stay": [

@@ -10,6 +10,20 @@ Runbook for the clean-DB calculation check: `backend/docs/calc-check.md`.
 
 ---
 
+## Status at a glance (2026-07-08)
+
+Code-traced inventory of all **46** dashboard pages: **35 LIVE · 2 PARTIAL · 8 MOCK · 1 DISABLED**.
+
+**All in-scope pages are live.** The only genuinely-remaining engineering is:
+- **SMS/email** — the 6 non-visa `*/alert` pages, `/illegal-stay/report`, and
+  `/operations/alertlog` are built but their send/log is stubbed (deferred to the end).
+- **Historical snapshots** — the two PARTIAL pages (home, nationality) keep static
+  추이/연도별 trend charts because we don't store `indicator_results` across years yet.
+
+Everything a university actually views and edits day-to-day runs on real data.
+
+---
+
 ## ✅ Live (reads real DB)
 
 | URL | Screen | Endpoint |
@@ -24,18 +38,44 @@ Runbook for the clean-DB calculation check: `backend/docs/calc-check.md`.
 | `/dashboard/law-education/list` | 명단 조회 | `/law-education/list` |
 | `/dashboard/language/list` | 명단 조회 | `/language/list` |
 | `/dashboard/nationality/list` | 명단 조회 | `/nation/list` |
+| `/dashboard/visa` | 비자 대시보드 | `/visa/summary`, `/visa/flow` (전환흐름 chart now live) |
 | `/dashboard/visa/list` | 명단 조회 | `/visa/list` |
 | `/dashboard/visa/expire` | 만료 임박 | `/visa/expire` |
+| `/dashboard/visa/change` | 비자 변경 예정 | `/visa/changes` (GET/POST/PATCH/DELETE) |
+| `/dashboard/visa/extension` | 체류연장 신청현황 | `/visa/extension`, PATCH `/visa/student/{no}` |
+| `/dashboard/visa/appointment` | 출입국 예약현황 | `/visa/appointments`, PATCH `/visa/student/{no}` |
+| `/dashboard/visa/alert` | 만료임박 알림 | 대상 buckets from `/visa/expire` (send stubbed) |
+| `/dashboard/history` | 연도별 결과 | `/indicators/history/years` |
+| `/dashboard/history/docs` | 제출자료 | `/evidence` |
+| `/dashboard/history/request` | 보완요청 | `/history/requests` (GET/POST) |
+| `/dashboard/history/action` | 조치내역 | `/history/actions` (GET/POST) |
+| `/dashboard/nationality` | 분포 대시보드 | `/nation/summary` (연도추이 chart static → PARTIAL) |
+| `/dashboard/nationality/list` | 명단 조회 | `/nation/list` |
+| `/dashboard/nationality/analysis` | 심층 분석 | `/nation/analysis` |
+| `/dashboard/operations` | 증빙자료 관리대장 | `/evidence` (GET/PATCH) |
+| `/dashboard/operations/counsel` | 상담 이력 | `/operations/counsel` (GET/POST), `/students/list` |
+| `/dashboard/operations/complaint` | 민원 이력 | `/operations/complaints` (GET/POST) |
+| `/dashboard/operations/audit` | 감사로그 | `/operations/audit` |
+| `/dashboard/users` | 사용자 관리 | `/users` (GET/POST), PATCH verify·role·status |
+| `/dashboard/users/[id]` | 사용자 상세 | `/users/{id}` |
 | `/dashboard/students` | 학생 명단 (+risk modal) | `/students/list`, `/students/{id}/risk` |
-| `/dashboard/illegal-stay` | 모니터링 현황 (KPIs+badge) | `/indicators/summary` |
-| `/dashboard/dropout` | 추이 대시보드 (KPIs+badge) | `/indicators/summary` |
+| `/dashboard/students/[id]` | 학생 상세/편집 | `/students/{id}/detail`, PUT/DELETE `/students/{id}/{domain}` |
+| `/dashboard/illegal-stay` | 모니터링 현황 (KPIs+badge) | `/indicators/summary`, `/indicators/trends` |
+| `/dashboard/illegal-stay/risk` | 위험군 명단 | `/illegal-stay/risk` |
+| `/dashboard/dropout` | 추이 대시보드 (KPIs+badge) | `/indicators/summary`, `/indicators/trends` |
 | `/dashboard/tuition` | 대시보드 (KPIs+badge) | `/indicators/summary` |
 | `/dashboard/law-education` | 대시보드 (KPIs+badge) | `/indicators/summary` |
-| `/dashboard/language` | 대시보드 (신입/재학 KPIs+badge) | `/indicators/summary` |
+| `/dashboard/language` | 대시보드 (신입/재학 KPIs+badge) | `/indicators/summary`, `/indicators/trends` |
 
 > Note: the KPI cards + status badge on the 5 indicator dashboards are live. Their
 > **연도별/월별 추이 charts stay static** — trends need historical `indicator_results`
 > across years, which we don't store yet.
+
+**🟡 Partial (live data + static trend chart):**
+- `/dashboard` — 홈: 위험학생 TOP5 (`/students/risk/top5`) + 비자/국적 charts
+  (`/visa/summary`,`/nation/summary`) live; readiness/todo/timeline cards + dropout
+  trend line static.
+- `/dashboard/nationality` — 분포 meters live (`/nation/summary`); 연도 추이 line static.
 
 ---
 
@@ -49,7 +89,7 @@ Runbook for the clean-DB calculation check: `backend/docs/calc-check.md`.
 - [x] `/dashboard/language` — 신입/재학 KPIs+badge live (trend static)
 - [x] `/dashboard` — 홈: 위험학생 TOP5 + 비자/국적 분포 charts live (`/students/risk/top5`).
       Demo-scenario switcher (readiness/status/todo counts) intentionally kept as showcase.
-- [x] `/dashboard/visa` — 비자 대시보드 KPI counts live (`/visa/summary`); 전환흐름 chart static
+- [x] `/dashboard/visa` — 비자 대시보드 KPI counts live (`/visa/summary`); 전환흐름 chart now live too (`/visa/flow`, see §C)
 - [x] `/dashboard/nationality` — 분포 대시보드 live (`/nation/summary`); 연도추이 chart static
 
 ### B. Student profile drawer (8-tab slide panel)  ← DONE
@@ -57,24 +97,36 @@ Runbook for the clean-DB calculation check: `backend/docs/calc-check.md`.
       topik/law-edu tabs from the DB. 위험점수 추이 shows the current score only
       (no 6-month history), 제출서류 + 알림발송 이력 empty (no docs table / no alerts yet).
 
-### C. Visa sub-pages
-- [ ] `/dashboard/visa/change` — 비자 변경 예정
-- [ ] `/dashboard/visa/extension` — 체류연장 신청현황
-- [ ] `/dashboard/visa/appointment` — 출입국 예약현황
+### C. Visa sub-pages  ← DONE (2026-07-07)
+- [x] `/dashboard/visa/change` — 비자 변경 예정: live CRUD (`/visa/changes`) with a
+      create-dialog, inline status Select, delete.
+- [x] `/dashboard/visa/extension` — 체류연장 신청현황: live KPIs + rows (`/visa/extension`),
+      inline status Select (`PATCH /visa/student/{no}`; 신청완료 auto-stamps apply_date).
+- [x] `/dashboard/visa/appointment` — 출입국 예약현황: live (`/visa/appointments`) with a
+      book/edit dialog (`PATCH /visa/student/{no}`).
+- [x] `/dashboard/visa` — 전환흐름 chart now live (`/visa/flow`, aggregates change requests).
+- [x] `/dashboard/visa/alert` — 대상 buckets now computed live from `/visa/expire` (send stubbed).
+> Migration **0021**: `visa_change_requests` table + `visa_records` gained
+> extension_apply_date/appointment_reason/appointment_org (extension_applied/status +
+> appointment_at existed since 0003, never written). Per-student visa edit was already
+> live via `PUT /students/{sno}/visa` + the student-detail dialog — extended with the
+> workflow fields. demo_visa.py seeds the workflow data + 6 change requests.
+> **Correction to the earlier note below**: these pages are UI-entered workflow (not in the
+> CEO workbook), and are now live — they are no longer "dropped".
 
-### D. Nationality analysis
-- [ ] `/dashboard/nationality/analysis` — 심층 분석
+### D. Nationality analysis  ← DONE
+- [x] `/dashboard/nationality/analysis` — 심층 분석: live (`/nation/analysis`).
 
 ### E. Operations center
 - [x] `/dashboard/operations` — 증빙자료: live evidence 관리대장 (sheet 15) with status
       summary KPIs + editable 제출 상태 dropdown (`GET/PATCH /evidence`). Migration 0016,
       seed `seeds/evidence.py` (19 items).
-- [ ] `/dashboard/operations/alertlog` — 알림발송 이력
+- [ ] `/dashboard/operations/alertlog` — 알림발송 이력 (MOCK; log of alert sends, which don't happen yet — deferred w/ SMS/email)
 - [x] `/dashboard/operations/counsel` — 상담 이력: live `GET /operations/counsel`
       + **staff create-in-UI** (`POST /operations/counsel`): "＋ 상담 등록" dialog
       searches the roster (reuses `/students/list`), picks a student, saves a
       counseling summary. Also demo-seeded via `seeds/counseling.py` as prior history.
-- [ ] `/dashboard/operations/complaint` — 민원 이력
+- [x] `/dashboard/operations/complaint` — 민원 이력: live `GET/POST /operations/complaints`
 - [~] `/dashboard/operations/notice` — 공지사항: **disabled** (nav item greyed "준비중",
       page shows a placeholder) — deferred by product decision, not building now.
 - [x] `/dashboard/operations/audit` — 감사로그: live `GET /operations/audit`
@@ -82,12 +134,12 @@ Runbook for the clean-DB calculation check: `backend/docs/calc-check.md`.
       runtime by 업로드(UPLOAD_COMMIT) + 재계산(RECALC_*) + 상담등록(COUNSEL_CREATE) +
       증빙상태변경(EVIDENCE_UPDATE); no seed needed — fills as you use the app.
 
-### F. Certification history
-- [ ] `/dashboard/history` — 연도별 결과
+### F. Certification history  ← DONE
+- [x] `/dashboard/history` — 연도별 결과: live (`/indicators/history/years`)
 - [x] `/dashboard/history/docs` — 제출자료: live from the same 증빙자료 관리대장
       (`GET /evidence`), read-only view
-- [ ] `/dashboard/history/request` — 보완요청
-- [ ] `/dashboard/history/action` — 조치내역
+- [x] `/dashboard/history/request` — 보완요청: live (`/history/requests` GET/POST)
+- [x] `/dashboard/history/action` — 조치내역: live (`/history/actions` GET/POST)
 
 ### G. Users (설정)
 - [x] `/dashboard/users` — 사용자 관리: live, **tenant-scoped** (`GET /users`,
