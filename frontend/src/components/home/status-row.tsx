@@ -4,11 +4,17 @@ import { ChevronRight } from "lucide-react";
 
 import { useUIStore } from "@/stores/ui-store";
 import { DEMO_SCENARIOS, STATUS_SEGMENTS } from "@/data/home";
+import { useHomeSummary } from "@/lib/api/home";
 import { cn } from "@/lib/utils";
 
 export function StatusRow() {
   const scenario = useUIStore((s) => s.demoScenario);
-  const current = DEMO_SCENARIOS[scenario].status;
+  const live = useHomeSummary();
+
+  // live tier comes from the real verdict (stable/watch/warning/risk); while
+  // loading, highlight nothing rather than a wrong tier.
+  const current =
+    scenario === "live" ? (live ? live.status : null) : DEMO_SCENARIOS[scenario].status;
 
   return (
     <div className="mb-[18px] flex items-stretch gap-2">

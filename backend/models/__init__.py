@@ -20,8 +20,10 @@ from models.foundation import AuditLog, RefreshToken, Tenant, User
 from models.operations import (
     ActionRecord,
     Complaint,
+    ComplianceMilestone,
     EvidenceItem,
     SupplementRequest,
+    TenantEvent,
     UploadBatch,
     UploadMappingProfile,
 )
@@ -65,4 +67,6 @@ __all__ = [
     "Complaint",
     "SupplementRequest",
     "ActionRecord",
+    "TenantEvent",
+    "ComplianceMilestone",
 ]

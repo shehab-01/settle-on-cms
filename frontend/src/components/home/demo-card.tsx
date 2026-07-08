@@ -1,7 +1,7 @@
 "use client";
 
 import { useUIStore } from "@/stores/ui-store";
-import { DEMO_BUTTONS, JULY_TIMELINE } from "@/data/home";
+import { DEMO_BUTTONS } from "@/data/home";
 import { cn } from "@/lib/utils";
 
 export function DemoCard() {
@@ -26,29 +26,6 @@ export function DemoCard() {
         >
           {b.label}
         </button>
-      ))}
-    </div>
-  );
-}
-
-export function TimelineCard() {
-  return (
-    <div className="rounded-xl border border-slate-100 bg-white p-[18px] shadow-[0_1px_2px_rgba(16,24,40,.05)]">
-      <div className="mb-[10px] text-[13.5px] font-bold tracking-tight text-slate-800">
-        7월 업무 타임라인
-      </div>
-      {JULY_TIMELINE.map((t) => (
-        <div
-          key={t.date}
-          className="flex gap-[11px] border-b border-slate-100 py-[9px] last:border-none"
-        >
-          <div className="w-9 shrink-0 text-[10.5px] font-extrabold leading-[1.4] text-blue">
-            {t.date}
-          </div>
-          <div className="text-[11.5px] font-semibold leading-[1.4] text-slate-600">
-            {t.desc}
-          </div>
-        </div>
       ))}
     </div>
   );

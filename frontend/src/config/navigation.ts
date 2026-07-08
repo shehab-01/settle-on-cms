@@ -43,7 +43,10 @@ export const DASHBOARD_ROOT = "/dashboard";
 export const primaryNav: PrimarySection[] = [
   {
     label: "오늘 업무",
-    items: [{ type: "link", label: "홈", href: "/dashboard" }],
+    items: [
+      { type: "link", label: "홈", href: "/dashboard" },
+      { type: "link", label: "업무 캘린더", href: "/dashboard/calendar" },
+    ],
   },
   {
     label: "인증관리",

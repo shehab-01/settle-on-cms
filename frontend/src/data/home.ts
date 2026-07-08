@@ -68,7 +68,9 @@ export const TODO_CARDS: TodoCard[] = [
   },
 ];
 
-/** The three demo scenarios that rewrite the home dashboard live. */
+/** The three demo presets ("live" renders real /home/summary data instead). */
+export type DemoPreset = Exclude<DemoScenario, "live">;
+
 export type ScenarioData = {
   score: number;
   statusLabel: string;
@@ -78,7 +80,7 @@ export type ScenarioData = {
   showRisk: boolean;
 };
 
-export const DEMO_SCENARIOS: Record<DemoScenario, ScenarioData> = {
+export const DEMO_SCENARIOS: Record<DemoPreset, ScenarioData> = {
   stable: {
     score: 96,
     statusLabel: "인증 유지 가능성 : 매우 높음",
@@ -103,6 +105,7 @@ export const DEMO_SCENARIOS: Record<DemoScenario, ScenarioData> = {
 };
 
 export const DEMO_BUTTONS: { id: DemoScenario; label: string }[] = [
+  { id: "live", label: "실데이터 (업로드 기반)" },
   { id: "stable", label: "안정 대학" },
   { id: "watch", label: "인증 위험 대학" },
   { id: "risk", label: "실태조사 위험 대학" },
@@ -115,13 +118,6 @@ export const STATUS_SEGMENTS = [
   { key: "warning", label: "경고", sub: "기준 임박 초과", color: "var(--c-warning)" },
   { key: "risk", label: "위험", sub: "실태조사 대상", color: "var(--c-risk)" },
 ] as const;
-
-export const JULY_TIMELINE = [
-  { date: "7/10", desc: "TOPIK 현황 점검" },
-  { date: "7/15", desc: "법령교육 마감" },
-  { date: "7/20", desc: "교육부 제출자료 작성" },
-  { date: "7/31", desc: "인증 모니터링 제출" },
-];
 
 /** Home charts (ported from the Chart.js calls). */
 export const VISA_DIST = [
@@ -137,12 +133,4 @@ export const NATION_DIST = [
   { label: "우즈벡", value: 76 },
   { label: "몽골", value: 59 },
   { label: "기타", value: 119 },
-];
-
-export const DROPOUT_TREND = [
-  { label: "2022", value: 8.1 },
-  { label: "2023", value: 7.4 },
-  { label: "2024", value: 6.8 },
-  { label: "2025", value: 6.0 },
-  { label: "2026", value: 5.2 },
 ];

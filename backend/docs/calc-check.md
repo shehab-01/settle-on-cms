@@ -109,6 +109,21 @@ mandatory illegal-stay **passes**, but only **2 of 4** core indicators pass (nee
 - `/dashboard/language/list` — `GET /language/list`
 - `/dashboard/nationality/list` — `GET /nation/list`
 - `/dashboard/visa/list` · `/expire`, `/dashboard/illegal-stay/risk`, `/dashboard/students` — already live
+- `/dashboard` (home) — `GET /home/summary`: readiness score (0–20 per indicator
+  from margin vs. threshold, pass ≥13 / fail ≤12, mandatory-fail caps the total
+  at 59 — rubric in `api/services/home.py`), 4-tier status, 오늘 해야 할 일
+  counts, 다음 조치. Default scenario is 실데이터; the 안정/주의/위험 demo
+  presets remain as explicit overrides. With this dataset the expected score is
+  **16+0+14+13+0 = 43/100**, status `warning` — asserted by
+  `python scripts/verify_home_summary.py`.
 
-Still static (a later pass): the **home dashboard** (readiness score / status row /
-risk cards are demo-scenario driven), alert-send pages, operations KPI headers.
+- `/dashboard` 업무 타임라인 — `GET /home/timeline` (rolling 30 days, open
+  to-dos only): derived dates (법령교육 차수, 방문예약, 비자변경, 보완요청
+  마감, 체류만료) + compliance_milestones (annual IEQAS cycle,
+  `seeds/compliance_milestones.py`) + user to-dos.
+- `/dashboard/calendar` 업무 캘린더 — `GET /home/calendar?from&to` (same 3-layer
+  merge over a month, incl. completed to-dos) + shared-office to-do CRUD
+  (`POST/PATCH/DELETE /home/events`; tenant_events carries done/done_at/note).
+  Month grid + day modal; derived/compliance shown as read-only context.
+
+Still static (a later pass): alert-send pages, operations KPI headers.

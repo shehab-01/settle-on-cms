@@ -169,6 +169,61 @@ class SupplementRequest(Base, TimestampMixin):
     )
 
 
+class TenantEvent(Base, CreatedAtMixin):
+    """Shared per-tenant to-do — 업무 타임라인 / 캘린더 rows (Google Tasks style:
+    a date + a done checkbox). Any office member can toggle/edit; created_by
+    kept for attribution."""
+
+    __tablename__ = "tenant_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500))
+    href: Mapped[str | None] = mapped_column(String(200))
+    done: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        Index("ix_tenant_events_tenant_date", "tenant_id", "event_date"),
+    )
+
+
+class ComplianceMilestone(Base):
+    """GLOBAL annual IEQAS cycle dates (재적 기준일, 산정기간 종료, 모니터링
+    제출 …) — no tenant_id; month/day recur every year, effective_year versions
+    them like indicator_thresholds. Seeded by seeds/compliance_milestones.py;
+    an MOE 공고 change is a row edit, not a deploy."""
+
+    __tablename__ = "compliance_milestones"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    month: Mapped[int] = mapped_column(Integer, nullable=False)
+    day: Mapped[int] = mapped_column(Integer, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    href: Mapped[str | None] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(String(300))
+    effective_year: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("month BETWEEN 1 AND 12", name="ck_milestone_month"),
+        CheckConstraint("day BETWEEN 1 AND 31", name="ck_milestone_day"),
+        UniqueConstraint(
+            "month", "day", "label", "effective_year", name="uq_compliance_milestones"
+        ),
+    )
+
+
 class ActionRecord(Base, CreatedAtMixin):
     """조치내역 타임라인 — History 조치내역 (append-only)."""
 

@@ -19,8 +19,11 @@ function scoreTone(score: number) {
 export function RiskCards() {
   const scenario = useUIStore((s) => s.demoScenario);
   const openStudent = useUIStore((s) => s.openStudent);
-  const showRisk = DEMO_SCENARIOS[scenario].showRisk;
   const [students, setStudents] = React.useState<RiskStudent[]>([]);
+  // live: show whenever the API actually returns risk students; demo presets
+  // keep the scenario flag.
+  const showRisk =
+    scenario === "live" ? students.length > 0 : DEMO_SCENARIOS[scenario].showRisk;
 
   React.useEffect(() => {
     getRiskTop5().then(setStudents);

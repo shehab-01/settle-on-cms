@@ -2,6 +2,7 @@
 
 import { useUIStore } from "@/stores/ui-store";
 import { DEMO_SCENARIOS, TODO_CARDS } from "@/data/home";
+import { useHomeSummary } from "@/lib/api/home";
 import { ActionButton } from "@/components/common/action-button";
 import { cn } from "@/lib/utils";
 
@@ -11,9 +12,23 @@ const TONE: Record<string, string> = {
   info: "text-blue",
 };
 
+const UNIT: Record<string, string> = { visa: "명", lang: "명", lawedu: "명", docs: "건" };
+
 export function TodoGrid() {
   const scenario = useUIStore((s) => s.demoScenario);
-  const todos = DEMO_SCENARIOS[scenario].todos;
+  const live = useHomeSummary();
+
+  // live = real counts from /home/summary (visa expiry ≤30d, TOPIK/법령 shortfalls,
+  // 미작성 evidence); demo presets keep the hardcoded scenario numbers.
+  const todos: Record<string, string> =
+    scenario === "live"
+      ? Object.fromEntries(
+          (["visa", "lang", "lawedu", "docs"] as const).map((k) => [
+            k,
+            live == null || live.todos[k] == null ? "—" : `${live.todos[k]}${UNIT[k]}`,
+          ]),
+        )
+      : DEMO_SCENARIOS[scenario].todos;
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -4,9 +4,9 @@ import * as React from "react";
 
 import { SectionCard } from "@/components/common/section-card";
 import { BarChartMini, LineChartMini } from "@/components/common/charts";
-import { DROPOUT_TREND } from "@/data/home";
 import { getVisaSummary } from "@/data/visa";
 import { getNationSummary } from "@/data/nation";
+import { getIndicatorTrends } from "@/lib/api/indicators";
 
 type Point = { label: string; value: number };
 const NATION_TOP = 5;
@@ -14,6 +14,7 @@ const NATION_TOP = 5;
 export function HomeCharts() {
   const [visa, setVisa] = React.useState<Point[]>([]);
   const [nation, setNation] = React.useState<Point[]>([]);
+  const [dropout, setDropout] = React.useState<Point[]>([]);
 
   React.useEffect(() => {
     getVisaSummary()
@@ -29,6 +30,16 @@ export function HomeCharts() {
         setNation(top);
       })
       .catch(() => {});
+    // real per-year dropout series (past years via history import + current recalc)
+    getIndicatorTrends()
+      .then((t) =>
+        setDropout(
+          (t.DROPOUT_RATE ?? [])
+            .filter((p) => p.value != null)
+            .map((p) => ({ label: p.label, value: p.value as number })),
+        ),
+      )
+      .catch(() => {});
   }, []);
 
   return (
@@ -40,7 +51,7 @@ export function HomeCharts() {
         <BarChartMini data={nation} color="var(--purple)" />
       </SectionCard>
       <SectionCard title="중도탈락률 추이">
-        <LineChartMini data={DROPOUT_TREND} color="var(--green)" unit="%" />
+        <LineChartMini data={dropout} color="var(--green)" unit="%" />
       </SectionCard>
     </div>
   );

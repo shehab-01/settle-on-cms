@@ -6,7 +6,8 @@ import { ReadinessCard } from "@/components/home/readiness-card";
 import { TodoGrid } from "@/components/home/todo-grid";
 import { RiskCards } from "@/components/home/risk-cards";
 import { HomeCharts } from "@/components/home/home-charts";
-import { DemoCard, TimelineCard } from "@/components/home/demo-card";
+import { DemoCard } from "@/components/home/demo-card";
+import { TimelineCard } from "@/components/home/timeline-card";
 
 export default function HomePage() {
   return (
