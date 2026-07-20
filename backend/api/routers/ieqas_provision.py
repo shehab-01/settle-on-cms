@@ -1,6 +1,9 @@
 """Service-to-service tenant provisioning (SettleOn -> CMS).
 
-  POST /api/ieqas/provision-tenant
+  POST /ieqas/provision-tenant     (backend route; bare path)
+  External callers hit https://.../api/ieqas/provision-tenant — Caddy's
+  `handle_path /api/*` strips the /api prefix before the backend, so this
+  router registers at the bare path like /auth, /home, /tenant.
 
 When SettleOn creates a tenant it calls here to create/map the mirror CMS tenant
 up front, so the first university user doesn't have to trigger lazy provisioning
@@ -24,7 +27,7 @@ from api.ieqas_auth import IeqasTokenError, verify_ieqas_service_token
 from database import get_db
 from models.foundation import Tenant
 
-router = APIRouter(prefix="/api/ieqas", tags=["ieqas-provision"])
+router = APIRouter(prefix="/ieqas", tags=["ieqas-provision"])
 
 
 def require_service_token(authorization: str | None = Header(default=None)) -> dict:
