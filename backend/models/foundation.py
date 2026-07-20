@@ -32,6 +32,7 @@ class Tenant(Base, TimestampMixin):
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
     )
     slug: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    settleon_key: Mapped[str | None] = mapped_column(String(50), unique=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
 
     school_type: Mapped[str] = mapped_column(String(20), nullable=False)

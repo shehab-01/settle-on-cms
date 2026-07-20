@@ -53,3 +53,9 @@ REFRESH_COOKIE_NAME = os.getenv("REFRESH_COOKIE_NAME", "refresh_token")
 COOKIE_SECURE = _bool("COOKIE_SECURE", False)          # True over https in prod
 COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "lax")  # lax | strict | none
 COOKIE_DOMAIN = os.getenv("COOKIE_DOMAIN") or None     # e.g. .settleon.io in prod
+
+# --- IEQAS / SettleOn external token ---
+IEQAS_TOKEN_SECRET = os.getenv("IEQAS_TOKEN_SECRET", "")
+IEQAS_TOKEN_ISSUER = os.getenv("IEQAS_TOKEN_ISSUER", "settleon")
+IEQAS_TOKEN_AUDIENCE = os.getenv("IEQAS_TOKEN_AUDIENCE", "cms")
+IEQAS_COOKIE_NAME = os.getenv("IEQAS_COOKIE_NAME", "ieqas_token")

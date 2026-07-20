@@ -7,6 +7,10 @@ services:
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
+      IEQAS_TOKEN_SECRET: ${IEQAS_TOKEN_SECRET}
+      IEQAS_TOKEN_ISSUER: ${IEQAS_TOKEN_ISSUER}
+      IEQAS_TOKEN_AUDIENCE: ${IEQAS_TOKEN_AUDIENCE}
+      IEQAS_COOKIE_NAME: ${IEQAS_COOKIE_NAME}
 
   frontend:
     build:
@@ -21,3 +25,4 @@ services:
       NEXT_PUBLIC_API_URL: http://localhost:3030
       WATCHPACK_POLLING: "true"
       CHOKIDAR_USEPOLLING: "true"
+  
