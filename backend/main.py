@@ -21,7 +21,7 @@ from api.routers.evidence import router as evidence_router
 from api.routers.operations import router as operations_router
 from api.routers.users import router as users_router
 from api.routers.operator import router as operator_router
-from api.routers.auth import router as auth_router
+from api.routers.session import router as session_router
 from api.routers.history import router as history_router
 from api.routers.home import router as home_router
 from api.routers.notifications import router as notifications_router
@@ -82,7 +82,7 @@ app.include_router(evidence_router)
 app.include_router(operations_router)
 app.include_router(users_router)
 app.include_router(operator_router)
-app.include_router(auth_router)
+app.include_router(session_router)
 app.include_router(history_router)
 app.include_router(home_router)
 app.include_router(notifications_router)

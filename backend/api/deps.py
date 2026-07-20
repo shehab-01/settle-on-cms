@@ -17,16 +17,12 @@ TRANSITION DESIGN (Phase 1):
   IEQAS path stays.
 """
 
-import uuid
-
-import jwt
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import config
 from api.ieqas_auth import IeqasTokenError, map_role, verify_ieqas_token
-from api.security import decode_token
 from database import get_db
 from models.foundation import Tenant, User
 
@@ -139,24 +135,8 @@ async def get_current_user(
             # IEQAS cookie is an error, not an absence.
             raise HTTPException(status_code=401, detail=str(exc))
 
-    # --- legacy Google/access-cookie path (Phase-2 removal) ----------------
-    token = request.cookies.get(config.ACCESS_COOKIE_NAME)
-    if not token:
-        raise HTTPException(status_code=401, detail="not authenticated")
-    try:
-        payload = decode_token(token)
-    except jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="invalid or expired session")
-    if payload.get("typ") != "access":
-        raise HTTPException(status_code=401, detail="invalid token type")
-    try:
-        user_id = uuid.UUID(payload["sub"])
-    except (KeyError, ValueError):
-        raise HTTPException(status_code=401, detail="invalid token")
-    user = await session.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=401, detail="user not found")
-    return user
+    # No IEQAS cookie present -> not authenticated.
+    raise HTTPException(status_code=401, detail="not authenticated")
 
 
 async def require_active(user: User = Depends(get_current_user)) -> User:

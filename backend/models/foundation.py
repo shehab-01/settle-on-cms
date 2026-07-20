@@ -116,28 +116,3 @@ class AuditLog(Base, CreatedAtMixin):
     __table_args__ = (
         Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),
     )
-
-
-class RefreshToken(Base, CreatedAtMixin):
-    """One row per issued refresh token (rotation + reuse detection).
-
-    On /auth/refresh the presented jti is revoked and a new row is issued; a
-    presented jti that is already revoked signals theft → revoke all of the
-    user's tokens. created_at doubles as issued_at.
-    """
-
-    __tablename__ = "refresh_tokens"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
-    )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    jti: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-    __table_args__ = (
-        Index("ix_refresh_tokens_user", "user_id"),
-    )

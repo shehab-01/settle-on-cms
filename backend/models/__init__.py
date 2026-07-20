@@ -16,7 +16,7 @@ from models.domain import (
     AttendanceRecord,
     CounselingRecord,
 )
-from models.foundation import AuditLog, RefreshToken, Tenant, User
+from models.foundation import AuditLog, Tenant, User
 from models.operations import (
     ActionRecord,
     Complaint,
@@ -41,7 +41,6 @@ __all__ = [
     "Tenant",
     "User",
     "AuditLog",
-    "RefreshToken",
     # rule engine
     "Indicator",
     "IndicatorThreshold",
