@@ -78,6 +78,43 @@ def verify_ieqas_token(token: str) -> dict:
     return claims
 
 
+def verify_ieqas_service_token(token: str) -> dict:
+    """Verify a SettleOn-minted IEQAS *service* token and return its claims.
+
+    This is the system-level sibling of verify_ieqas_token. Same shared secret
+    (config.IEQAS_TOKEN_SECRET), same aud/iss/exp checks, but the type claim MUST
+    be "ieqas-service" — a user token (typ=="ieqas") is REJECTED so a leaked user
+    cookie can never be replayed against the system-level provisioning endpoint,
+    and vice-versa.
+
+    A service token is pre-user / pre-tenant: it carries no sub/email/role/tkey
+    and none are required. Fails closed: missing secret, bad signature, wrong
+    aud/iss/typ, or expiry raises IeqasTokenError.
+    """
+    secret = config.IEQAS_TOKEN_SECRET
+    if not secret:
+        # No secret configured -> we cannot verify anything -> trust nothing.
+        raise IeqasTokenError("IEQAS token secret not configured")
+
+    try:
+        claims = jwt.decode(
+            token,
+            secret,
+            algorithms=["HS256"],           # hard-coded, matches JWT_ALGORITHM style
+            audience=config.IEQAS_TOKEN_AUDIENCE,
+            issuer=config.IEQAS_TOKEN_ISSUER,
+            options={"require": ["exp", "iss", "aud"]},  # no sub: not user-scoped
+        )
+    except jwt.PyJWTError as exc:
+        raise IeqasTokenError(f"invalid IEQAS service token: {exc}") from exc
+
+    if claims.get("typ") != "ieqas-service":
+        # Reject user tokens (typ=="ieqas") and anything else. Fail closed.
+        raise IeqasTokenError("wrong token type (expected ieqas-service)")
+
+    return claims
+
+
 # --- role mapping: SettleOn role -> CMS role ---------------------------------
 # CMS users.role CHECK constraint allows exactly: super_admin | admin |
 # international_office_member. The mapping OUTPUT must be one of those, or the

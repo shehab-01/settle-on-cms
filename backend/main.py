@@ -26,6 +26,7 @@ from api.routers.history import router as history_router
 from api.routers.home import router as home_router
 from api.routers.notifications import router as notifications_router
 from api.routers.student_records import router as student_records_router
+from api.routers.ieqas_provision import router as ieqas_provision_router
 import config
 
 
@@ -87,6 +88,7 @@ app.include_router(history_router)
 app.include_router(home_router)
 app.include_router(notifications_router)
 app.include_router(student_records_router)
+app.include_router(ieqas_provision_router)
 
 
 @app.get("/", tags=["Root"])
