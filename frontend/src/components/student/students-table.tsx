@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+
+import { TenantLink as Link } from "@/components/common/tenant-link";
+import { useTenantHref } from "@/hooks/use-tenant";
 
 import {
   Select,
@@ -50,6 +52,7 @@ export function StudentsTable() {
   const openStudent = useUIStore((s) => s.openStudent);
   const openRisk = useUIStore((s) => s.openRisk);
   const router = useRouter();
+  const toTenant = useTenantHref();
 
   React.useEffect(() => {
     getStudentList().then(setRows);
@@ -89,7 +92,7 @@ export function StudentsTable() {
               mode="create"
               onSubmit={async (body) => {
                 const created = await createStudent(body as StudentBasic);
-                router.push(`/dashboard/students/${created.id}`);
+                router.push(toTenant(`/dashboard/students/${created.id}`));
                 return created;
               }}
               onDone={() => setAddOpen(false)}

@@ -27,10 +27,17 @@ async def me(
     session: AsyncSession = Depends(get_db),
 ):
     tenant_name = None
+    tenant_slug = None
     if user.tenant_id:
-        tenant_name = await session.scalar(
-            select(Tenant.name).where(Tenant.id == user.tenant_id)
-        )
+        row = (
+            await session.execute(
+                select(Tenant.name, Tenant.settleon_key).where(
+                    Tenant.id == user.tenant_id
+                )
+            )
+        ).first()
+        if row is not None:
+            tenant_name, tenant_slug = row
     return {
         "id": str(user.id),
         "name": user.name,
@@ -39,4 +46,7 @@ async def me(
         "status": user.status,
         "tenant_id": str(user.tenant_id) if user.tenant_id else None,
         "tenant_name": tenant_name,
+        # settleon_key is the URL slug (e.g. "gangseo"). Display/UX only — the
+        # ieqas_token cookie's tkey is the real tenant-scoping authority.
+        "tenant_slug": tenant_slug,
     }

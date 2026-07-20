@@ -10,6 +10,8 @@ export type Me = {
   status: UserStatus;
   tenant_id: string | null;
   tenant_name: string | null;
+  /** URL slug (settleon_key, e.g. "gangseo"). Display/UX only — not the security boundary. */
+  tenant_slug: string | null;
 };
 
 export async function getMe(): Promise<Me> {

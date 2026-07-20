@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { CalendarDays } from "lucide-react";
+
+import { TenantLink as Link } from "@/components/common/tenant-link";
 
 import { getTimeline, type TimelineItem } from "@/lib/api/home";
 import { cn } from "@/lib/utils";

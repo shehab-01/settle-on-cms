@@ -10,6 +10,7 @@ import { LineChartMini } from "@/components/common/charts";
 import { EmptyState } from "@/components/common/empty-state";
 import { Pill } from "@/components/common/pill";
 import { getStudentProfile } from "@/lib/api/students";
+import { useTenantHref } from "@/hooks/use-tenant";
 import { useUIStore } from "@/stores/ui-store";
 import type { StudentProfile } from "@/types/student";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,7 @@ export function StudentProfileDrawer() {
   const studentId = useUIStore((s) => s.drawerStudentId);
   const closeStudent = useUIStore((s) => s.closeStudent);
   const router = useRouter();
+  const toTenant = useTenantHref();
 
   const [profile, setProfile] = React.useState<StudentProfile | null>(null);
   const [tab, setTab] = React.useState<string>("basic");
@@ -64,7 +66,7 @@ export function StudentProfileDrawer() {
 
   function navTo(href: string) {
     closeStudent();
-    router.push(href);
+    router.push(toTenant(href));
   }
 
   const trendData =

@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+
+import { TenantLink as Link } from "@/components/common/tenant-link";
 
 import {
   Select,

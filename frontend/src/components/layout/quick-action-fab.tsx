@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Plus, UserPlus, Send, ClipboardList, FileCheck } from "lucide-react";
 
+import { useTenantHref } from "@/hooks/use-tenant";
 import { cn } from "@/lib/utils";
 
 const ACTIONS = [
@@ -16,6 +17,7 @@ const ACTIONS = [
 export function QuickActionFab() {
   const [open, setOpen] = React.useState(false);
   const router = useRouter();
+  const toTenant = useTenantHref();
   const wrapRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -35,7 +37,7 @@ export function QuickActionFab() {
 
   function go(href: string) {
     setOpen(false);
-    router.push(href);
+    router.push(toTenant(href));
   }
 
   return (

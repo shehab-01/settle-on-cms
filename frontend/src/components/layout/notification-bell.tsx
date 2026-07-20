@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
 
 import { getNotifications } from "@/lib/api/notifications";
+import { useTenantHref } from "@/hooks/use-tenant";
 import type { Notification } from "@/types/student";
 
 export function NotificationBell() {
@@ -12,6 +13,7 @@ export function NotificationBell() {
   const [items, setItems] = React.useState<Notification[]>([]);
   const wrapRef = React.useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const toTenant = useTenantHref();
 
   React.useEffect(() => {
     getNotifications().then(setItems);
@@ -34,7 +36,7 @@ export function NotificationBell() {
 
   function go(href: string) {
     setOpen(false);
-    router.push(href);
+    router.push(toTenant(href));
   }
 
   return (

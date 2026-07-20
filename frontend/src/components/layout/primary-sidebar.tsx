@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 
@@ -10,6 +9,8 @@ import {
   type PrimaryItem,
   type PhaseBadge,
 } from "@/config/navigation";
+import { TenantLink as Link } from "@/components/common/tenant-link";
+import { splitTenantPath } from "@/lib/tenant-path";
 import { cn } from "@/lib/utils";
 
 function PhaseBadgePill({ badge }: { badge: PhaseBadge }) {
@@ -33,11 +34,13 @@ type PrimarySidebarProps = {
 };
 
 export function PrimarySidebar({ onNavigate }: PrimarySidebarProps) {
-  const pathname = usePathname();
-  const activeGroup = activeGroupFromPath(pathname);
+  // active-state compares the un-prefixed base, so /{slug}/dashboard/… matches
+  // the same nav items as /dashboard/… . TenantLink handles re-adding the slug.
+  const { base } = splitTenantPath(usePathname());
+  const activeGroup = activeGroupFromPath(base);
 
   function isItemActive(item: PrimaryItem): boolean {
-    if (item.type === "link") return pathname === item.href;
+    if (item.type === "link") return base === item.href;
     if (item.type === "group") return activeGroup === item.id;
     return false;
   }

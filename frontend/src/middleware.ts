@@ -21,5 +21,15 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard", "/dashboard/:path*", "/admin", "/admin/:path*"],
+  // Also match the tenant-prefixed dashboard paths. next.config rewrites run
+  // AFTER middleware, so without these the cookie gate would never fire on a
+  // /{slug}/dashboard entry. (/admin is not slug-prefixed — global console.)
+  matcher: [
+    "/dashboard",
+    "/dashboard/:path*",
+    "/admin",
+    "/admin/:path*",
+    "/:slug/dashboard",
+    "/:slug/dashboard/:path*",
+  ],
 };

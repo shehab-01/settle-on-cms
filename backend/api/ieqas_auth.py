@@ -85,15 +85,14 @@ def verify_ieqas_token(token: str) -> dict:
 #
 # Deliberate policy:
 #   admin_univ -> admin                          (university admin)
-#   admin_gov  -> international_office_member     (gov/office staff)
-#   everything else (super_admin, employer, recruiter, expert, student) -> DENIED.
+#   everything else (super_admin, admin_gov, employer, recruiter, expert, student) -> DENIED.
 #
 # We do NOT map SettleOn super_admin -> CMS super_admin: a SettleOn platform
 # operator should not get cross-tenant CMS access automatically via a token.
 # Grant CMS operator access deliberately, not by token mapping.
 SETTLEON_ROLE_TO_CMS_ROLE: dict[str, str] = {
     "admin_univ": "admin",
-    "admin_gov": "international_office_member",
+    # admin_super_univ -> "admin" gets added here later.
 }
 
 

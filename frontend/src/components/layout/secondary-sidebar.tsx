@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { secondaryNav, type CertGroupId } from "@/config/navigation";
+import { TenantLink as Link } from "@/components/common/tenant-link";
+import { splitTenantPath } from "@/lib/tenant-path";
 import { cn } from "@/lib/utils";
 
 type SecondarySidebarProps = {
@@ -18,10 +19,10 @@ export function SecondarySidebar({
   onNavigate,
   variant = "rail",
 }: SecondarySidebarProps) {
-  const pathname = usePathname();
+  const { base } = splitTenantPath(usePathname());
   const cfg = secondaryNav[group];
 
-  const exactMatch = cfg.items.some((i) => i.href === pathname);
+  const exactMatch = cfg.items.some((i) => i.href === base);
 
   return (
     <aside
@@ -53,7 +54,7 @@ export function SecondarySidebar({
               </div>
             );
           }
-          const active = exactMatch ? pathname === item.href : idx === 0;
+          const active = exactMatch ? base === item.href : idx === 0;
           return (
             <Link
               key={item.href}

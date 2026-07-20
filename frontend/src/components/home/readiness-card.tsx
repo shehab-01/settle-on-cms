@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-
+import { TenantLink as Link } from "@/components/common/tenant-link";
 import { useUIStore } from "@/stores/ui-store";
 import { DEMO_SCENARIOS, READINESS_BARS, NEXT_ACTIONS } from "@/data/home";
 import { useHomeSummary } from "@/lib/api/home";

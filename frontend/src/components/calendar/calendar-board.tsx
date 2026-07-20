@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plus, Trash2, ExternalLink } from "lucide-react";
+
+import { TenantLink as Link } from "@/components/common/tenant-link";
 
 import {
   getCalendar,

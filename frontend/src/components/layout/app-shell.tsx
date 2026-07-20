@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { activeGroupFromPath } from "@/config/navigation";
+import { splitTenantPath } from "@/lib/tenant-path";
 import { getMe } from "@/lib/api/auth";
 import { useAuthStore } from "@/stores/auth-store";
 import { AppHeader } from "./app-header";
@@ -21,9 +22,13 @@ import { RiskScoreModal } from "@/components/student/risk-score-modal";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const activeGroup = activeGroupFromPath(pathname);
+  // Compare active-state against the un-prefixed base so /gangseo/dashboard/…
+  // highlights the same nav items as /dashboard/… would.
+  const { slug: urlSlug, base } = splitTenantPath(pathname);
+  const activeGroup = activeGroupFromPath(base);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const [onboardingOpen, setOnboardingOpen] = React.useState(false);
+  const [realSlug, setRealSlug] = React.useState<string | null>(null);
 
   // Hydrate the signed-in user; route operators to /admin and pending users to
   // /pending. 401 (no/expired session past refresh) → /login.
@@ -47,9 +52,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           },
           me.tenant_name,
         );
+        setRealSlug(me.tenant_slug);
       })
       .catch(() => router.replace("/login"));
   }, [router]);
+
+  // Slug honesty (UX, not security): the backend scopes data by the cookie, so a
+  // wrong/missing URL slug can't leak data — it just shows a misleading URL. Once
+  // we know the real slug, correct the address bar to /{realSlug}/… .
+  React.useEffect(() => {
+    if (!realSlug) return;
+    if (urlSlug !== realSlug) {
+      router.replace(`/${realSlug}${base}`);
+    }
+  }, [realSlug, urlSlug, base, router]);
 
   // auto-show onboarding on first visit (per browser)
   React.useEffect(() => {

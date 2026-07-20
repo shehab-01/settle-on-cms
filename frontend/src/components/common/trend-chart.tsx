@@ -1,6 +1,7 @@
 "use client";
 
 import { LineChartMini } from "@/components/common/charts";
+import { TenantLink } from "@/components/common/tenant-link";
 import type { TrendPoint } from "@/lib/api/indicators";
 
 /**
@@ -25,12 +26,12 @@ export function TrendChartOrEmpty({
     return (
       <div className="py-10 text-center text-xs text-slate-400">
         연도별 이력이 없습니다.{" "}
-        <a
+        <TenantLink
           href="/dashboard/settings"
           className="font-semibold text-blue hover:underline"
         >
           지표 이력 업로드
-        </a>{" "}
+        </TenantLink>{" "}
         후 추이가 표시됩니다.
       </div>
     );

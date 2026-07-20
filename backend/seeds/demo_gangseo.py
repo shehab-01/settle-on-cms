@@ -35,6 +35,10 @@ from models.foundation import Tenant
 # --- Gangseo baseline --------------------------------------------------------
 TENANT = dict(
     slug="gangseo",
+    # settleon_key = the IEQAS token's `tkey`; deps._resolve_tenant_by_key matches
+    # on it, and /auth/me returns it as tenant_slug (the URL slug). Must be set, or
+    # a real token would miss this row and try to insert a duplicate `slug`.
+    settleon_key="gangseo",
     name="강서대학교",
     school_type="4YEAR",
     certification_status="CERTIFIED",
@@ -97,6 +101,7 @@ async def seed(session) -> tuple[str, int, int]:
     t = t.on_conflict_do_update(
         index_elements=[Tenant.slug],
         set_={
+            "settleon_key": t.excluded.settleon_key,
             "name": t.excluded.name,
             "school_type": t.excluded.school_type,
             "certification_status": t.excluded.certification_status,
