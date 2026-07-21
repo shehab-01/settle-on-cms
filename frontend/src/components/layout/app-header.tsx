@@ -5,7 +5,6 @@ import { Menu, Building2 } from "lucide-react";
 import { GlobalSearch } from "./global-search";
 import { NotificationBell } from "./notification-bell";
 import { UserChip } from "./user-chip";
-import { LogoutButton } from "@/components/auth/logout-button";
 import { useAuthStore } from "@/stores/auth-store";
 import { ROLE_LABELS } from "@/data/users";
 
@@ -37,6 +36,12 @@ export function AppHeader({ onOpenMobileNav, onOpenHelp }: AppHeaderProps) {
         <span className="ml-0.5 hidden border-l border-slate-200 pl-[10px] text-[11.5px] font-medium text-slate-400 lg:inline">
           교육국제화역량 인증관리 시스템
         </span>
+        {tenantName && (
+          <span className="ml-1.5 hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-[5px] text-xs font-bold text-slate-700 md:inline-flex">
+            <Building2 className="size-3.5 text-slate-400" />
+            {tenantName}
+          </span>
+        )}
       </div>
 
       {/* center search (hidden on small screens) */}
@@ -54,19 +59,12 @@ export function AppHeader({ onOpenMobileNav, onOpenHelp }: AppHeaderProps) {
         >
           ?
         </button>
-        {tenantName && (
-          <span className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-[5px] text-xs font-bold text-slate-700 md:inline-flex">
-            <Building2 className="size-3.5 text-slate-400" />
-            {tenantName}
-          </span>
-        )}
         <NotificationBell />
         <UserChip
           initial={user?.name?.[0] ?? "U"}
           name={user?.name ?? "사용자"}
           role={user ? ROLE_LABELS[user.role] : "…"}
         />
-        <LogoutButton className="hidden sm:inline-flex" />
       </div>
     </header>
   );
