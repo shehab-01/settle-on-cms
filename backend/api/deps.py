@@ -17,6 +17,8 @@ TRANSITION DESIGN (Phase 1):
   IEQAS path stays.
 """
 
+from datetime import datetime, timezone
+
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,8 +68,14 @@ async def _user_from_ieqas(session: AsyncSession, claims: dict) -> User:
     (that column is otherwise unused on this path — email is the invite key for
     the retiring Google flow, but for IEQAS the SettleOn sub is the stable id).
     Email is the users table's UNIQUE key, so we also match on it defensively.
+
+    NOTE: SettleOn ids are small integers (1, 2, 3, ...) that can collide with
+    leftover un-prefixed google_sub values from the retired Google-auth era. We
+    namespace the stored key as f"settleon:{sub}" to keep the two identity spaces
+    disjoint. Existing rows still carry a bare google_sub; the email fallback
+    below finds and rewrites them with the prefix on next entry (no duplicate row).
     """
-    settleon_sub = str(claims["sub"])
+    settleon_sub = f"settleon:{claims['sub']}"
     email = claims["email"]
     name = claims.get("name")
     cms_role = map_role(claims["role"])  # raises IeqasTokenError if not permitted
@@ -86,6 +94,7 @@ async def _user_from_ieqas(session: AsyncSession, claims: dict) -> User:
             await session.execute(select(User).where(User.email == email))
         ).scalar_one_or_none()
 
+    now = datetime.now(timezone.utc)
     if user is None:
         # Create.
         user = User(
@@ -95,10 +104,13 @@ async def _user_from_ieqas(session: AsyncSession, claims: dict) -> User:
             status="active",           # IEQAS arrivals are pre-authenticated by SettleOn
             tenant_id=tenant.id,
             google_sub=settleon_sub,
+            last_login_at=now,
         )
         session.add(user)
     else:
         # Update: keep the local row in sync with SettleOn's current identity.
+        # (For a legacy row matched by email, this rewrites the bare google_sub
+        # into the namespaced form — the row is updated in place, not duplicated.)
         user.email = email
         if name:
             user.name = name
@@ -106,6 +118,7 @@ async def _user_from_ieqas(session: AsyncSession, claims: dict) -> User:
         user.status = "active"
         user.tenant_id = tenant.id
         user.google_sub = settleon_sub
+        user.last_login_at = now
 
     await session.flush()
     return user
