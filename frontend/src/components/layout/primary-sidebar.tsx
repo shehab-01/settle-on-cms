@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ShieldCheck } from "lucide-react";
 
 import {
   primaryNav,
@@ -40,7 +40,7 @@ export function PrimarySidebar({ onNavigate }: PrimarySidebarProps) {
   const activeGroup = activeGroupFromPath(base);
 
   function isItemActive(item: PrimaryItem): boolean {
-    if (item.type === "link") return base === item.href;
+    if (item.type === "link" || item.type === "cert") return base === item.href;
     if (item.type === "group") return activeGroup === item.id;
     return false;
   }
@@ -62,6 +62,33 @@ export function PrimarySidebar({ onNavigate }: PrimarySidebarProps) {
 
           {section.items.map((item) => {
             const active = isItemActive(item);
+
+            if (item.type === "cert") {
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  onClick={onNavigate}
+                  className={cn(
+                    "mx-2 my-1 flex items-center gap-2.5 rounded-[7px] border px-3 py-2.5 text-[13px] font-semibold transition-colors",
+                    active
+                      ? "border-blue-md bg-blue-lt font-bold text-blue"
+                      : "border-transparent text-slate-700 hover:border-blue-md hover:bg-blue-lt hover:text-blue",
+                  )}
+                >
+                  <ShieldCheck className="size-4.5 shrink-0" />
+                  <span>{item.label}</span>
+                  <span
+                    className={cn(
+                      "ml-auto rounded-full px-1.5 py-px text-[9px] font-bold tracking-[.02em]",
+                      active ? "bg-white text-blue" : "bg-blue-lt text-blue",
+                    )}
+                  >
+                    {item.badge}
+                  </span>
+                </Link>
+              );
+            }
 
             if (item.type === "locked") {
               return (

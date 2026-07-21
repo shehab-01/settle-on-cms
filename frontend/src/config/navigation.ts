@@ -24,6 +24,7 @@ export type PhaseBadge = { text: string; tone: "phase-b" | "phase-c" };
 
 export type PrimaryItem =
   | { type: "link"; label: string; href: string }
+  | { type: "cert"; label: string; href: string; badge: string }
   | { type: "group"; id: CertGroupId; label: string; basePath: string }
   | { type: "locked"; label: string; badge?: string; action?: "report" };
 
@@ -42,10 +43,15 @@ export const DASHBOARD_ROOT = "/dashboard";
 
 export const primaryNav: PrimarySection[] = [
   {
+    label: "교육국제화",
+    items: [
+      { type: "cert", label: "교육국제화 인증관리", href: "/dashboard", badge: "IEQAS" },
+    ],
+  },
+  {
     label: "오늘 업무",
     items: [
-      { type: "link", label: "홈", href: "/dashboard" },
-      { type: "link", label: "인증관리 홈", href: "/dashboard/home" },
+      { type: "link", label: "홈", href: "/dashboard/home" },
       { type: "link", label: "업무 캘린더", href: "/dashboard/calendar" },
     ],
   },
