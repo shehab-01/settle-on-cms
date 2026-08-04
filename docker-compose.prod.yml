@@ -51,6 +51,10 @@ services:
       FRONTEND_URL: ${FRONTEND_URL}
       COOKIE_SECURE: "true"      # served over https via Caddy
       COOKIE_SAMESITE: "lax"     # same-origin, so lax is enough
+      IEQAS_TOKEN_SECRET: ${IEQAS_TOKEN_SECRET}
+      IEQAS_TOKEN_ISSUER: ${IEQAS_TOKEN_ISSUER}
+      IEQAS_TOKEN_AUDIENCE: ${IEQAS_TOKEN_AUDIENCE}
+      IEQAS_COOKIE_NAME: ${IEQAS_COOKIE_NAME}
     depends_on:
       migrate:
         condition: service_completed_successfully
