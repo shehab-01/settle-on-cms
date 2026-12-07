@@ -1,86 +1,51 @@
-import axios, {
-  AxiosError,
-  AxiosResponse,
-  InternalAxiosRequestConfig,
-} from "axios";
+import axios, { AxiosError, AxiosResponse } from "axios";
 
 /**
  * Canonical axios instance.
  *
- * withCredentials so the httpOnly session cookies ride along cross-origin
- * (frontend :2020 ↔ backend :3030, same-site). On a 401 we transparently try
- * one token refresh and replay the request; if refresh fails we bounce to /login.
+ * withCredentials so the httpOnly `cms_session` cookie rides along (dev:
+ * frontend :2020 ↔ backend :3030 are same-site; prod: same-origin via /api).
+ * A 401 on a normal API call means the session ended (expired, password
+ * changed, account deactivated) → go to /login and come back afterwards.
  */
 export const axiosInstance = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL, // http://localhost:3030
+  // Prod image: "/api" (same-origin through Caddy). Dev: http://localhost:3030.
+  baseURL: process.env.NEXT_PUBLIC_API_URL || "/api",
   withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
 });
 
-axiosInstance.interceptors.request.use(
-  (config) => config,
-  (error: AxiosError) => Promise.reject(error),
-);
+/** Pages reachable without a session — never bounce from these. */
+const PUBLIC_PATHS = ["/login", "/forgot-password", "/invite", "/reset-password"];
 
-// ─── refresh-on-401 (single-flight) ────────────────────────────────────────
-let isRefreshing = false;
-let waiters: Array<(ok: boolean) => void> = [];
-
-/** Endpoints that must NOT trigger a refresh attempt (avoids loops). */
-function noRetry(url?: string): boolean {
-  if (!url) return false;
-  return (
-    url.includes("/auth/refresh") ||
-    url.includes("/auth/logout") ||
-    url.includes("/auth/google")
-  );
+function onPublicPage(): boolean {
+  const path = window.location.pathname;
+  return PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 }
 
 axiosInstance.interceptors.response.use(
   (response: AxiosResponse) => response,
   async (error: AxiosError<{ detail?: string; message?: string }>) => {
-    const original = error.config as
-      | (InternalAxiosRequestConfig & { _retry?: boolean })
-      | undefined;
     const status = error.response?.status;
+    const url = error.config?.url ?? "";
 
-    if (status === 401 && original && !original._retry && !noRetry(original.url)) {
-      original._retry = true;
-
-      if (isRefreshing) {
-        // Queue behind the in-flight refresh, then replay.
-        return new Promise((resolve, reject) => {
-          waiters.push((ok) =>
-            ok ? resolve(axiosInstance(original)) : reject(error),
-          );
-        });
-      }
-
-      isRefreshing = true;
-      try {
-        await axiosInstance.post("/auth/refresh");
-        waiters.forEach((w) => w(true));
-        waiters = [];
-        return axiosInstance(original);
-      } catch (refreshErr) {
-        waiters.forEach((w) => w(false));
-        waiters = [];
-        if (
-          typeof window !== "undefined" &&
-          !window.location.pathname.startsWith("/login")
-        ) {
-          window.location.href = "/login";
-        }
-        return Promise.reject(refreshErr);
-      } finally {
-        isRefreshing = false;
-      }
+    // /auth/* calls (login with a wrong password, an expired link, …) report
+    // their 401s to the form that made them instead of redirecting.
+    if (
+      status === 401 &&
+      typeof window !== "undefined" &&
+      !url.startsWith("/auth/") &&
+      !onPublicPage()
+    ) {
+      const next = window.location.pathname + window.location.search;
+      window.location.href = `/login?next=${encodeURIComponent(next)}`;
     }
 
+    const detail = error.response?.data?.detail;
     const serverMessage =
-      error.response?.data?.detail ??
+      (typeof detail === "string" ? detail : undefined) ??
       error.response?.data?.message ??
       error.message ??
       "An unexpected error occurred.";
@@ -89,7 +54,9 @@ axiosInstance.interceptors.response.use(
       console.error(`[API Error] ${status ?? "Network"}: ${serverMessage}`);
     }
 
-    return Promise.reject(new Error(serverMessage));
+    const err = new Error(serverMessage) as Error & { status?: number };
+    err.status = status;
+    return Promise.reject(err);
   },
 );
 

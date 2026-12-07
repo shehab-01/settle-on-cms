@@ -16,7 +16,7 @@ from models.domain import (
     AttendanceRecord,
     CounselingRecord,
 )
-from models.foundation import AuditLog, Tenant, User
+from models.foundation import AuditLog, AuthToken, Tenant, User
 from models.operations import (
     ActionRecord,
     Complaint,
@@ -40,6 +40,7 @@ __all__ = [
     # foundation
     "Tenant",
     "User",
+    "AuthToken",
     "AuditLog",
     # rule engine
     "Indicator",

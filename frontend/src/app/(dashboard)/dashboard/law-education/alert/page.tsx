@@ -15,7 +15,7 @@ export default function Page() {
           { label: "이메일 + SMS", value: "email_sms" },
         ]}
         emergencyValue={null}
-        defaultSubject="[강서대학교 국제처] 한국법령 이해교육 이수 안내"
+        defaultSubject="[{대학명} 국제처] 한국법령 이해교육 이수 안내"
         defaultContent={`안녕하세요. 귀하는 아직 한국법령 이해교육을 이수하지 않았습니다.
 연 1회 이상 이수가 인증 유지 필수 요건이오니 기한 내 참여 바랍니다.
 참여 방법: 국제처 홈페이지 공지사항 참조`}

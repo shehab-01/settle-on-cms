@@ -3,8 +3,8 @@
  *
  * The CMS is entered at a tenant-prefixed URL like `/gangseo/dashboard`. A
  * Next.js rewrite (next.config.ts) maps `/:slug/dashboard/*` back onto the real
- * `/dashboard/*` pages, so the slug is DISPLAY ONLY — the ieqas_token cookie's
- * `tkey` is the actual tenant-scoping authority on the backend.
+ * `/dashboard/*` pages, so the slug is DISPLAY ONLY — the signed-in user's
+ * tenant (from the session cookie) is the actual scoping authority on the backend.
  *
  * These are pure functions (no React) so they work in both server and client
  * code. The client hooks live in `@/hooks/use-tenant`.

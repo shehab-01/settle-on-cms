@@ -1,4 +1,4 @@
-"""Foundation tables: tenants, users, audit_logs."""
+"""Foundation tables: tenants, users, auth_tokens, audit_logs."""
 
 import uuid
 from datetime import datetime
@@ -32,7 +32,6 @@ class Tenant(Base, TimestampMixin):
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
     )
     slug: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
-    settleon_key: Mapped[str | None] = mapped_column(String(50), unique=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
 
     school_type: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -66,6 +65,11 @@ class Tenant(Base, TimestampMixin):
 
 
 class User(Base, TimestampMixin):
+    """An account. Invite-only: an admin creates the row (status 'invited', no
+    password); the person sets a password from the emailed link, which makes the
+    account 'active'. Only 'active' accounts can sign in.
+    """
+
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -78,10 +82,16 @@ class User(Base, TimestampMixin):
     name: Mapped[str | None] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(
-        String(20), nullable=False, server_default=text("'pending'")
+        String(20), nullable=False, server_default=text("'invited'")
     )
-    # Google subject id — bound on first OAuth login (email is the invite key).
-    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    # argon2id hash; NULL until the invite is accepted (or a reset completes).
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    # Sessions issued before this instant are rejected (password change = logout everywhere).
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_login_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
@@ -90,9 +100,34 @@ class User(Base, TimestampMixin):
             name="ck_users_role",
         ),
         CheckConstraint(
-            "status IN ('pending','active','inactive')", name="ck_users_status"
+            "status IN ('invited','active','inactive')", name="ck_users_status"
         ),
         Index("ix_users_tenant_id", "tenant_id"),
+    )
+
+
+class AuthToken(Base, CreatedAtMixin):
+    """A live one-time email link (invite or password reset).
+
+    Only the SHA-256 of the token is stored. Rows are deleted when consumed, and a
+    new token for the same user + purpose replaces the old one.
+    """
+
+    __tablename__ = "auth_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    purpose: Mapped[str] = mapped_column(String(20), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("purpose IN ('invite','reset')", name="ck_auth_tokens_purpose"),
+        Index("ix_auth_tokens_user_id", "user_id"),
     )
 
 

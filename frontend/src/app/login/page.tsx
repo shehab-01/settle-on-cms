@@ -1,35 +1,97 @@
-/**
- * Access-notice page. Auth is owned by the SettleOn parent platform (the CMS
- * trusts the ieqas_token cookie it sets), so there is no local sign-in here —
- * users who land on /login without a session are told to access via settle-on.com.
- */
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+import { AuthCard, FormError, FormNotice } from "@/components/auth/auth-card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { homeFor, login, safeNext } from "@/lib/api/auth";
+
 export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [next, setNext] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setNext(safeNext(params.get("next")));
+    if (params.get("reason") === "logged_out") setNotice("로그아웃되었습니다.");
+  }, []);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim() || !password) {
+      setError("이메일과 비밀번호를 입력하세요.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const me = await login(email.trim(), password);
+      // Operators never land on tenant pages, so ignore ?next= for them.
+      const dest = me.role === "super_admin" ? "/admin" : (next ?? homeFor(me));
+      router.replace(dest);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-[0_2px_8px_rgba(16,24,40,.06)]">
-        <div className="mb-6 flex items-center justify-center gap-2.5">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-blue text-base font-extrabold text-white">
-            S
-          </div>
-          <div className="text-left">
-            <div className="text-base font-bold tracking-tight text-slate-900">SettleOn</div>
-            <div className="text-[11px] text-slate-400">교육국제화역량 인증관리 시스템</div>
-          </div>
+    <AuthCard
+      title="로그인"
+      subtitle="초대받은 이메일과 비밀번호로 로그인하세요."
+      footer="계정이 없으신가요? 소속 대학 관리자에게 초대를 요청하세요."
+    >
+      {notice && <FormNotice>{notice}</FormNotice>}
+      <FormError message={error} />
+
+      <form onSubmit={onSubmit} className="grid gap-3.5" noValidate>
+        <div className="grid gap-1.5">
+          <Label htmlFor="email" className="text-xs font-semibold text-slate-500">
+            이메일
+          </Label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="username"
+            autoFocus
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="user@univ.ac.kr"
+          />
         </div>
-
-        <h1 className="mb-2 text-lg font-extrabold tracking-[-.3px] text-slate-900">
-          SettleOn 통합 플랫폼에서 접속해 주세요
-        </h1>
-        <p className="text-[13px] leading-relaxed text-slate-500">
-          교육국제화 인증관리 시스템은 SettleOn 통합 플랫폼을 통해 이용하실 수 있습니다.
-          <br />
-          settle-on.com에서 로그인해 주세요.
-        </p>
-
-        <p className="mt-6 text-[11px] text-slate-400">
-          접속에 문제가 있으신가요? 소속 대학 관리자 또는 SettleOn 운영자에게 문의하세요.
-        </p>
-      </div>
-    </div>
+        <div className="grid gap-1.5">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password" className="text-xs font-semibold text-slate-500">
+              비밀번호
+            </Label>
+            <Link
+              href="/forgot-password"
+              className="text-[11px] font-semibold text-blue hover:underline"
+            >
+              비밀번호 찾기
+            </Link>
+          </div>
+          <Input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
+        <Button type="submit" disabled={busy} className="mt-1 w-full">
+          {busy ? "로그인 중…" : "로그인"}
+        </Button>
+      </form>
+    </AuthCard>
   );
 }

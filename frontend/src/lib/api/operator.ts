@@ -1,9 +1,9 @@
 import { axiosInstance } from "@/lib/api/client";
-import type { ManagedUser } from "@/types/user";
+import type { InviteOutcome, ManagedUser } from "@/types/user";
 
 /**
  * SaaS-operator console (/admin) — cross-tenant. Live only; not tenant-scoped.
- * ⚠️ Not access-controlled yet (no auth in Phase 1-A). See backend operator.py.
+ * Backend-gated to super_admin (operator.py require_operator).
  */
 
 export type TenantSummary = {
@@ -22,7 +22,7 @@ export type TenantSummary = {
 export type TenantCreate = {
   slug: string;
   name: string;
-  admin_email: string; // becomes the 대학 관리자 (created + invited)
+  admin_email: string; // becomes the 대학 관리자 (created + emailed an invite)
   school_type?: string;
   certification_status?: string;
   region?: string;
@@ -34,8 +34,20 @@ export async function getTenants(): Promise<TenantSummary[]> {
   return axiosInstance.get<TenantSummary[]>("/admin/tenants").then((r) => r.data);
 }
 
-export async function createTenant(body: TenantCreate): Promise<TenantSummary> {
-  return axiosInstance.post<TenantSummary>("/admin/tenants", body).then((r) => r.data);
+export async function createTenant(
+  body: TenantCreate,
+): Promise<TenantSummary & { invite: InviteOutcome }> {
+  return axiosInstance.post("/admin/tenants", body).then((r) => r.data);
+}
+
+/** Re-send a tenant user's invite (e.g. the 대학 관리자 lost the email). */
+export async function resendTenantInvite(
+  tenantId: string,
+  userId: string,
+): Promise<InviteOutcome> {
+  return axiosInstance
+    .post<InviteOutcome>(`/admin/tenants/${tenantId}/users/${userId}/invite`)
+    .then((r) => r.data);
 }
 
 export async function getTenantUsers(id: string): Promise<ManagedUser[]> {

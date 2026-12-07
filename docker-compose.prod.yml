@@ -1,25 +1,36 @@
-# Production stack — pulls prebuilt images from Docker Hub and fronts them with
-# Caddy (automatic HTTPS via Let's Encrypt on your nip.io host).
+# Production stack for settle-on-CMS.
 #
-#   Browser ──https──▶ Caddy ─┬─ /api/* ─▶ backend:3030   (path prefix stripped)
-#                             └─ /*      ─▶ frontend:2020
+# Self-contained so it can share a server with other Docker apps: its own project
+# name, network and volumes, and by default it publishes ONE port on localhost only.
 #
-# Everything is same-origin (https://<host>), so session cookies and CORS just work.
-# Only Caddy publishes ports; postgres/backend/frontend stay on the internal network.
+#   Browser ──https──▶ [your TLS edge] ──▶ caddy:80 ─┬─ /api/* ─▶ backend:3030 (prefix stripped)
+#                                                    └─ /*      ─▶ frontend:2020
 #
-# Usage on the server:
-#   cp .env.prod.example .env        # then fill it in
-#   docker compose -f docker-compose.prod.yml pull
-#   docker compose -f docker-compose.prod.yml up -d
+# Pick ONE TLS edge (details in DEPLOY.md):
+#   A) a reverse proxy already on the server (nginx / Caddy / Traefik owning 80/443):
+#      point a vhost for your domain at 127.0.0.1:8080 (CMS_HTTP_BIND).
+#   B) Cloudflare Tunnel: set CLOUDFLARE_TUNNEL_TOKEN and add `--profile tunnel`.
+#   C) nothing else uses 80/443: set SITE_ADDRESS=your.domain and publish 80/443
+#      (override snippet in DEPLOY.md) — Caddy then gets the certificate itself.
+#
+# Usage on the server (from this directory, with .env filled in):
+#   docker compose -f docker-compose.prod.yml up -d --build        # build on the server
+#   docker compose -f docker-compose.prod.yml pull && ... up -d    # or pull from Docker Hub
+
+name: settle-cms
+
+x-backend-image: &backend-image
+  image: ${DOCKERHUB_USER:-local}/settle-backend:${TAG:-latest}
+  build: ./backend
 
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -28,9 +39,9 @@ services:
       timeout: 5s
       retries: 10
 
-  # One-shot: apply Alembic migrations, then exit. Backend waits for this to finish.
+  # One-shot: apply Alembic migrations, then exit. Backend waits for it.
   migrate:
-    image: ${DOCKERHUB_USER}/settle-backend:${TAG:-latest}
+    <<: *backend-image
     command: alembic upgrade head
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -40,23 +51,42 @@ services:
     restart: "no"
 
   backend:
-    image: ${DOCKERHUB_USER}/settle-backend:${TAG:-latest}
+    <<: *backend-image
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      JWT_SECRET: ${JWT_SECRET}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
-      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI}
-      FRONTEND_URL: ${FRONTEND_URL}
-      COOKIE_SECURE: "true"      # served over https via Caddy
-      COOKIE_SAMESITE: "lax"     # same-origin, so lax is enough
+      # Public origin — CORS + the links inside invite / reset emails.
+      FRONTEND_URL: ${FRONTEND_URL:?set FRONTEND_URL in .env (e.g. https://cms.example.com)}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}     # false ONLY while testing over plain http
+      COOKIE_SAMESITE: lax
+      # Email. Either naming works: SMTP_USER/SMTP_USERNAME, MAIL_FROM/SMTP_FROM.
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-}         # empty = ssl on 465, else starttls
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
+      MAIL_BRAND: ${MAIL_BRAND:-SettleOn}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3030/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     depends_on:
       migrate:
         condition: service_completed_successfully
 
   frontend:
-    image: ${DOCKERHUB_USER}/settle-frontend:${TAG:-latest}
+    image: ${DOCKERHUB_USER:-local}/settle-frontend:${TAG:-latest}
+    # NEXT_PUBLIC_API_URL defaults to "/api" in the Dockerfile, so the image is
+    # not tied to a hostname.
+    build: ./frontend
     restart: unless-stopped
     depends_on:
       - backend
@@ -64,24 +94,29 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
-    # No published ports — the tunnel reaches Caddy over the internal network.
-    # Uncomment for local debugging on the server itself:
-    # ports:
-    #   - "127.0.0.1:8080:80"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      # Default: reachable only from the server itself (your host proxy forwards here).
+      - "${CMS_HTTP_BIND:-127.0.0.1:8080}:80"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - frontend
-      - backend
-      
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+
+  # Option B only: `docker compose -f docker-compose.prod.yml --profile tunnel up -d`
   cloudflared:
     image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - caddy
 

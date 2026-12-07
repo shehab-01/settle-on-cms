@@ -6,9 +6,10 @@ tenant-scoped: it lists/creates tenants and inspects any tenant's users.
 `require_operator` is the real gate — the signed-in user must be an active
 super_admin (tenant_id NULL). Every route here depends on it.
 
-GET  /admin/tenants              — every university + user/student counts.
-POST /admin/tenants              — onboard a new university (+ its admin user).
-GET  /admin/tenants/{id}/users   — that university's user accounts.
+GET  /admin/tenants                         — every university + user/student counts.
+POST /admin/tenants                         — onboard a university + invite its admin.
+GET  /admin/tenants/{id}/users              — that university's user accounts.
+POST /admin/tenants/{id}/users/{uid}/invite — re-send a user's invite.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import require_active
 from api.routers.users import ManagedUser, managed_row, _ROLE_RANK
+from api.services.account_links import InviteOutcome, send_invite
 from database import get_db
 from datetime import datetime
 from models.domain import Student
@@ -36,8 +38,8 @@ REGIONS = {"METRO", "NON_METRO"}
 
 
 async def require_operator(user: User = Depends(require_active)) -> User:
-    """SaaS-operator gate: active super_admin only."""
-    if user.role != "super_admin":
+    """SaaS-operator gate: active super_admin with no tenant only."""
+    if user.role != "super_admin" or user.tenant_id is not None:
         raise HTTPException(status_code=403, detail="operator access required")
     return user
 
@@ -53,6 +55,10 @@ class TenantSummary(BaseModel):
     domestic_avg_net_tuition: float | None
     user_count: int
     student_count: int
+
+
+class TenantCreated(TenantSummary):
+    invite: InviteOutcome
 
 
 class TenantCreate(BaseModel):
@@ -117,12 +123,12 @@ async def list_tenants(
     ]
 
 
-@router.post("", response_model=TenantSummary, status_code=201)
+@router.post("", response_model=TenantCreated, status_code=201)
 async def create_tenant(
     body: TenantCreate,
     session: AsyncSession = Depends(get_db),
-    _=Depends(require_operator),
-) -> TenantSummary:
+    operator: User = Depends(require_operator),
+) -> TenantCreated:
     _validate("school_type", body.school_type, SCHOOL_TYPES)
     _validate("certification_status", body.certification_status, CERT_STATUSES)
     _validate("region", body.region, REGIONS)
@@ -134,7 +140,9 @@ async def create_tenant(
     exists = await session.scalar(select(Tenant.id).where(Tenant.slug == body.slug))
     if exists is not None:
         raise HTTPException(status_code=409, detail=f"slug '{body.slug}' already exists")
-    email_taken = await session.scalar(select(User.id).where(User.email == admin_email))
+    email_taken = await session.scalar(
+        select(User.id).where(func.lower(User.email) == admin_email)
+    )
     if email_taken is not None:
         raise HTTPException(status_code=409, detail=f"email '{admin_email}' already in use")
 
@@ -154,18 +162,18 @@ async def create_tenant(
     session.add(t)
     await session.flush()
 
-    # The invited university admin — active immediately, binds to Google on first login.
-    session.add(
-        User(
-            tenant_id=t.id,
-            email=admin_email,
-            name=admin_email.split("@")[0],
-            role="admin",
-            status="active",
-        )
+    # The university admin: created as 'invited' and emailed a set-password link.
+    admin = User(
+        tenant_id=t.id,
+        email=admin_email,
+        name=admin_email.split("@")[0],
+        role="admin",
+        status="invited",
     )
+    session.add(admin)
     await session.flush()
-    return _summary(t, 1, 0)
+    outcome = await send_invite(session, admin, inviter_name=operator.name)
+    return TenantCreated(**_summary(t, 1, 0).model_dump(), invite=outcome)
 
 
 @router.get("/{tenant_id}/users", response_model=list[ManagedUser])
@@ -186,3 +194,24 @@ async def tenant_users(
     ).scalars().all()
     users.sort(key=lambda u: (_ROLE_RANK.get(u.role, 9), u.created_at or datetime.min))
     return [managed_row(u) for u in users]
+
+
+@router.post("/{tenant_id}/users/{user_id}/invite", response_model=InviteOutcome)
+async def resend_tenant_invite(
+    tenant_id: str,
+    user_id: str,
+    session: AsyncSession = Depends(get_db),
+    operator: User = Depends(require_operator),
+) -> InviteOutcome:
+    try:
+        tid, uid = uuid.UUID(tenant_id), uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="user not found")
+    u = await session.scalar(select(User).where(User.tenant_id == tid, User.id == uid))
+    if u is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    if u.password_hash:
+        raise HTTPException(status_code=409, detail="이미 비밀번호를 설정한 사용자입니다.")
+    if u.status == "inactive":
+        raise HTTPException(status_code=409, detail="비활성 사용자입니다.")
+    return await send_invite(session, u, inviter_name=operator.name)

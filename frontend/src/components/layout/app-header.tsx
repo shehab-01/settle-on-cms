@@ -64,6 +64,7 @@ export function AppHeader({ onOpenMobileNav, onOpenHelp }: AppHeaderProps) {
           initial={user?.name?.[0] ?? "U"}
           name={user?.name ?? "사용자"}
           role={user ? ROLE_LABELS[user.role] : "…"}
+          email={user?.email}
         />
       </div>
     </header>

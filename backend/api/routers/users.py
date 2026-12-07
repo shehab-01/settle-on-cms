@@ -4,15 +4,23 @@ A university admin manages their OWN office's accounts here. The list is scoped
 to the current tenant, so the SaaS-operator account (super_admin, tenant_id NULL)
 never shows up — that tier lives in the operator console (/admin, see operator.py).
 
-GET   /users              — the tenant's users (ManagedUser[]).
-GET   /users/{id}         — one user + activity log (UserDetail).
-PATCH /users/{id}/verify  — approve/reject a pending signup.
-PATCH /users/{id}/role    — change a user's role.
-PATCH /users/{id}/status  — activate / deactivate.
+Reads are open to any active member of the tenant; every write requires a
+대학 관리자 (role 'admin') of that tenant — see deps.require_tenant_admin.
 
-Phase 1-A has no auth, so there's no signed-in actor yet: 활동 로그 is derived
-from audit_logs by actor_user_id (empty until actions carry an actor), and
-로그인 이력 is empty (login isn't tracked). No `phone` column → "-".
+GET    /users              — the tenant's users (ManagedUser[]).
+GET    /users/{id}         — one user + activity log (UserDetail).
+POST   /users              — invite a user (emails a set-password link).
+POST   /users/{id}/invite  — re-send the invite (user has no password yet).
+DELETE /users/{id}         — cancel an invite that was never accepted.
+PATCH  /users/{id}/role    — change a user's role (admin | international_office_member).
+PATCH  /users/{id}/status  — activate / deactivate.
+
+An admin cannot change their own role or status (no self-lockout), and no tenant
+user can grant 'super_admin' — that is the platform operator, created only via
+scripts/set_password.py --superadmin.
+
+활동 로그 is derived from audit_logs by actor_user_id; 로그인 이력 is empty (only
+last_login_at is tracked). No `phone` column → "-".
 """
 
 from __future__ import annotations
@@ -22,17 +30,20 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.deps import get_current_tenant_id
+from api.deps import get_current_tenant_id, require_tenant_admin
+from api.services.account_links import InviteOutcome, send_invite
 from database import get_db
 from models.foundation import AuditLog, User
 
 router = APIRouter(prefix="/users", tags=["users"])
 
-VALID_ROLES = {"super_admin", "admin", "international_office_member"}
-VALID_STATUSES = {"pending", "active", "inactive"}
+# Roles a tenant admin may grant. 'super_admin' (platform operator) is never one.
+ASSIGNABLE_ROLES = {"admin", "international_office_member"}
+# Statuses settable by hand; 'invited' is set by the invite flow only.
+SETTABLE_STATUSES = {"active", "inactive"}
 DEFAULT_OFFICE = "국제처"
 
 # Sort: 대학 관리자 first, then 담당자; operator (super_admin) would sort first but
@@ -50,6 +61,12 @@ class ManagedUser(BaseModel):
     initial: str
     createdAt: str
     lastLogin: str
+    # False until the person accepts their invite (or completes a reset).
+    passwordSet: bool
+
+
+class InvitedUser(ManagedUser):
+    invite: InviteOutcome
 
 
 class UserActivity(BaseModel):
@@ -90,6 +107,7 @@ def managed_row(u: User) -> ManagedUser:
         initial=(name[:1] or "?"),
         createdAt=_fmt_day(u.created_at),
         lastLogin=_fmt_dt(u.last_login_at),
+        passwordSet=bool(u.password_hash),
     )
 
 
@@ -118,47 +136,80 @@ async def list_users(
     return [managed_row(u) for u in users]
 
 
-class UserCreate(BaseModel):
+class UserInvite(BaseModel):
     email: str
     name: str | None = None
     role: str = "international_office_member"
-    status: str = "active"
 
 
-@router.post("", response_model=ManagedUser, status_code=201)
-async def create_user(
-    body: UserCreate,
+@router.post("", response_model=InvitedUser, status_code=201)
+async def invite_user(
+    body: UserInvite,
     session: AsyncSession = Depends(get_db),
-    tenant_id=Depends(get_current_tenant_id),
-) -> ManagedUser:
-    """Invite a user into THIS tenant (invite-only signup entry point). The email
-    is pre-created; it binds to a Google account on first login. A tenant cannot
-    mint a super_admin (operator) — that role is platform-level."""
+    actor: User = Depends(require_tenant_admin),
+) -> InvitedUser:
+    """Invite a user into THIS tenant: create the account (status 'invited', no
+    password) and email a set-password link. If the email can't be sent, the
+    response carries the link so the admin can pass it on."""
     email = body.email.strip().lower()
-    if "@" not in email:
-        raise HTTPException(status_code=422, detail="email must be valid")
-    if body.role not in VALID_ROLES or body.role == "super_admin":
+    if "@" not in email or len(email) > 255:
+        raise HTTPException(status_code=422, detail="유효한 이메일을 입력하세요.")
+    if body.role not in ASSIGNABLE_ROLES:
         raise HTTPException(
             status_code=422,
             detail="role must be 'admin' or 'international_office_member'",
         )
-    if body.status not in VALID_STATUSES:
-        raise HTTPException(status_code=422, detail="invalid status")
 
-    taken = await session.scalar(select(User.id).where(User.email == email))
+    taken = await session.scalar(select(User.id).where(func.lower(User.email) == email))
     if taken is not None:
-        raise HTTPException(status_code=409, detail=f"email '{email}' already in use")
+        raise HTTPException(status_code=409, detail=f"이미 등록된 이메일입니다: {email}")
 
     u = User(
-        tenant_id=tenant_id,
+        tenant_id=actor.tenant_id,
         email=email,
-        name=body.name or email.split("@")[0],
+        name=(body.name or "").strip()[:100] or email.split("@")[0],
         role=body.role,
-        status=body.status,
+        status="invited",
     )
     session.add(u)
     await session.flush()
-    return managed_row(u)
+    outcome = await send_invite(session, u, inviter_name=actor.name)
+    return InvitedUser(**managed_row(u).model_dump(), invite=outcome)
+
+
+@router.post("/{user_id}/invite", response_model=InviteOutcome)
+async def resend_invite(
+    user_id: str,
+    session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_tenant_admin),
+) -> InviteOutcome:
+    """Re-send the invite (a new link; the old one stops working)."""
+    u = await _tenant_user(session, actor.tenant_id, user_id)
+    if u.password_hash:
+        raise HTTPException(
+            status_code=409,
+            detail="이미 비밀번호를 설정한 사용자입니다. 비밀번호를 잊었다면 로그인 화면의 '비밀번호 찾기'를 이용하세요.",
+        )
+    if u.status == "inactive":
+        raise HTTPException(status_code=409, detail="비활성 사용자입니다. 먼저 활성화하세요.")
+    return await send_invite(session, u, inviter_name=actor.name)
+
+
+@router.delete("/{user_id}", status_code=204)
+async def cancel_invite(
+    user_id: str,
+    session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_tenant_admin),
+) -> None:
+    """Delete an invited account that never signed in (e.g. a mistyped email)."""
+    u = await _tenant_user(session, actor.tenant_id, user_id)
+    if u.status != "invited" or u.password_hash or u.last_login_at:
+        raise HTTPException(
+            status_code=409,
+            detail="초대 수락 전인 사용자만 삭제할 수 있습니다. 대신 비활성화하세요.",
+        )
+    await session.delete(u)
+    await session.flush()
 
 
 @router.get("/{user_id}", response_model=UserDetail)
@@ -186,10 +237,6 @@ async def get_user(
     return UserDetail(**base, phone="-", activities=activities, loginHistory=[])
 
 
-class VerifyBody(BaseModel):
-    approve: bool
-
-
 class RoleBody(BaseModel):
     role: str
 
@@ -198,17 +245,12 @@ class StatusBody(BaseModel):
     status: str
 
 
-@router.patch("/{user_id}/verify")
-async def verify_user(
-    user_id: str,
-    body: VerifyBody,
-    session: AsyncSession = Depends(get_db),
-    tenant_id=Depends(get_current_tenant_id),
-):
-    u = await _tenant_user(session, tenant_id, user_id)
-    u.status = "active" if body.approve else "inactive"
-    await session.flush()
-    return {"id": str(u.id), "status": u.status}
+def _not_self(actor: User, u: User) -> None:
+    if u.id == actor.id:
+        raise HTTPException(
+            status_code=409,
+            detail="본인 계정의 역할이나 상태는 변경할 수 없습니다. 다른 관리자에게 요청하세요.",
+        )
 
 
 @router.patch("/{user_id}/role")
@@ -216,14 +258,15 @@ async def set_user_role(
     user_id: str,
     body: RoleBody,
     session: AsyncSession = Depends(get_db),
-    tenant_id=Depends(get_current_tenant_id),
+    actor: User = Depends(require_tenant_admin),
 ):
-    if body.role not in VALID_ROLES:
+    if body.role not in ASSIGNABLE_ROLES:
         raise HTTPException(
             status_code=422,
-            detail=f"invalid role (allowed: {', '.join(sorted(VALID_ROLES))})",
+            detail=f"invalid role (allowed: {', '.join(sorted(ASSIGNABLE_ROLES))})",
         )
-    u = await _tenant_user(session, tenant_id, user_id)
+    u = await _tenant_user(session, actor.tenant_id, user_id)
+    _not_self(actor, u)
     u.role = body.role
     await session.flush()
     return {"id": str(u.id), "role": u.role}
@@ -234,14 +277,20 @@ async def set_user_status(
     user_id: str,
     body: StatusBody,
     session: AsyncSession = Depends(get_db),
-    tenant_id=Depends(get_current_tenant_id),
+    actor: User = Depends(require_tenant_admin),
 ):
-    if body.status not in VALID_STATUSES:
+    if body.status not in SETTABLE_STATUSES:
         raise HTTPException(
             status_code=422,
-            detail=f"invalid status (allowed: {', '.join(sorted(VALID_STATUSES))})",
+            detail=f"invalid status (allowed: {', '.join(sorted(SETTABLE_STATUSES))})",
         )
-    u = await _tenant_user(session, tenant_id, user_id)
-    u.status = body.status
+    u = await _tenant_user(session, actor.tenant_id, user_id)
+    _not_self(actor, u)
+    status = body.status
+    if status == "active" and not u.password_hash:
+        # Re-enabling someone who never set a password puts them back to
+        # "invited" — they still need an invite link to get in.
+        status = "invited"
+    u.status = status
     await session.flush()
     return {"id": str(u.id), "status": u.status}

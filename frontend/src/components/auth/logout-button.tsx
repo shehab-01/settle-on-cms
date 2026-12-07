@@ -23,7 +23,7 @@ export function LogoutButton({
       /* clear client state + redirect regardless */
     } finally {
       useAuthStore.getState().clear();
-      window.location.href = "/login";
+      window.location.href = "/login?reason=logged_out";
     }
   }
 

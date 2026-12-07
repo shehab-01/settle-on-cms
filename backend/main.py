@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
@@ -21,13 +23,15 @@ from api.routers.evidence import router as evidence_router
 from api.routers.operations import router as operations_router
 from api.routers.users import router as users_router
 from api.routers.operator import router as operator_router
-from api.routers.session import router as session_router
+from api.routers.auth import router as auth_router
 from api.routers.history import router as history_router
 from api.routers.home import router as home_router
 from api.routers.notifications import router as notifications_router
 from api.routers.student_records import router as student_records_router
-from api.routers.ieqas_provision import router as ieqas_provision_router
+from api.mailer import smtp_configured
 import config
+
+log = logging.getLogger("cms")
 
 
 class HealthCheck(BaseModel):
@@ -40,6 +44,16 @@ async def lifespan(app: FastAPI):
     # async with engine.begin() as conn:
     #     await conn.run_sync(Base.metadata.create_all)
     print("Database connected")
+    if config.SESSION_SECRET_IS_EPHEMERAL:
+        log.warning(
+            "SESSION_SECRET is not set: using a random one for this process. "
+            "Everyone is signed out on every restart. Set SESSION_SECRET in .env."
+        )
+    if not smtp_configured():
+        log.warning(
+            "SMTP is not configured (SMTP_HOST/SMTP_USERNAME): invite and reset "
+            "emails will NOT be sent. Links are logged / shown to the admin instead."
+        )
     yield
     await engine.dispose()
     print("Database disconnected")
@@ -83,12 +97,11 @@ app.include_router(evidence_router)
 app.include_router(operations_router)
 app.include_router(users_router)
 app.include_router(operator_router)
-app.include_router(session_router)
+app.include_router(auth_router)
 app.include_router(history_router)
 app.include_router(home_router)
 app.include_router(notifications_router)
 app.include_router(student_records_router)
-app.include_router(ieqas_provision_router)
 
 
 @app.get("/", tags=["Root"])

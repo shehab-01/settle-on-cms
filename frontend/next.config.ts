@@ -4,8 +4,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
 
   // Tenant-slug-in-URL: serve the existing /dashboard/* pages under a
-  // /{slug}/dashboard/* prefix. The slug is DISPLAY ONLY — the ieqas_token
-  // cookie scopes the data on the backend. The bare /dashboard/* routes stay
+  // /{slug}/dashboard/* prefix. The slug is DISPLAY ONLY — the session cookie
+  // (the signed-in user's tenant) scopes the data on the backend. The bare /dashboard/* routes stay
   // valid (bootstrap entry + backward-compat); AppShell upgrades them to the
   // correct /{slug}/… once /auth/me resolves.
   //

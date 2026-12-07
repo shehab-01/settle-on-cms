@@ -30,15 +30,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [onboardingOpen, setOnboardingOpen] = React.useState(false);
   const [realSlug, setRealSlug] = React.useState<string | null>(null);
 
-  // Hydrate the signed-in user; route operators to /admin and pending users to
-  // /pending. 401 (no/expired session past refresh) → /login.
+  // Hydrate the signed-in user; route operators to /admin. 401 (no/expired
+  // session) → /login, coming back here afterwards.
   React.useEffect(() => {
     getMe()
       .then((me) => {
-        if (me.status !== "active") {
-          router.replace("/pending");
-          return;
-        }
         if (me.role === "super_admin") {
           router.replace("/admin");
           return;
@@ -54,10 +50,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         );
         setRealSlug(me.tenant_slug);
       })
-      .catch(() => router.replace("/login"));
+      .catch(() => {
+        const next = window.location.pathname + window.location.search;
+        router.replace(`/login?next=${encodeURIComponent(next)}`);
+      });
   }, [router]);
 
-  // Slug honesty (UX, not security): the backend scopes data by the cookie, so a
+  // Slug honesty (UX, not security): the backend scopes data by the session, so a
   // wrong/missing URL slug can't leak data — it just shows a misleading URL. Once
   // we know the real slug, correct the address bar to /{realSlug}/… .
   React.useEffect(() => {

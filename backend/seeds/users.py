@@ -8,6 +8,9 @@ Models the 3-tier multi-tenant hierarchy:
 Names/emails line up with the 담당자 already used in the sample uploads so the
 roster and the account list tell one coherent story. Idempotent: upsert on email.
 
+Seeded accounts have NO password. To sign in as one locally, set a password:
+  docker compose ... exec backend python scripts/set_password.py kim@gangseo.ac.kr
+
   docker compose ... exec backend python seeds/users.py
 """
 
@@ -43,7 +46,7 @@ TENANT_USERS = [
     ("lee@gangseo.ac.kr", "이담당", "international_office_member", "active", datetime(2026, 6, 24, 17, 40, tzinfo=timezone.utc)),
     ("park@gangseo.ac.kr", "박담당", "international_office_member", "active", datetime(2026, 6, 25, 8, 55, tzinfo=timezone.utc)),
     ("choi@gangseo.ac.kr", "최담당", "international_office_member", "active", datetime(2026, 6, 20, 14, 2, tzinfo=timezone.utc)),
-    ("jung@gangseo.ac.kr", "정신입", "international_office_member", "pending", None),
+    ("jung@gangseo.ac.kr", "정신입", "international_office_member", "invited", None),
     ("oh@gangseo.ac.kr", "오비활", "international_office_member", "inactive", datetime(2026, 2, 11, 10, 20, tzinfo=timezone.utc)),
 ]
 

@@ -44,7 +44,7 @@ export default function Page() {
           { label: "긴급 (SMS 포함)", value: "urgent" },
         ]}
         emergencyValue="urgent"
-        defaultSubject="[강서대학교 국제처] 체류기간 만료 안내"
+        defaultSubject="[{대학명} 국제처] 체류기간 만료 안내"
         defaultContent={`귀하의 체류기간이 곧 만료될 예정입니다. 출입국·외국인청을 방문하여 체류기간 연장 신청을 진행해주세요.
 서울출입국·외국인청 ☎ 1345 (24시간)`}
         sendLabel="발송하기"

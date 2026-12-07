@@ -29,6 +29,7 @@ npm-debug.log*
 
 # private ops runbook (infra specifics)
 DEPLOY.md
+DEPLOY_WORKON_SERVER.md
 
 # -----------------
 # IDE

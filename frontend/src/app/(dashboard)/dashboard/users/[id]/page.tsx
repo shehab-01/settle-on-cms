@@ -58,7 +58,13 @@ export default function Page() {
         right={
           <div className="flex items-center gap-2">
             <Pill tone={ROLE_TONE[user.role]}>{ROLE_LABELS[user.role]}</Pill>
-            <UserDetailActions id={user.id} initialRole={user.role} initialStatus={user.status} />
+            <UserDetailActions
+              id={user.id}
+              email={user.email}
+              initialRole={user.role}
+              initialStatus={user.status}
+              passwordSet={user.passwordSet}
+            />
           </div>
         }
       />

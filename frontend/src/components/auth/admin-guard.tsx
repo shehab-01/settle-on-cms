@@ -33,7 +33,7 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
         );
         setOk(true);
       })
-      .catch(() => router.replace("/login"));
+      .catch(() => router.replace("/login?next=%2Fadmin"));
   }, [router]);
 
   if (!ok) {

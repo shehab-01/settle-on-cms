@@ -8,7 +8,9 @@ WORKDIR /app
 # NEXT_PUBLIC_* are inlined into the client bundle at build time, so they must be
 # passed as build-args here (NOT at runtime). USE_MOCK=false switches the UI from
 # seed data to the live backend.
-ARG NEXT_PUBLIC_API_URL
+# API_URL defaults to the RELATIVE "/api": the browser calls the same origin and
+# Caddy forwards /api/* to the backend — so one image works on any domain.
+ARG NEXT_PUBLIC_API_URL=/api
 ARG NEXT_PUBLIC_USE_MOCK=false
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_USE_MOCK=$NEXT_PUBLIC_USE_MOCK

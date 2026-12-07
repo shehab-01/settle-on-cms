@@ -18,10 +18,10 @@ export default function Page() {
           { label: "휴학·복학 안내", value: "leave" },
         ]}
         emergencyValue={null}
-        defaultSubject="[강서대학교 국제처] 학적 지원 상담 안내 — 이야기를 들려주시겠어요?"
+        defaultSubject="[{대학명} 국제처] 학적 지원 상담 안내 — 이야기를 들려주시겠어요?"
         defaultContent={`안녕하세요! 학업이나 생활에서 어려움을 겪고 계시지는 않으신가요?
-강서대학교 국제처에서는 외국인 유학생을 위한 1:1 상담을 운영하고 있습니다.
-상담 예약: https://intl.ksu.ac.kr/counsel`}
+{대학명} 국제처에서는 외국인 유학생을 위한 1:1 상담을 운영하고 있습니다.
+상담 예약: 국제처 홈페이지 참조`}
         sendLabel="발송하기"
       />
 

@@ -1,7 +1,30 @@
-# Behind a Cloudflare Tunnel: cloudflared forwards to caddy:80 over the internal
-# docker network. TLS is terminated at the Cloudflare edge, so Caddy serves plain
-# HTTP and must NOT try to issue a Let's Encrypt cert (port 80 isn't reachable).
-:80 {
+# Caddy fronts the whole app on one origin:
+#   /api/*  -> backend:3030   (the /api prefix is stripped)
+#   /*      -> frontend:2020
+#
+# SITE_ADDRESS (docker-compose.prod.yml) defaults to ":80" = plain HTTP inside the
+# docker network, for when TLS is terminated in front of Caddy (a reverse proxy on
+# the server, or Cloudflare Tunnel). Set it to your domain (cms.example.com) and
+# publish 80/443 to have Caddy obtain a Let's Encrypt certificate itself.
+{
+	servers {
+		# When another proxy sits in front (workon's Caddy, nginx, Cloudflare
+		# Tunnel), keep its X-Forwarded-For/-Proto so the backend sees the real
+		# client IP and https. Only private (Docker/localhost) peers are trusted.
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	encode gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
 	handle_path /api/* {
 		reverse_proxy backend:3030
 	}

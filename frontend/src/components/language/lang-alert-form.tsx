@@ -17,6 +17,8 @@ import {
   MessagePreviewModal,
   type PreviewData,
 } from "@/components/common/message-preview-modal";
+import { fillUniversity } from "@/lib/university-text";
+import { useAuthStore } from "@/stores/auth-store";
 
 const TARGETS = [
   "미달자 전체 (327명)",
@@ -33,16 +35,30 @@ export function LangAlertForm() {
   const [schedule, setSchedule] = React.useState(SCHEDULE[0]);
   const [time, setTime] = React.useState(TIMES[0]);
   const [lang, setLang] = React.useState(LANGS[0]);
-  const [subject, setSubject] = React.useState(
-    "[한국어대] TOPIK 취득 안내 — 인증 기준 충족을 위해 참여해주세요",
+  const [subject, setSubject] = React.useState(() =>
+    fillUniversity(
+      "[{대학명} 국제처] TOPIK 취득 안내 — 인증 기준 충족을 위해 참여해주세요",
+      useAuthStore.getState().tenantName,
+    ),
   );
-  const [content, setContent] = React.useState(
-    `안녕하세요. 강서대학교 국제처에서 TOPIK 성적이 인증 기준에 미달되고 있음을 안내드립니다.
+  const [content, setContent] = React.useState(() =>
+    fillUniversity(
+      `안녕하세요. {대학명} 국제처에서 TOPIK 성적이 인증 기준에 미달되고 있음을 안내드립니다.
 다음 시행일: 2026.07.19 (접수 마감: 2026.06.30)
-www.topik.go.kr / 문의: 02-2173-XXXX`,
+www.topik.go.kr / 문의: 국제처`,
+      useAuthStore.getState().tenantName,
+    ),
   );
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<PreviewData | null>(null);
+
+  // Templates say {대학명}; fill in the university once the session is known.
+  const tenantName = useAuthStore((s) => s.tenantName);
+  React.useEffect(() => {
+    if (!tenantName) return;
+    setSubject((s) => fillUniversity(s, tenantName));
+    setContent((c) => fillUniversity(c, tenantName));
+  }, [tenantName]);
 
   const count = target.match(/(\d+명)/)?.[1] ?? "";
 

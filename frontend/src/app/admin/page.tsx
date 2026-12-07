@@ -2,8 +2,8 @@
 
 import * as React from "react";
 
-import { Notice } from "@/components/common/notice";
 import { Pill } from "@/components/common/pill";
+import { InviteResult } from "@/components/users/invite-result";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,13 +26,14 @@ import {
   getTenants,
   createTenant,
   getTenantUsers,
+  resendTenantInvite,
   SCHOOL_TYPE_LABELS,
   REGION_LABELS,
   CERT_LABELS,
   type TenantSummary,
 } from "@/lib/api/operator";
 import { ROLE_LABELS, ROLE_TONE, STATUS_LABELS, STATUS_TONE } from "@/data/users";
-import type { ManagedUser } from "@/types/user";
+import type { InviteOutcome, ManagedUser } from "@/types/user";
 
 export default function Page() {
   const [tenants, setTenants] = React.useState<TenantSummary[]>([]);
@@ -62,18 +63,9 @@ export default function Page() {
           <DialogTrigger asChild>
             <Button size="sm">＋ 대학 추가</Button>
           </DialogTrigger>
-          <TenantForm
-            onCreated={() => {
-              setAddOpen(false);
-              refresh();
-            }}
-          />
+          {addOpen && <TenantForm onCreated={refresh} onClose={() => setAddOpen(false)} />}
         </Dialog>
       </div>
-
-      <Notice tone="info">
-        운영 콘솔은 아직 접근 제어가 적용되지 않았습니다(인증 도입 시 운영자 전용으로 잠금).
-      </Notice>
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full border-collapse text-xs">
@@ -142,7 +134,7 @@ const SCHOOL_TYPES = ["4YEAR", "COLLEGE", "GRAD_SCHOOL"];
 const REGIONS = ["METRO", "NON_METRO"];
 const CERTS = ["CERTIFIED", "NOT_CERTIFIED"];
 
-function TenantForm({ onCreated }: { onCreated: () => void }) {
+function TenantForm({ onCreated, onClose }: { onCreated: () => void; onClose: () => void }) {
   const [name, setName] = React.useState("");
   const [slug, setSlug] = React.useState("");
   const [adminEmail, setAdminEmail] = React.useState("");
@@ -153,6 +145,9 @@ function TenantForm({ onCreated }: { onCreated: () => void }) {
   const [tuition, setTuition] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [result, setResult] = React.useState<{ email: string; outcome: InviteOutcome } | null>(
+    null,
+  );
 
   async function submit() {
     if (!name.trim() || !slug.trim() || !adminEmail.trim()) {
@@ -162,7 +157,7 @@ function TenantForm({ onCreated }: { onCreated: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      await createTenant({
+      const created = await createTenant({
         name: name.trim(),
         slug: slug.trim(),
         admin_email: adminEmail.trim().toLowerCase(),
@@ -172,6 +167,7 @@ function TenantForm({ onCreated }: { onCreated: () => void }) {
         enrollment_count: Number(enrollment) || 0,
         domestic_avg_net_tuition: tuition.trim() ? Number(tuition) : null,
       });
+      setResult({ email: adminEmail.trim().toLowerCase(), outcome: created.invite });
       onCreated();
     } catch (e) {
       setError(e instanceof Error ? e.message : "생성에 실패했습니다.");
@@ -204,6 +200,20 @@ function TenantForm({ onCreated }: { onCreated: () => void }) {
     </div>
   );
 
+  if (result) {
+    return (
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>대학 생성 완료</DialogTitle>
+        </DialogHeader>
+        <InviteResult email={result.email} outcome={result.outcome} />
+        <DialogFooter>
+          <Button onClick={onClose}>확인</Button>
+        </DialogFooter>
+      </DialogContent>
+    );
+  }
+
   return (
     <DialogContent className="sm:max-w-md">
       <DialogHeader>
@@ -227,7 +237,7 @@ function TenantForm({ onCreated }: { onCreated: () => void }) {
         </div>
 
         <div className="grid gap-1.5">
-          <Label className="text-xs font-semibold text-slate-500">대학 관리자 이메일 (Google)</Label>
+          <Label className="text-xs font-semibold text-slate-500">대학 관리자 이메일</Label>
           <Input
             type="email"
             value={adminEmail}
@@ -235,7 +245,7 @@ function TenantForm({ onCreated }: { onCreated: () => void }) {
             placeholder="admin@univ.ac.kr"
           />
           <p className="text-[11px] text-slate-400">
-            이 이메일이 해당 대학의 관리자 계정이 됩니다. 첫 Google 로그인 시 연결됩니다.
+            이 이메일로 초대 링크가 발송됩니다. 비밀번호를 설정하면 대학 관리자 계정이 활성화됩니다.
           </p>
         </div>
 
@@ -281,6 +291,18 @@ function TenantForm({ onCreated }: { onCreated: () => void }) {
 
 function TenantUsers({ tenant }: { tenant: TenantSummary }) {
   const [users, setUsers] = React.useState<ManagedUser[] | null>(null);
+  const [resent, setResent] = React.useState<{ email: string; outcome: InviteOutcome } | null>(
+    null,
+  );
+  const [error, setError] = React.useState<string | null>(null);
+
+  function onResend(u: ManagedUser) {
+    setError(null);
+    setResent(null);
+    resendTenantInvite(tenant.id, u.id)
+      .then((outcome) => setResent({ email: u.email, outcome }))
+      .catch((e) => setError(e instanceof Error ? e.message : "재발송에 실패했습니다."));
+  }
 
   React.useEffect(() => {
     getTenantUsers(tenant.id)
@@ -305,6 +327,7 @@ function TenantUsers({ tenant }: { tenant: TenantSummary }) {
               <th>이메일</th>
               <th>역할</th>
               <th>상태</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -321,11 +344,22 @@ function TenantUsers({ tenant }: { tenant: TenantSummary }) {
                 <td>
                   <Pill tone={STATUS_TONE[u.status]}>{STATUS_LABELS[u.status]}</Pill>
                 </td>
+                <td className="text-right">
+                  {!u.passwordSet && u.status !== "inactive" && (
+                    <button
+                      type="button"
+                      onClick={() => onResend(u)}
+                      className="whitespace-nowrap rounded-[7px] bg-slate-100 px-[11px] py-[5px] text-[10.5px] font-bold text-slate-600 hover:bg-slate-200"
+                    >
+                      초대 재발송
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
             {users !== null && users.length === 0 && (
               <tr>
-                <td colSpan={4} className="py-8 text-center text-slate-400">
+                <td colSpan={5} className="py-8 text-center text-slate-400">
                   사용자 계정이 없습니다.
                 </td>
               </tr>
@@ -333,6 +367,8 @@ function TenantUsers({ tenant }: { tenant: TenantSummary }) {
           </tbody>
         </table>
       </div>
+      {error && <p className="text-xs font-medium text-red">{error}</p>}
+      {resent && <InviteResult email={resent.email} outcome={resent.outcome} />}
     </DialogContent>
   );
 }

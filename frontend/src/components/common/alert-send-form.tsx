@@ -18,6 +18,8 @@ import {
   type PreviewData,
 } from "@/components/common/message-preview-modal";
 import { cn } from "@/lib/utils";
+import { fillUniversity } from "@/lib/university-text";
+import { useAuthStore } from "@/stores/auth-store";
 
 type Option = { label: string; value: string };
 
@@ -37,6 +39,7 @@ export type AlertSendFormProps = {
    * Pass null to disable emergency entirely (e.g. a 연락 유형 field).
    */
   emergencyValue?: string | null;
+  /** may contain {대학명} — replaced with the signed-in university's name */
   defaultSubject: string;
   defaultContent: string;
   sendLabel?: string;
@@ -56,10 +59,22 @@ export function AlertSendForm({
 }: AlertSendFormProps) {
   const [target, setTarget] = React.useState(targets[0]);
   const [secondary, setSecondary] = React.useState(secondaryOptions[0].value);
-  const [subject, setSubject] = React.useState(defaultSubject);
-  const [content, setContent] = React.useState(defaultContent);
+  const [subject, setSubject] = React.useState(() =>
+    fillUniversity(defaultSubject, useAuthStore.getState().tenantName),
+  );
+  const [content, setContent] = React.useState(() =>
+    fillUniversity(defaultContent, useAuthStore.getState().tenantName),
+  );
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<PreviewData | null>(null);
+
+  // Templates say {대학명}; fill in the university once the session is known.
+  const tenantName = useAuthStore((s) => s.tenantName);
+  React.useEffect(() => {
+    if (!tenantName) return;
+    setSubject((s) => fillUniversity(s, tenantName));
+    setContent((c) => fillUniversity(c, tenantName));
+  }, [tenantName]);
 
   function openPreview() {
     const emergency = emergencyValue != null && secondary === emergencyValue;
