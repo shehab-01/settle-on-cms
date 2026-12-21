@@ -10,6 +10,10 @@ __pycache__/
 .venv/
 venv/
 
+# pytest cache, and LibreOffice's private profile (IEQAS parity tests, 대학알리미 conversion)
+.pytest_cache/
+.lo_profile/
+
 # environment variables
 .env
 

@@ -1,0 +1,170 @@
+# Rule Engine seed — evaluation year 2026, degree programs (WO-03).
+#
+# Every row expands to one rule_configs row per (track, school_type). Keys:
+#   mapping_key  key in docs/sources/…매핑표…xlsx sheet 'RuleEngine키' ({track_ko} = 신규인증/모니터링/실태조사).
+#                Only rows that ARE that workbook row carry it; helper rows cite their source in `source`.
+#   tiers        lower <= n < upper (null = unbounded).
+#   comparator   rule holds when value <comparator> threshold; outcome says what holding means
+#                (pass = 충족, poor = 부실).
+# Tracks: new | monitoring | survey | "*". School types: univ4 | college | grad_univ | "*".
+year: 2026
+course_type: degree
+rules:
+  # ───────────── 불법체류율 (기본요건) — 신규·모니터링: within tier = pass ─────────────
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.4년제·대학원대.t1", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [univ4, grad_univ], variant: primary, tier: 1, lower: 0, upper: 50, comparator: lte, value: 1, unit: 명, outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.4년제·대학원대.t2", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [univ4, grad_univ], variant: primary, tier: 2, lower: 50, upper: 100, comparator: lte, value: 2, unit: 명, outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.4년제·대학원대.t3", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [univ4, grad_univ], variant: primary, tier: 3, lower: 100, upper: 150, comparator: lte, value: 3, unit: 명, outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.4년제·대학원대.t4", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [univ4, grad_univ], variant: primary, tier: 4, lower: 150, upper: 1000, comparator: lt, value: 2, unit: "%", outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.4년제·대학원대.t5", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [univ4, grad_univ], variant: primary, tier: 5, lower: 1000, upper: null, comparator: lt, value: 1, unit: "%", outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.4년제·대학원대.alt", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [univ4, grad_univ], variant: alt, tier: 1, lower: 0, upper: 200, comparator: lt, value: 4, unit: "%", outcome: pass, source: "편람 p.18~19, 25 (중도탈락률 통과 시 대체 기준)"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.4년제·대학원대.alt", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [univ4, grad_univ], variant: alt, tier: 2, lower: 200, upper: null, comparator: lt, value: 3, unit: "%", outcome: pass, source: "편람 p.18~19, 25 (중도탈락률 통과 시 대체 기준)"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.전문대.t1", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [college], variant: primary, tier: 1, lower: 0, upper: 30, comparator: lte, value: 1, unit: 명, outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.전문대.t2", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [college], variant: primary, tier: 2, lower: 30, upper: 100, comparator: lte, value: 2, unit: 명, outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.전문대.t3", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [college], variant: primary, tier: 3, lower: 100, upper: 150, comparator: lte, value: 3, unit: 명, outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.전문대.t4", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [college], variant: primary, tier: 4, lower: 150, upper: 1000, comparator: lt, value: 2, unit: "%", outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.전문대.t5", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [college], variant: primary, tier: 5, lower: 1000, upper: null, comparator: lt, value: 1, unit: "%", outcome: pass, source: "편람 p.18~19, 25"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.전문대.alt", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [college], variant: alt, tier: 1, lower: 0, upper: 200, comparator: lt, value: 4, unit: "%", outcome: pass, source: "편람 p.18~19, 25 (중도탈락률 통과 시 대체 기준)"}
+  - {mapping_key: "ILLEGAL_STAY.{track_ko}.전문대.alt", indicator: ILLEGAL_STAY, tracks: [new, monitoring], school_types: [college], variant: alt, tier: 2, lower: 200, upper: null, comparator: lt, value: 3, unit: "%", outcome: pass, source: "편람 p.18~19, 25 (중도탈락률 통과 시 대체 기준)"}
+
+  # 실태조사: at or over the tier value = 부실 (비자심사 강화). Grouping differs: 4년제 / 전문대·대학원대.
+  - {mapping_key: "ILLEGAL_STAY.실태조사.4년제.t1", indicator: ILLEGAL_STAY, tracks: [survey], school_types: [univ4], variant: primary, tier: 1, lower: 0, upper: 20, comparator: gte, value: 2, unit: 명, outcome: poor, source: "편람 p.103"}
+  - {mapping_key: "ILLEGAL_STAY.실태조사.4년제.t2", indicator: ILLEGAL_STAY, tracks: [survey], school_types: [univ4], variant: primary, tier: 2, lower: 20, upper: 30, comparator: gte, value: 3, unit: 명, outcome: poor, source: "편람 p.103"}
+  - {mapping_key: "ILLEGAL_STAY.실태조사.4년제.t3", indicator: ILLEGAL_STAY, tracks: [survey], school_types: [univ4], variant: primary, tier: 3, lower: 30, upper: null, comparator: gte, value: 5, unit: "%", outcome: poor, source: "편람 p.103"}
+  - {mapping_key: "ILLEGAL_STAY.실태조사.전문대·대학원대.t1", indicator: ILLEGAL_STAY, tracks: [survey], school_types: [college, grad_univ], variant: primary, tier: 1, lower: 0, upper: 20, comparator: gte, value: 2, unit: 명, outcome: poor, source: "편람 p.103"}
+  - {mapping_key: "ILLEGAL_STAY.실태조사.전문대·대학원대.t2", indicator: ILLEGAL_STAY, tracks: [survey], school_types: [college, grad_univ], variant: primary, tier: 2, lower: 20, upper: 30, comparator: gte, value: 3, unit: 명, outcome: poor, source: "편람 p.103"}
+  - {mapping_key: "ILLEGAL_STAY.실태조사.전문대·대학원대.t3", indicator: ILLEGAL_STAY, tracks: [survey], school_types: [college, grad_univ], variant: primary, tier: 3, lower: 30, upper: 300, comparator: gte, value: 8, unit: "%", outcome: poor, source: "편람 p.103"}
+  - {mapping_key: "ILLEGAL_STAY.실태조사.전문대·대학원대.t4", indicator: ILLEGAL_STAY, tracks: [survey], school_types: [college, grad_univ], variant: primary, tier: 4, lower: 300, upper: null, comparator: gte, value: 5, unit: "%", outcome: poor, source: "편람 p.103"}
+
+  # Estimate from form (5) when no 법무부 count is entered (default 5): cases confirmed in the 12 months up to 4.1.
+  - {indicator: ILLEGAL_STAY_ESTIMATE, tracks: ["*"], school_types: ["*"], param: basis_date, value_text: "2026-04-01", source: "편람 p.32 (평가연도 4.1 재적, 최근 1년간 발생)"}
+  - {indicator: ILLEGAL_STAY_ESTIMATE, tracks: ["*"], school_types: ["*"], param: window_months, value: 12, unit: 개월, source: "편람 p.32 (최근 1년간)"}
+
+  # ───────────── 중도탈락률 — under the tier value = pass (모수 = 전체 유학생, U-05) ─────────────
+  - {mapping_key: "DROPOUT.{track_ko}.4년제·대학원대.t1", indicator: DROPOUT, tracks: [new, monitoring], school_types: [univ4, grad_univ], tier: 1, lower: 0, upper: 100, comparator: lt, value: 8, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  - {mapping_key: "DROPOUT.{track_ko}.4년제·대학원대.t2", indicator: DROPOUT, tracks: [new, monitoring], school_types: [univ4, grad_univ], tier: 2, lower: 100, upper: 500, comparator: lt, value: 7, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  - {mapping_key: "DROPOUT.{track_ko}.4년제·대학원대.t3", indicator: DROPOUT, tracks: [new, monitoring], school_types: [univ4, grad_univ], tier: 3, lower: 500, upper: 1000, comparator: lt, value: 6.5, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  - {mapping_key: "DROPOUT.{track_ko}.4년제·대학원대.t4", indicator: DROPOUT, tracks: [new, monitoring], school_types: [univ4, grad_univ], tier: 4, lower: 1000, upper: null, comparator: lt, value: 6, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  - {mapping_key: "DROPOUT.{track_ko}.전문대.t1", indicator: DROPOUT, tracks: [new, monitoring], school_types: [college], tier: 1, lower: 0, upper: 100, comparator: lt, value: 9, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  - {mapping_key: "DROPOUT.{track_ko}.전문대.t2", indicator: DROPOUT, tracks: [new, monitoring], school_types: [college], tier: 2, lower: 100, upper: 500, comparator: lt, value: 8, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  - {mapping_key: "DROPOUT.{track_ko}.전문대.t3", indicator: DROPOUT, tracks: [new, monitoring], school_types: [college], tier: 3, lower: 500, upper: 1000, comparator: lt, value: 7.5, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  - {mapping_key: "DROPOUT.{track_ko}.전문대.t4", indicator: DROPOUT, tracks: [new, monitoring], school_types: [college], tier: 4, lower: 1000, upper: null, comparator: lt, value: 7, unit: "%", outcome: pass, source: "편람 p.18~19, 25", status: "확정(모수 정의는 U-05)"}
+  # Roster recount for the 공시 comparison (WO-09): 재적 (재학+휴학) on the basis date, 탈락 in the window.
+  - {indicator: DROPOUT_POPULATION, tracks: ["*"], school_types: [univ4], value_text: "학부,석사,박사,석박사통합", source: "편람 p.51 (대학원은 일반·전문·특수 모두 포함), D-01"}
+  - {indicator: DROPOUT_POPULATION, tracks: ["*"], school_types: [college], value_text: "전문학사", source: "공시 4-바-2 전문대학 학위과정, default 8"}
+  - {indicator: DROPOUT_POPULATION, tracks: ["*"], school_types: [grad_univ], value_text: "석사,박사,석박사통합", source: "공시 4-바-2 대학원대학"}
+  - {indicator: DROPOUT_PERIOD, tracks: ["*"], school_types: ["*"], param: basis_date, value_text: "2025-04-01", source: "편람 p.50~51 (25.4.1 외국인 재적)"}
+  - {indicator: DROPOUT_PERIOD, tracks: ["*"], school_types: ["*"], param: window_start, value_text: "2025-03-01", source: "편람 p.50~51"}
+  - {indicator: DROPOUT_PERIOD, tracks: ["*"], school_types: ["*"], param: window_end, value_text: "2026-02-28", source: "편람 p.50~51"}
+  # 중도탈락 소명자 (C-1 B13:I13, D-02·D-03, WO-08): each counted 소명자 comes off 소명 중도탈락 학생수 (default 25).
+  - {indicator: DROPOUT_CLAIM_CODES, tracks: [new, monitoring], school_types: ["*"], value_text: "1,2,3", source: "서식 C-1 소명내용 1. 2학기 미만 수료자 2. 편입·재입학 3. 기타(위원회 심의); default 25", status: "SettleOn 기본값"}
+  - {indicator: DROPOUT_CLAIM_ILLEGAL_CODES, tracks: [new, monitoring], school_types: ["*"], value_text: "1", source: "01 보고서 C-1 작성방법 2): 중도탈락자 중 불법체류자는 소명으로 제외 불가, 2학기 미만 수료자 소명자료가 있을 때만 제외"}
+
+  # ───────────── 등록금 부담률 ─────────────
+  - {mapping_key: "TUITION.신규인증.4년제·대학원대.수도권", indicator: TUITION, tracks: [new], school_types: [univ4, grad_univ], variant: capital, comparator: gte, value: 80, unit: "%", outcome: pass, source: "편람 p.18"}
+  - {mapping_key: "TUITION.신규인증.4년제·대학원대.비수도권", indicator: TUITION, tracks: [new], school_types: [univ4, grad_univ], variant: non_capital, comparator: gte, value: 70, unit: "%", outcome: pass, source: "편람 p.18"}
+  - {mapping_key: "TUITION.신규인증.전문대", indicator: TUITION, tracks: [new], school_types: [college], variant: capital, comparator: gte, value: 70, unit: "%", outcome: pass, source: "편람 p.19"}
+  - {mapping_key: "TUITION.신규인증.전문대", indicator: TUITION, tracks: [new], school_types: [college], variant: non_capital, comparator: gte, value: 70, unit: "%", outcome: pass, source: "편람 p.19"}
+  - {mapping_key: "TUITION.모니터링.4년제·대학원대.수도권", indicator: TUITION, tracks: [monitoring], school_types: [univ4, grad_univ], variant: capital, comparator: gte, value: 80, unit: "%", outcome: pass, source: "편람 p.25"}
+  - {mapping_key: "TUITION.모니터링.4년제·대학원대.비수도권", indicator: TUITION, tracks: [monitoring], school_types: [univ4, grad_univ], variant: non_capital, comparator: gte, value: 70, unit: "%", outcome: pass, source: "편람 p.25"}
+  - {mapping_key: "TUITION.모니터링.전문대", indicator: TUITION, tracks: [monitoring], school_types: [college], variant: capital, comparator: gte, value: 70, unit: "%", outcome: pass, source: "편람 p.25"}
+  - {mapping_key: "TUITION.모니터링.전문대", indicator: TUITION, tracks: [monitoring], school_types: [college], variant: non_capital, comparator: gte, value: 70, unit: "%", outcome: pass, source: "편람 p.25"}
+  - {mapping_key: "TUITION.실태조사.4년제·대학원대", indicator: TUITION, tracks: [survey], school_types: [univ4, grad_univ], variant: capital, comparator: lt, value: 60, unit: "%", outcome: poor, source: "편람 p.108"}
+  - {mapping_key: "TUITION.실태조사.4년제·대학원대", indicator: TUITION, tracks: [survey], school_types: [univ4, grad_univ], variant: non_capital, comparator: lt, value: 60, unit: "%", outcome: poor, source: "편람 p.108"}
+  - {mapping_key: "TUITION.실태조사.전문대", indicator: TUITION, tracks: [survey], school_types: [college], variant: capital, comparator: lt, value: 50, unit: "%", outcome: poor, source: "편람 p.108"}
+  - {mapping_key: "TUITION.실태조사.전문대", indicator: TUITION, tracks: [survey], school_types: [college], variant: non_capital, comparator: lt, value: 50, unit: "%", outcome: poor, source: "편람 p.108"}
+  # Who is counted: 학위과정(학부); 4년제 대학원·전문기술석사 excluded, 대학원대학 included (T-09).
+  - {mapping_key: "TUITION.제외.4년제대학원", indicator: TUITION_POPULATION, tracks: ["*"], school_types: [univ4], value_text: "학부", source: "편람 p.18~19, 25; T-09"}
+  - {mapping_key: "TUITION.제외.4년제대학원", indicator: TUITION_POPULATION, tracks: ["*"], school_types: [college], value_text: "전문학사", source: "편람 p.18~19, 25; T-09 (전문기술석사 제외)"}
+  - {mapping_key: "TUITION.제외.4년제대학원", indicator: TUITION_POPULATION, tracks: ["*"], school_types: [grad_univ], value_text: "석사,박사,석박사통합", source: "편람 p.18~19, 25; T-09 (대학원대학 포함)"}
+  - {mapping_key: "TUITION.제외.대학원만", indicator: TUITION_GRAD_ONLY, tracks: [new], school_types: [univ4], value_text: exclude, source: "편람 p.19"}
+  - {indicator: TUITION_SEMESTERS, tracks: ["*"], school_types: ["*"], value_text: "2025-2,2026-1", source: "서식 A-3 C30 (드롭다운 2025년도 2학기, 2026년도 1학기)"}
+  - {indicator: TUITION_BASIS_DATE, tracks: ["*"], school_types: ["*"], variant: option1, param: "2025-2", value_text: "2025-10-01", source: "서식 A-3 C4 (선택1), T-01"}
+  - {indicator: TUITION_BASIS_DATE, tracks: ["*"], school_types: ["*"], variant: option1, param: "2026-1", value_text: "2026-04-01", source: "서식 A-3 C4 (선택1), T-01"}
+  - {indicator: TUITION_BASIS_DATE, tracks: ["*"], school_types: ["*"], variant: option2, param: "2025-2", value_text: "2025-12-31", source: "서식 A-3 C5 (선택2), T-01"}
+  - {indicator: TUITION_BASIS_DATE, tracks: ["*"], school_types: ["*"], variant: option2, param: "2026-1", value_text: "2026-06-30", source: "서식 A-3 C5 (선택2), T-01"}
+  - {indicator: TUITION_SCHOLARSHIP_ACCEPTED, tracks: ["*"], school_types: ["*"], value_text: "교내,성적우수,저소득층,근로,교직원,기타,외국인전형", source: "서식 A-3 M45, T-06; 양식(6) 장학금 구분 교내/교외/생활비성 (교외·생활비성 제외)"}
+  - {indicator: REGION_CAPITAL, tracks: ["*"], school_types: ["*"], value_text: "서울특별시,인천광역시,경기도", source: "편람 p.18 (수도권: 서울·인천·경기)"}
+
+  # ───────────── 한국법령 이해교육 이수율 ─────────────
+  - {mapping_key: "LAW_EDU.{track_ko}.rate", indicator: LAW_EDU, tracks: [new, monitoring], school_types: ["*"], comparator: gte, value: 60, unit: "%", outcome: pass, source: "편람 p.18, 25"}
+  - {mapping_key: "LAW_EDU.실태조사.rate", indicator: LAW_EDU, tracks: [survey], school_types: ["*"], comparator: lt, value: 40, unit: "%", outcome: poor, source: "편람 p.111"}
+  - {indicator: LAW_EDU_MIN_MINUTES, tracks: ["*"], school_types: ["*"], comparator: gte, value: 60, unit: 분, source: "L-08 (1시간 이상), 서식 B-1 O30"}
+  - {indicator: LAW_EDU_MIN_SESSIONS, tracks: [new, monitoring], school_types: ["*"], comparator: gte, value: 1, unit: 회, source: "RuleEngine키 LAW_EDU.*.rate 조건 (연 1회 이상)"}
+  - {indicator: LAW_POPULATION, tracks: ["*"], school_types: [univ4], value_text: "학부,석사,박사,석박사통합", source: "L-02 (대학은 학부+대학원)"}
+  - {indicator: LAW_POPULATION, tracks: ["*"], school_types: [college], value_text: "전문학사", source: "L-02 (전문대는 전문학사), default 8"}
+  - {indicator: LAW_POPULATION, tracks: ["*"], school_types: [grad_univ], value_text: "석사,박사,석박사통합", source: "L-02 (대학원대는 대학원)"}
+  - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option1, param: basis_date, value_text: "2025-04-01", source: "서식 B-1 C5 (선택1)"}
+  - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option1, param: window_start, value_text: "2025-03-01", source: "서식 B-1 C5 (선택1)"}
+  - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option1, param: window_end, value_text: "2026-02-28", source: "서식 B-1 C5 (선택1)"}
+  - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option2, param: basis_date, value_text: "2026-04-01", source: "서식 B-1 C6 (선택2)"}
+  - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option2, param: window_start, value_text: "2026-03-01", source: "서식 B-1 C6 (선택2)"}
+  - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option2, param: window_end, value_text: "2026-08-31", source: "서식 B-1 C6 (선택2)"}
+
+  # ───────────── 공인 언어능력 ─────────────
+  - {mapping_key: "LANG_NEW.{track_ko}.rate", indicator: LANG_NEW, tracks: [new, monitoring], school_types: ["*"], comparator: gte, value: 40, unit: "%", outcome: pass, source: "편람 p.18, 25, 103"}
+  - {mapping_key: "LANG_NEW.실태조사.rate", indicator: LANG_NEW, tracks: [survey], school_types: ["*"], comparator: lt, value: 15, unit: "%", outcome: poor, source: "편람 p.18, 25, 103"}
+  - {mapping_key: "LANG_ENR.{track_ko}.rate", indicator: LANG_ENR, tracks: [new, monitoring], school_types: ["*"], comparator: gte, value: 40, unit: "%", outcome: pass, source: "편람 p.18, 25, 103"}
+  - {mapping_key: "LANG_ENR.실태조사.rate", indicator: LANG_ENR, tracks: [survey], school_types: ["*"], comparator: lt, value: 15, unit: "%", outcome: poor, source: "편람 p.18, 25, 103"}
+  # TOPIK minimum grade: variant arts = 한국어트랙 예체능 (서식 입학유형 2).
+  - {mapping_key: "LANG_NEW.TOPIK.일반", indicator: LANG_NEW_TOPIK_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: general, comparator: gte, value: 3, unit: 급, source: "서식 C-2"}
+  - {mapping_key: "LANG_NEW.TOPIK.전문대·예체능", indicator: LANG_NEW_TOPIK_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: arts, comparator: gte, value: 2, unit: 급, source: "서식 C-2"}
+  - {mapping_key: "LANG_NEW.TOPIK.전문대·예체능", indicator: LANG_NEW_TOPIK_MIN, tracks: ["*"], school_types: [college], variant: general, comparator: gte, value: 2, unit: 급, source: "서식 C-2"}
+  - {mapping_key: "LANG_NEW.TOPIK.전문대·예체능", indicator: LANG_NEW_TOPIK_MIN, tracks: ["*"], school_types: [college], variant: arts, comparator: gte, value: 2, unit: 급, source: "서식 C-2"}
+  - {mapping_key: "LANG_ENR.TOPIK.일반", indicator: LANG_ENR_TOPIK_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: general, comparator: gte, value: 4, unit: 급, source: "서식 C-2"}
+  - {mapping_key: "LANG_ENR.TOPIK.전문대·예체능", indicator: LANG_ENR_TOPIK_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: arts, comparator: gte, value: 3, unit: 급, source: "서식 C-2"}
+  - {mapping_key: "LANG_ENR.TOPIK.전문대·예체능", indicator: LANG_ENR_TOPIK_MIN, tracks: ["*"], school_types: [college], variant: general, comparator: gte, value: 3, unit: 급, source: "서식 C-2"}
+  - {mapping_key: "LANG_ENR.TOPIK.전문대·예체능", indicator: LANG_ENR_TOPIK_MIN, tracks: ["*"], school_types: [college], variant: arts, comparator: gte, value: 3, unit: 급, source: "서식 C-2"}
+  # 자체평가 cap on 신입 code ⑤ only (decision 1): % of the denominator ⑨+⑩, floored to whole students (default 2).
+  - {mapping_key: "LANG.CAP.신규·모니터링", indicator: LANG_CAP, tracks: [new, monitoring], school_types: ["*"], comparator: lte, value: 10, unit: "%p", source: "편람 신구대조표; 사용자 결정 1", status: "미확정(U-11)"}
+  - {mapping_key: "LANG.CAP.실태조사", indicator: LANG_CAP, tracks: [survey], school_types: ["*"], comparator: lte, value: 5, unit: "%p", source: "편람 신구대조표; 사용자 결정 1", status: "미확정(U-11)"}
+  - {indicator: LANG_CAP_CODE, tracks: ["*"], school_types: ["*"], value: 5, source: "서식 C-2(신입) O56 ⑤ 국내대학 부설 어학연수기관 1년 이상; 사용자 결정 1"}
+  - {indicator: LANG_NEW_COUNTRY_CODE, tracks: ["*"], school_types: ["*"], value: 9, source: "서식 C-2(신입) F16: ⑨ 영어권 → 영어권 외국인 유학생 칸, 나머지 코드는 기타 칸"}
+  - {indicator: LANG_ENR_EXCLUDE_NEW_CODE, tracks: ["*"], school_types: ["*"], value: 2, source: "서식 C-2(재학) P47 ② 신입생 제외: 25.2·26.1 신·편입생을 뺀 충족률 제출 가능(증빙 필수)"}
+  # 재학 소명 ① 일정기준 충족 (E-05, WO-08): checked against form (4) 출석·평균학점 and the TOPIK II score.
+  - {indicator: LANG_ENR_CLAIM1_CODE, tracks: ["*"], school_types: ["*"], value: 1, source: "서식 C-2(재학) P44 ① 일정기준 충족자"}
+  - {indicator: LANG_ENR_CLAIM1, tracks: ["*"], school_types: ["*"], param: score_pct, comparator: gte, value: 90, unit: "%", source: "서식 C-2(재학) P44: TOPIK 4급(예체능·전문대 3급) 필요 점수의 90% 이상"}
+  - {indicator: LANG_ENR_CLAIM1, tracks: ["*"], school_types: ["*"], param: attendance, comparator: gte, value: 90, unit: "%", source: "서식 C-2(재학) P44: 평가 시점까지 전 학년 출석 90% 이상"}
+  - {indicator: LANG_ENR_CLAIM1, tracks: ["*"], school_types: ["*"], param: gpa, comparator: gte, value: 2.0, value_text: C, unit: 학점, source: "서식 C-2(재학) P44: 평균학점 C 이상 (C = 2.0, 4.5·4.3 만점 공통)"}
+  # TOPIK II 등급별 최저 점수 (300점 만점). A TOPIK score without a 급 is read as TOPIK II points.
+  - {indicator: TOPIK_LEVEL_SCORE, tracks: ["*"], school_types: ["*"], param: "3", comparator: gte, value: 120, unit: 점, source: "TOPIK II 등급 기준 (국립국제교육원): 3급 120점 이상"}
+  - {indicator: TOPIK_LEVEL_SCORE, tracks: ["*"], school_types: ["*"], param: "4", comparator: gte, value: 150, unit: 점, source: "TOPIK II 등급 기준: 4급 150점 이상"}
+  - {indicator: TOPIK_LEVEL_SCORE, tracks: ["*"], school_types: ["*"], param: "5", comparator: gte, value: 190, unit: 점, source: "TOPIK II 등급 기준: 5급 190점 이상"}
+  - {indicator: TOPIK_LEVEL_SCORE, tracks: ["*"], school_types: ["*"], param: "6", comparator: gte, value: 230, unit: 점, source: "TOPIK II 등급 기준: 6급 230점 이상"}
+  # English-track scores. Mapping has TOEFL PBT / IBT / NEW TEPS; the others come from all three 01 reports (default 6).
+  - {mapping_key: "LANG.EN.TOEFL_PBT", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_PBT, comparator: gte, value: 530, unit: 점, source: "서식 C-2"}
+  - {mapping_key: "LANG.EN.TOEFL_IBT", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: old_scale, comparator: gte, value: 59, unit: 점, valid_to: "2026-01-20", source: "서식 C-2 (응시일 2026.1.20까지 IBT 59점)", status: "확정(정의 확인 필요)"}
+  - {mapping_key: "LANG.EN.TOEFL_IBT", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: new_scale, comparator: gte, value: 3.5, unit: 점, valid_from: "2026-01-21", source: "서식 C-2 (IBT 3.5 이상)", status: "확정(정의 확인 필요)"}
+  - {indicator: LANG_EN_SCALE_MAX, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: new_scale, comparator: lte, value: 6, unit: 점, valid_from: "2026-01-21", source: "2026.1.21. 이후 TOEFL iBT 1~6 밴드 척도: 범위 밖 점수는 구 척도 점수로 보고 불인정"}
+  - {mapping_key: "LANG.EN.NEW_TEPS", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: NEW_TEPS, param: form_326, comparator: gte, value: 326, unit: 점, source: "신청서식·01 보고서 작성방법 5)", status: "미확정(U-01)"}
+  - {mapping_key: "LANG.EN.NEW_TEPS", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: NEW_TEPS, param: table_202, comparator: gte, value: 202, unit: 점, source: "편람 신구대조표", status: "미확정(U-01)"}
+  - {indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_CBT, comparator: gte, value: 197, unit: 점, source: "01 보고서 작성방법 5) (신규·모니터링·실태조사 공통)"}
+  - {indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: IELTS, comparator: gte, value: 5.5, unit: 점, source: "01 보고서 작성방법 5) (신규·모니터링·실태조사 공통)"}
+  - {indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TEPS, comparator: gte, value: 600, unit: 점, source: "01 보고서 작성방법 5) (신규·모니터링·실태조사 공통)"}
+  - {indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: CEFR, comparator: gte, value_text: B2, unit: 등급, source: "01 보고서 작성방법 5) (신규·모니터링·실태조사 공통)"}
+  # Populations and dates.
+  - {mapping_key: "LANG.NEW_ENROLL.window", indicator: LANG_NEW_TERMS, tracks: ["*"], school_types: ["*"], value_text: "2025-2,2026-1", source: "서식 N5"}
+  - {indicator: LANG_NEW_ADMISSION_KINDS, tracks: ["*"], school_types: ["*"], value_text: "신입,편입", source: "서식 C-2 N5 (신·편입), default 10 (재입학 제외)"}
+  - {mapping_key: "LANG.ENR.basis_date", indicator: LANG_ENR_BASIS_DATE, tracks: ["*"], school_types: ["*"], value_text: "2026-04-01", source: "서식 E4 (정보공시 4-바-1과 동일)"}
+  - {indicator: LANG_POPULATION, tracks: ["*"], school_types: [univ4], variant: degree, value_text: "학부", source: "서식 C-2 1-1) 학위과정"}
+  - {indicator: LANG_POPULATION, tracks: ["*"], school_types: [univ4], variant: grad, value_text: "석사,박사,석박사통합", source: "서식 C-2 1-2) 학위과정(대학원) = 4년제 대학의 대학원과정"}
+  - {indicator: LANG_POPULATION, tracks: ["*"], school_types: [college], variant: degree, value_text: "전문학사", source: "서식 C-2, default 8 (전문기술석사 제외)"}
+  - {indicator: LANG_POPULATION, tracks: ["*"], school_types: [college], variant: grad, value_text: "", source: "서식 C-2 B10 (대학원 칸은 4년제만)"}
+  - {indicator: LANG_POPULATION, tracks: ["*"], school_types: [grad_univ], variant: degree, value_text: "석사,박사,석박사통합", source: "서식 C-2 B10 (대학원대학은 반드시 학위과정 칸)"}
+  - {indicator: LANG_POPULATION, tracks: ["*"], school_types: [grad_univ], variant: grad, value_text: "", source: "서식 C-2 B10"}
+
+  # ───────────── 단순동영상 30% 규정 (실태조사 핵심3) ─────────────
+  - {mapping_key: "VIDEO30.rule_exists", indicator: VIDEO30_RULE, tracks: [survey], school_types: ["*"], comparator: eq, value_text: "Y", outcome: pass, source: "편람 p.112"}
+  - {mapping_key: "VIDEO30.cap", indicator: VIDEO30_CAP, tracks: [survey], school_types: ["*"], comparator: lte, value: 30, unit: "%", source: "편람 p.112"}
+  - {mapping_key: "VIDEO30.student_compliance", indicator: VIDEO30_COMPLIANCE, tracks: [survey], school_types: ["*"], comparator: gte, value: 90, unit: "%", source: "편람 p.112"}
+  - {mapping_key: "VIDEO30.grad", indicator: VIDEO30_GRAD, tracks: [survey], school_types: ["*"], value_text: "학년 이수학점 30% 또는 학기당 1과목", source: "편람 p.112"}
+
+  # ───────────── 종합 판정 ─────────────
+  - {mapping_key: "VERDICT.신규인증", indicator: VERDICT_AREA_MIN, tracks: [new], school_types: ["*"], comparator: gte, value: 2, unit: 개, source: "편람 p.19 (영역별 2/3)"}
+  - {mapping_key: "TUITION.제외.대학원만", indicator: VERDICT_AREA_MIN, tracks: [new], school_types: [univ4], variant: grad_only_a, comparator: gte, value: 2, unit: 개, source: "편람 p.19 (등록금 제외 시 전략·선발 영역 2개 모두 충족)"}
+  - {mapping_key: "VERDICT.모니터링", indicator: VERDICT_CORE_MIN, tracks: [monitoring], school_types: ["*"], comparator: gte, value: 3, unit: 개, source: "편람 p.25 (핵심 4개 중 3개)"}
+  - {mapping_key: "VERDICT.실태조사", indicator: VERDICT_POOR_MIN, tracks: [survey], school_types: ["*"], comparator: gte, value: 3, unit: 개, outcome: poor, source: "편람 p.103 (핵심 5개 중 3개 이상 부실)"}
+  - {mapping_key: "VERDICT.언어3조건", indicator: VERDICT_LANG_CONDITIONS, tracks: [new], school_types: ["*"], comparator: gte, value: 3, unit: 개, source: "편람 p.18~19", status: "확정(졸업요건 규정은 정성 입력, Phase 1-B)"}
+
+  # ───────────── 소명 공통 (WO-08) ─────────────
+  # N: a 소명 counts in 소명 후 even without evidence and is flagged "증빙 필요". Y: only 소명 with evidence count.
+  - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], value_text: "N", source: "default 23 (01 보고서: 소명 증빙자료는 별도 파일로 제출)", status: "SettleOn 기본값"}

@@ -1,0 +1,140 @@
+# Cell positions in the official 2026 degree-program 02 workbooks (매핑표 '서식셀위치', checked against the files).
+# Keys are "<stage>.<field>": stage = input | before | after | roster.
+#   tuition  b..g  = ①..⑥ (B..G)            law_edu enrolled = ①, program_first..program_last = ② rows
+#   lang_*   n1..n8 = numerator cells, d1/d2 = denominators (학위과정 / 학위과정(대학원))
+#   dropout  dropped / enrolled / rate
+#   auto / review / check = 재단 양식 값 / 대학 검토 값 / TRUE 여부
+year: 2026
+sheets:
+  # ─────────────── 신규인증 ───────────────
+  - track: new
+    indicator: tuition
+    sheet: "A-3.외국인 유학생 등록금 부담률"
+    cells: {input.basis_option: B5,
+            before.b: B15, before.c: C15, before.d: D15, before.e: E15, before.f: F15, before.g: G15,
+            before.auto: E11, before.review: F11, before.check: G11,
+            after.b: B23, after.c: C23, after.d: D23, after.e: E23, after.f: F23, after.g: G23,
+            after.auto: E19, after.review: F19, after.check: G19,
+            roster.header_row: 29, roster.example_row: 30}
+  - track: new
+    indicator: law_edu
+    sheet: "B-1. 한국법령 이해교육 실시"
+    cells: {input.basis_option: B6,
+            before.enrolled: D12, before.program_name_first: C12, before.program_first: E12, before.program_last: E16,
+            before.sum: E17, before.auto: D9, before.review: E9, before.check: F9,
+            after.enrolled: D24, after.program_name_first: C24, after.program_first: E24, after.program_last: E28,
+            after.sum: E29, after.auto: D21, after.review: E21, after.check: F21,
+            roster.header_row: 34, roster.example_row: 35}
+  - track: new
+    indicator: dropout
+    sheet: "C-1.중도탈락률(필요시작성)"
+    cells: {before.dropped: B6, before.enrolled: C6, before.rate: D6,
+            after.dropped: B10, after.enrolled: C10, after.rate: D10,
+            roster.header_row: 13, roster.example_row: 14}
+  - track: new
+    indicator: lang_new
+    sheet: "C-2.유학생공인언어능력(신입)"
+    cells: {before.n1: B9, before.n2: C9, before.n3: D9, before.n4: E9, before.d1: F9, before.d2: G9,
+            before.auto: E5, before.review: F5, before.check: G5,
+            after.n1: B18, after.n2: C18, after.n3: D18, after.n4: E18, after.n5: F18, after.n6: G18,
+            after.n7: H18, after.n8: I18, after.d1: J18, after.d2: K18,
+            after.auto: E14, after.review: F14, after.check: G14,
+            roster.header_row: 28, roster.example_row: 29}
+  - track: new
+    indicator: lang_enrolled
+    sheet: "C-2.유학생공인언어능력(재학)"
+    cells: {before.n1: B10, before.n2: C10, before.n3: D10, before.n4: E10, before.n5: F10, before.n6: G10,
+            before.d1: H10, before.d2: I10,
+            before.auto: E6, before.review: F6, before.check: G6,
+            after.n1: B19, after.n2: C19, after.n3: D19, after.n4: E19, after.n5: F19, after.n6: G19,
+            after.n7: H19, after.n8: I19, after.d1: J19, after.d2: K19,
+            after.auto: E15, after.review: F15, after.check: G15,
+            roster.header_row: 28, roster.example_row: 29}
+
+  # ─────────────── 모니터링 ───────────────
+  - track: monitoring
+    indicator: dropout
+    sheet: "핵심지표1.중도탈락률(필요시작성)"
+    cells: {before.dropped: B6, before.enrolled: C6, before.rate: D6,
+            after.dropped: B10, after.enrolled: C10, after.rate: D10,
+            roster.header_row: 13, roster.example_row: 14}
+  - track: monitoring
+    indicator: tuition
+    sheet: "핵심지표2.외국인 유학생 등록금 부담률"
+    cells: {input.basis_option: B5,
+            before.b: B15, before.c: C15, before.d: D15, before.e: E15, before.f: F15, before.g: G15,
+            before.auto: E11, before.review: F11, before.check: G11,
+            after.b: B23, after.c: C23, after.d: D23, after.e: E23, after.f: F23, after.g: G23,
+            after.auto: E19, after.review: F19, after.check: G19,
+            roster.header_row: 29, roster.example_row: 30}
+  - track: monitoring
+    indicator: law_edu
+    sheet: "핵심지표3. 한국법령 이해교육 실시"
+    cells: {input.basis_option: B6,
+            before.enrolled: D12, before.program_name_first: C12, before.program_first: E12, before.program_last: E16,
+            before.sum: E17, before.auto: D9, before.review: E9, before.check: F9,
+            after.enrolled: D24, after.program_name_first: C24, after.program_first: E24, after.program_last: E28,
+            after.sum: E29, after.auto: D21, after.review: E21, after.check: F21,
+            roster.header_row: 34, roster.example_row: 35}
+  - track: monitoring
+    indicator: lang_new
+    sheet: "핵심지표4.유학생공인언어능력(신입)"
+    cells: {before.n1: B8, before.n2: C8, before.n3: D8, before.n4: E8, before.d1: F8, before.d2: G8,
+            before.auto: E4, before.review: F4, before.check: G4,
+            after.n1: B17, after.n2: C17, after.n3: D17, after.n4: E17, after.n5: F17, after.n6: G17,
+            after.n7: H17, after.n8: I17, after.d1: J17, after.d2: K17,
+            after.auto: E13, after.review: F13, after.check: G13,
+            roster.header_row: 27, roster.example_row: 28}
+  - track: monitoring
+    indicator: lang_enrolled
+    sheet: "핵심지표4.유학생공인언어능력(재학)"
+    cells: {before.n1: B9, before.n2: C9, before.n3: D9, before.n4: E9, before.n5: F9, before.n6: G9,
+            before.d1: H9, before.d2: I9,
+            before.auto: E5, before.review: F5, before.check: G5,
+            after.n1: B18, after.n2: C18, after.n3: D18, after.n4: E18, after.n5: F18, after.n6: G18,
+            after.n7: H18, after.n8: I18, after.d1: J18, after.d2: K18,
+            after.auto: E14, after.review: F14, after.check: G14,
+            roster.header_row: 27, roster.example_row: 28}
+
+  # ─────────────── 실태조사 ───────────────
+  - track: survey
+    indicator: tuition
+    sheet: "핵심지표1.외국인 유학생 등록금 부담률"
+    cells: {input.basis_option: B5,
+            before.b: B15, before.c: C15, before.d: D15, before.e: E15, before.f: F15, before.g: G15,
+            before.auto: E11, before.review: F11, before.check: G11,
+            after.b: B23, after.c: C23, after.d: D23, after.e: E23, after.f: F23, after.g: G23,
+            after.auto: E19, after.review: F19, after.check: G19,
+            roster.header_row: 29, roster.example_row: 30}
+  - track: survey
+    indicator: law_edu
+    sheet: "핵심지표2.한국법령 이해교육 실시"
+    cells: {input.basis_option: B6,
+            before.enrolled: D12, before.program_name_first: C12, before.program_first: E12, before.program_last: E16,
+            before.sum: E17, before.auto: D9, before.review: E9, before.check: F9,
+            after.enrolled: D24, after.program_name_first: C24, after.program_first: E24, after.program_last: E28,
+            after.sum: E29, after.auto: D21, after.review: E21, after.check: F21,
+            roster.header_row: 34, roster.example_row: 35}
+  - track: survey
+    indicator: video30
+    sheet: "핵심지표3. 단순동영상 수업 30% 규정 마련 여부"
+    cells: {input.exists: B6, input.rule_text: C6}
+  - track: survey
+    indicator: lang_new
+    sheet: "핵심지표4. 유학생공인언어능력(신입)"
+    cells: {before.n1: B9, before.n2: C9, before.n3: D9, before.n4: E9, before.d1: F9, before.d2: G9,
+            before.auto: E5, before.review: F5, before.check: G5,
+            after.n1: B18, after.n2: C18, after.n3: D18, after.n4: E18, after.n5: F18, after.n6: G18,
+            after.n7: H18, after.n8: I18, after.d1: J18, after.d2: K18,
+            after.auto: E14, after.review: F14, after.check: G14,
+            roster.header_row: 28, roster.example_row: 29}
+  - track: survey
+    indicator: lang_enrolled
+    sheet: "핵심지표5.유학생공인언어능력(재학)"
+    cells: {before.n1: B9, before.n2: C9, before.n3: D9, before.n4: E9, before.n5: F9, before.n6: G9,
+            before.d1: H9, before.d2: I9,
+            before.auto: E5, before.review: F5, before.check: G5,
+            after.n1: B18, after.n2: C18, after.n3: D18, after.n4: E18, after.n5: F18, after.n6: G18,
+            after.n7: H18, after.n8: I18, after.d1: J18, after.d2: K18,
+            after.auto: E14, after.review: F14, after.check: G14,
+            roster.header_row: 27, roster.example_row: 28}

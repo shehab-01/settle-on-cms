@@ -16,3 +16,4 @@ env
 .gitignore
 Dockerfile
 .dockerignore
+.lo_profile

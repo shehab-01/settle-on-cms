@@ -25,3 +25,4 @@ python-multipart==0.0.9
 httpx==0.28.1
 PyJWT==2.10.1
 argon2-cffi==25.1.0
+PyYAML==6.0.5

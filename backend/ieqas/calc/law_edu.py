@@ -1,0 +1,237 @@
+"""한국법령 이해교육 이수율 (WO-05): 신규 B-1 / 모니터링 핵심3 / 실태조사 핵심2.
+
+① students of the school type's population who were 재학 on the option's basis date (optionally excluding
+   those who left — 자퇴·제적·휴학 — after the basis date within the window);
+② students of ① who completed a qualifying program: in the window, at least the minimum minutes, required
+   topic (성희롱·성매매·가정폭력 법령) included. A student counts once, under their earliest program, so the
+   per-program counts add up like the form's E12:E16 → E17.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+
+from ieqas.calc.common import (
+    NOTE_NO_EVIDENCE_SKIPPED,
+    apply_rule,
+    claims_summary,
+    enrolled_on,
+    evidence_required,
+    levels,
+    missing_value,
+)
+from ieqas.calc.formulas import law_rate
+from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
+from ieqas.domain import EnrollmentStatus, Indicator, Judgment, ResultStatus, Stage
+
+LEAVER_STATUSES = frozenset({EnrollmentStatus.WITHDRAWN, EnrollmentStatus.EXPELLED, EnrollmentStatus.LEAVE})
+
+# Why a 소명자 did not add to 소명 후 (the 소명 screen shows these per student).
+CLAIM_ALREADY = ("already_met", "소명 전에 이미 산입됨 (다른 이수 기록)")
+CLAIM_NO_EVIDENCE = ("no_evidence", NOTE_NO_EVIDENCE_SKIPPED)
+CLAIM_OUTSIDE = ("outside", "기준일 재학생이 아니어서 산입하지 않음")
+CLAIM_NOT_COMPLETED = ("not_counted", "이수 여부가 N이라 산입하지 않음")
+CLAIM_UNKNOWN_PROGRAM = ("not_counted", "운영현황(양식 9)에 없는 프로그램")
+CLAIM_PROGRAM_FAILS = ("not_counted", "인정 요건을 갖추지 못한 교육")
+
+
+@dataclass(frozen=True)
+class LawProgramIn:
+    program_id: str
+    name: str
+    edu_date: date
+    minutes: int
+    topic_required_included: bool
+
+
+@dataclass(frozen=True)
+class LawAttendanceIn:
+    row_no: int
+    student_no: str
+    program_id: str
+    completed: bool
+    is_claim: bool = False
+    claim_evidence: bool = False  # an evidence file attached to this student's 법령교육 소명
+
+
+@dataclass
+class LawProgramRow:
+    program_id: str
+    name: str
+    edu_date: date
+    minutes: int
+    topic_required_included: bool
+    qualifies: bool
+    reasons: list[str]
+    count_before: int = 0
+    count_after: int = 0
+
+
+@dataclass
+class LawOutcome:
+    before: IndicatorValue
+    after: IndicatorValue
+    programs: list[LawProgramRow]
+    population: list[str]
+    excluded_leavers: list[str] = field(default_factory=list)
+
+
+def population(students: dict[str, StudentIn], ctx: CalcContext) -> tuple[list[str], list[str], date, date, date]:
+    rules = ctx.rules
+    opt = ctx.law_basis_option
+    basis = rules.date("LAW_PERIOD", variant=opt, param="basis_date")
+    start = rules.date("LAW_PERIOD", variant=opt, param="window_start")
+    end = rules.date("LAW_PERIOD", variant=opt, param="window_end")
+    allowed = levels(rules, "LAW_POPULATION")
+    members, leavers = [], []
+    for s in sorted(students.values(), key=lambda s: s.student_no):
+        if s.program_level not in allowed or not enrolled_on(s, basis):
+            continue
+        left_in_window = (
+            s.enrollment_status in LEAVER_STATUSES
+            and s.status_changed_on is not None
+            and basis < s.status_changed_on <= end
+        )
+        if ctx.law_exclude_leavers and left_in_window:
+            leavers.append(s.student_no)
+            continue
+        members.append(s.student_no)
+    return members, leavers, basis, start, end
+
+
+def compute_law_edu(
+    students: dict[str, StudentIn],
+    programs: list[LawProgramIn],
+    attendance: list[LawAttendanceIn],
+    ctx: CalcContext,
+) -> LawOutcome:
+    rules = ctx.rules
+    if not students or (not programs and not attendance):
+        msg = "학생 기본정보(양식 1) 업로드 필요" if not students else "법령교육 운영현황(양식 9)·이수 명단(양식 7) 업로드 필요"
+        threshold = rules.get("LAW_EDU").threshold_text
+        return LawOutcome(missing_value(Indicator.LAW_EDU, Stage.BEFORE, msg, threshold),
+                          missing_value(Indicator.LAW_EDU, Stage.AFTER, msg, threshold), [], [])
+    members, leavers, basis, start, end = population(students, ctx)
+    member_set = set(members)
+    min_minutes = rules.get("LAW_EDU_MIN_MINUTES")
+    min_sessions = rules.find("LAW_EDU_MIN_SESSIONS")
+    rate_rule = rules.get("LAW_EDU")
+
+    rows: dict[str, LawProgramRow] = {}
+    for p in sorted(programs, key=lambda p: (p.edu_date, p.program_id)):
+        reasons = []
+        if not min_minutes.holds(p.minutes):
+            reasons.append(f"교육시간 {min_minutes.threshold_text} 아님")
+        if not p.topic_required_included:
+            reasons.append("필수주제(성희롱·성매매·가정폭력 법령) 미포함")
+        if not (start <= p.edu_date <= end):
+            reasons.append("평가 기간 밖")
+        rows[p.program_id] = LawProgramRow(p.program_id, p.name, p.edu_date, p.minutes, p.topic_required_included,
+                                           qualifies=not reasons, reasons=reasons)
+    qualifying_sessions = sum(1 for r in rows.values() if r.qualifies)
+
+    required = evidence_required(rules)
+    assigned_by_stage: dict[str, dict[str, str]] = {}
+    blocked: set[str] = set()
+
+    def stage_value(stage: str) -> IndicatorValue:
+        assigned: dict[str, str] = {}
+        assigned_by_stage[stage] = assigned
+        outside: set[str] = set()
+        unknown_programs: set[str] = set()
+        ordered = sorted(
+            attendance,
+            key=lambda a: (rows[a.program_id].edu_date if a.program_id in rows else date.max, a.program_id, a.row_no),
+        )
+        for a in ordered:
+            if (stage == Stage.BEFORE and a.is_claim) or not a.completed:
+                continue
+            if a.is_claim and required and not a.claim_evidence:
+                blocked.add(a.student_no)
+                continue
+            program = rows.get(a.program_id)
+            if program is None:
+                unknown_programs.add(a.program_id)
+                continue
+            if not program.qualifies:
+                continue
+            if a.student_no not in member_set:
+                outside.add(a.student_no)
+                continue
+            assigned.setdefault(a.student_no, a.program_id)
+        counts: dict[str, int] = {}
+        for pid in assigned.values():
+            counts[pid] = counts.get(pid, 0) + 1
+        for pid, row in rows.items():
+            if stage == Stage.BEFORE:
+                row.count_before = counts.get(pid, 0)
+            else:
+                row.count_after = counts.get(pid, 0)
+
+        enrolled, participants = len(members), len(assigned)
+        value = IndicatorValue(
+            indicator=Indicator.LAW_EDU, stage=stage, status=ResultStatus.OK,
+            ratio=law_rate(enrolled, participants), numerator=participants, denominator=enrolled,
+            threshold=rate_rule.threshold_text, cells={"enrolled": enrolled, "participants": participants},
+            detail={
+                "basis_date": basis.isoformat(), "window": [start.isoformat(), end.isoformat()],
+                "programs": [{"program_id": pid, "name": rows[pid].name, "count": n}
+                             for pid, n in counts.items()],
+            },
+        )
+        value.detail["programs"].sort(key=lambda p: (rows[p["program_id"]].edu_date, p["program_id"]))
+        if value.ratio is None:
+            value.status = ResultStatus.NOT_COMPUTABLE
+            value.warnings.append("산출 불가: 기준일 재학생이 없습니다")
+        apply_rule(value, rate_rule)
+        if min_sessions is not None and not min_sessions.holds(qualifying_sessions):
+            value.warnings.append("인정 요건(연 1회 이상, 1시간 이상, 필수주제 포함)을 갖춘 교육이 없습니다")
+            if value.judgment == Judgment.MET:
+                value.judgment = Judgment.NOT_MET
+        if outside:
+            value.warnings.append(f"기준일 재학생이 아닌 이수자 {len(outside)}명은 산입하지 않았습니다")
+        if unknown_programs:
+            value.warnings.append(f"운영현황(양식 9)에 없는 프로그램ID: {', '.join(sorted(unknown_programs))}")
+        return value
+
+    before = stage_value(Stage.BEFORE)
+    after = stage_value(Stage.AFTER)
+    claimed = {a.student_no: a for a in attendance if a.is_claim}
+    added = set(assigned_by_stage[Stage.AFTER]) - set(assigned_by_stage[Stage.BEFORE])
+    counted = added & set(claimed)
+    after.detail["claims"] = claims_summary(len(claimed), len(counted),
+                                            sum(1 for no in counted if not claimed[no].claim_evidence))
+    after.detail["claims_counted"] = sorted(counted)
+    after.detail["claim_status"] = {no: _claim_status(no, counted, assigned_by_stage[Stage.BEFORE], blocked,
+                                                      member_set, attendance, rows)
+                                    for no in sorted(claimed)}
+    if blocked - added:
+        after.warnings.append(f"소명자 {len(blocked - added)}명: {NOTE_NO_EVIDENCE_SKIPPED}")
+    return LawOutcome(before=before, after=after, programs=list(rows.values()), population=members,
+                      excluded_leavers=leavers)
+
+
+def _claim_status(no, counted, before, blocked, members, attendance, programs) -> dict:
+    """The status and note the 소명 screen shows for one 법령교육 소명자."""
+    if no in counted:
+        return {"status": "counted", "note": None}
+    if no in before:
+        status, note = CLAIM_ALREADY
+    elif no in blocked:
+        status, note = CLAIM_NO_EVIDENCE
+    elif no not in members:
+        status, note = CLAIM_OUTSIDE
+    else:
+        rows = [a for a in attendance if a.is_claim and a.student_no == no]
+        if not any(a.completed for a in rows):
+            status, note = CLAIM_NOT_COMPLETED
+        elif all(a.program_id not in programs for a in rows if a.completed):
+            status, note = CLAIM_UNKNOWN_PROGRAM
+        else:
+            failing = [programs[a.program_id] for a in rows if a.completed and a.program_id in programs]
+            status, note = CLAIM_PROGRAM_FAILS
+            reasons = sorted({r for p in failing for r in p.reasons})
+            if reasons:
+                note = f"{note}: {', '.join(reasons)}"
+    return {"status": status, "note": note}
