@@ -126,6 +126,7 @@ async def certification_summary(
             select(IndicatorResult).where(
                 IndicatorResult.tenant_id == tenant_id,
                 IndicatorResult.eval_year == eval_year,
+                IndicatorResult.stage.is_(None),  # legacy rows; v2.3 소명 전/후 rows set stage
             )
         )
     ).scalars().all()

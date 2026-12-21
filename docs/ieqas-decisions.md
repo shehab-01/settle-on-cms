@@ -22,6 +22,19 @@ unless marked. The engine itself was ported into `backend/ieqas/` (see its READM
 | 42 | Old monitoring pages | Kept as internal tools (the WO does not remove them). They read thresholds from the rule engine instead of hard-coded tables (WO §1: "기준값은 코드에 쓰지 않는다"), and illegal-stay screens say "내부 관리용, 법무부 산정값과 다름" (mapping workbook, 업로드양식개정안 (5)). |
 | 43 | Login | #34–36 are superseded by the CMS's own auth (argon2, emailed invites, roles super_admin / admin / international_office_member, one school per account). NRF's `admin` maps to the CMS operator (super_admin). |
 
+## CMS data model (Phase 1, 2026-12-21)
+
+| # | Topic | Decision |
+|---|---|---|
+| 44 | Additive transition | Migrations 0027–0029 only add: new columns are nullable or defaulted, new codes widen CHECKs, nothing is dropped, and every step downgrades (v2.3-only codes map back to the nearest old one). Unique keys that the replace-on-confirm uploads need (one row per test, per tuition semester) change with the code that writes them (Phase 3); old columns (`certification_status`, `region`, `topik_scores`, `indicator_thresholds`) are dropped once nothing reads them. The app runs unchanged at every commit. |
+| 45 | Vocabulary | CMS categorical columns keep their English codes (`ENROLLED`, `4YEAR`, `KO_ARTS`, ...); `api/services/ieqas_vocab.py` is the only place that translates to the core's values (`재학`, `univ4`, `한국어 예체능`), and a test keeps it equal to both the core enums and the DB CHECKs. Text the rules compare as-is (납부방법, 장학금 유형, 인정유형) is stored as the form's Korean text. `rule_configs`, `exemption_records` and `disclosure_*` use the core's vocabulary directly (`lang_new`, `univ4`, `'*'`), because only the core reads them. |
+| 46 | course_type | `tenants.course_type` and a `course_type` column (default `degree`) on every new v2.3 table, as in NRF; the old per-student tables do not get one until a second course type exists (WO: 학위과정 only, 어학연수 later). |
+| 47 | Existing tables reused | Forms reuse the CMS tables where the shape fits: (6) `tuition_records`, (7) `law_education_completions`, (9) `law_education_sessions` (`session_no` = 프로그램ID, `topic` = 주요내용, new `name`, `minutes`), (4) `attendance_records` (+ 평균학점), (5) `illegal_stay_confirmations` (+ 담당자). Form (2) gets `language_scores` (one row per test, 11 families) in place of `topik_scores` (one proof per student, unique on 학번), which stays for the old pages until Phase 4. |
+| 48 | Results | `indicator_results.stage` NULL = the old yearly result and imported past years; `before` / `after` = v2.3 소명 전/후. The unique key includes stage (NULLS NOT DISTINCT), so both kinds coexist; the old readers filter `stage IS NULL`. Core indicators map to `indicators.code` + `applicant_type` (lang_new = LANGUAGE/NEW, lang_enrolled = LANGUAGE/ENROLLED; VIDEO30 added). The track verdict is one `verdict_results` row per school and evaluation year. |
+| 49 | Form cell map | Stays in `ieqas/rules/seed/form_cell_map_2026.yaml`, no table: it describes the official template files, which ship with the code, and changes only with them. |
+| 50 | Settings backfill | `track` = `survey` for NOT_CERTIFIED schools, else `monitoring` (a 신규인증 school is set by hand). `enrolled_foreign_count` starts as `enrollment_count`. `sido` starts empty; until it is set, 수도권 falls back to the old `region` = METRO (`ieqas_vocab.is_capital`). |
+| 51 | Evidence table name | 소명 증빙 files are `claim_evidence_files`; NRF's `evidence_files` name would collide in meaning with the CMS's `evidence_items` (증빙자료 관리대장 checklist), which is a different feature and stays. |
+
 ## User decisions (2026-12-21)
 
 1. **자체평가 cap applies only to 신입 code ⑤** (국내대학 부설 어학연수기관 1년 이상). 재학 ⑤ is 국내학교 졸업 and has

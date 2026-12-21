@@ -30,7 +30,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base
@@ -164,9 +164,9 @@ class IndicatorResult(Base):
     )
     eval_year: Mapped[int] = mapped_column(Integer, nullable=False)
     applicant_type: Mapped[str | None] = mapped_column(String(20))
-    numerator: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
-    denominator: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
-    calculated_value: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    numerator: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    denominator: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    calculated_value: Mapped[Decimal | None] = mapped_column(Numeric(9, 2))
     passed: Mapped[bool | None] = mapped_column(Boolean)
     risk_status: Mapped[str | None] = mapped_column(String(30))  # ILLEGAL_STAY only
     threshold_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -175,6 +175,17 @@ class IndicatorResult(Base):
     calculated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )
+    # IEQAS v2.3 (migration 0029). stage: before | after (소명 전/후) for engine rows;
+    # NULL = one value per year (imported history and rows written before v2.3).
+    stage: Mapped[str | None] = mapped_column(String(10))
+    track: Mapped[str | None] = mapped_column(String(20))
+    course_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'degree'")
+    )
+    status: Mapped[str | None] = mapped_column(String(20))       # ok | not_computable | excluded | missing_input
+    judgment: Mapped[str | None] = mapped_column(String(20))     # met | not_met | poor | not_poor
+    threshold_text: Mapped[str | None] = mapped_column(String(200))
+    detail: Mapped[dict | None] = mapped_column(JSONB)            # cells, warnings, rows, margin, unit
 
     __table_args__ = (
         CheckConstraint(
@@ -186,11 +197,23 @@ class IndicatorResult(Base):
             "('NORMAL','CERTIFICATION_RISK','INVESTIGATION_RISK')",
             name="ck_res_risk_status",
         ),
+        CheckConstraint(
+            "stage IS NULL OR stage IN ('before','after')", name="ck_indicator_results_stage"
+        ),
+        CheckConstraint(
+            "status IS NULL OR status IN ('ok','not_computable','excluded','missing_input')",
+            name="ck_indicator_results_status",
+        ),
+        CheckConstraint(
+            "judgment IS NULL OR judgment IN ('met','not_met','poor','not_poor')",
+            name="ck_indicator_results_judgment",
+        ),
         UniqueConstraint(
             "tenant_id",
             "indicator_code",
             "eval_year",
             "applicant_type",
+            "stage",
             name="uq_indicator_results",
             postgresql_nulls_not_distinct=True,
         ),

@@ -114,6 +114,7 @@ async def _persist_result(
             IndicatorResult.indicator_code == code,
             IndicatorResult.eval_year == eval_year,
             at_filter,
+            IndicatorResult.stage.is_(None),
         )
     )
 

@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -47,6 +49,49 @@ class Tenant(Base, TimestampMixin):
     # Active 평가연도. NULL → api/config.DEFAULT_EVAL_YEAR.
     eval_year: Mapped[int | None] = mapped_column(Integer)
 
+    # --- IEQAS v2.3 대학 기준 설정 (WO-01, migration 0027) ---------------------
+    # certification_status / region / enrollment_count / domestic_avg_net_tuition /
+    # new_student_count above are pre-v2.3 and go once nothing reads them (decision #44).
+    track: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'monitoring'")
+    )  # new | monitoring | survey
+    # 시·도; 수도권 is decided by rule REGION_CAPITAL. NULL → legacy `region` (decision #50).
+    sido: Mapped[str | None] = mapped_column(String(20))
+    # U-12: a school running 4년제 and 전문대 together uses the 4년제 form and rules.
+    integrated_with_college: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    course_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'degree'")
+    )
+    tuition_basis_option: Mapped[str] = mapped_column(
+        String(10), nullable=False, server_default=text("'option1'")
+    )
+    law_basis_option: Mapped[str] = mapped_column(
+        String(10), nullable=False, server_default=text("'option1'")
+    )
+    # B-1 option: students who left after the basis date may be excluded from ①.
+    law_exclude_leavers: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    # U-01: NEW TEPS threshold 326 (신청서식) or 202 (신구대조표).
+    new_teps_basis: Mapped[str] = mapped_column(
+        String(10), nullable=False, server_default=text("'form_326'")
+    )
+    # Two populations: 불법체류 tier = 4.1 재적 (+공동운영생·교환·방문);
+    # 중도탈락 tier = 공시 4-바-2 총계(A) (U-05).
+    enrolled_foreign_count: Mapped[int | None] = mapped_column(Integer)
+    total_foreign_count: Mapped[int | None] = mapped_column(Integer)
+    # 신입 유학생 수: counted from form (1) by default; a value here overrides (N-03).
+    new_foreign_override_degree: Mapped[int | None] = mapped_column(Integer)
+    new_foreign_override_grad: Mapped[int | None] = mapped_column(Integer)
+    # 법무부-notified count if the school has it; otherwise estimated from form (5).
+    illegal_stay_count_official: Mapped[int | None] = mapped_column(Integer)
+    # 실태조사 핵심3 단순동영상 30% 규정 (WO-12).
+    video30_rule_exists: Mapped[bool | None] = mapped_column(Boolean)
+    video30_rule_text: Mapped[str | None] = mapped_column(Text)
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+
     __table_args__ = (
         CheckConstraint(
             "school_type IN ('4YEAR','COLLEGE','GRAD_SCHOOL')",
@@ -60,6 +105,22 @@ class Tenant(Base, TimestampMixin):
         CheckConstraint("enrollment_count >= 0", name="ck_tenants_enrollment_nonneg"),
         CheckConstraint(
             "new_student_count >= 0", name="ck_tenants_new_student_nonneg"
+        ),
+        CheckConstraint("track IN ('new','monitoring','survey')", name="ck_tenants_track"),
+        CheckConstraint(
+            "tuition_basis_option IN ('option1','option2')", name="ck_tenants_tuition_basis"
+        ),
+        CheckConstraint(
+            "law_basis_option IN ('option1','option2')", name="ck_tenants_law_basis"
+        ),
+        CheckConstraint(
+            "new_teps_basis IN ('form_326','table_202')", name="ck_tenants_new_teps"
+        ),
+        CheckConstraint(
+            "enrolled_foreign_count >= 0 AND total_foreign_count >= 0 "
+            "AND new_foreign_override_degree >= 0 AND new_foreign_override_grad >= 0 "
+            "AND illegal_stay_count_official >= 0",
+            name="ck_tenants_ieqas_counts_nonneg",
         ),
     )
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 from ieqas.core.decimal_utils import format_decimal
 from ieqas.domain import WILDCARD
@@ -42,7 +43,7 @@ class Rule:
     mapping_key: str | None = None
     source: str | None = None
     status: str = "확정"
-    tenant_id: int | None = None
+    tenant_id: UUID | None = None  # CMS tenants.id; None = national default
 
     def holds(self, x: Decimal | str) -> bool:
         """True when ``x <comparator> threshold``."""
@@ -130,7 +131,7 @@ class RuleSet:
     school_type: str
     course_type: str
     year: int
-    tenant_id: int | None = None
+    tenant_id: UUID | None = None  # CMS tenants.id; None = national default
     _cache: dict = field(default_factory=dict, repr=False)
 
     def _score(self, r: Rule) -> int:

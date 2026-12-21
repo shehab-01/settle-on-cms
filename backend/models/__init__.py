@@ -17,6 +17,18 @@ from models.domain import (
     CounselingRecord,
 )
 from models.foundation import AuditLog, AuthToken, Tenant, User
+from models.ieqas import (
+    ClaimEvidenceFile,
+    DeptFieldMap,
+    DisclosureImport,
+    DisclosureValue,
+    DomesticTuitionInput,
+    ExemptionRecord,
+    LanguageScore,
+    RuleConfig,
+    SchoolNameMap,
+    VerdictResult,
+)
 from models.operations import (
     ActionRecord,
     Complaint,
@@ -69,4 +81,15 @@ __all__ = [
     "ActionRecord",
     "TenantEvent",
     "ComplianceMilestone",
+    # IEQAS v2.3
+    "LanguageScore",
+    "ExemptionRecord",
+    "ClaimEvidenceFile",
+    "DomesticTuitionInput",
+    "DeptFieldMap",
+    "DisclosureValue",
+    "DisclosureImport",
+    "SchoolNameMap",
+    "RuleConfig",
+    "VerdictResult",
 ]

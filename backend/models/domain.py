@@ -11,6 +11,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -60,15 +62,44 @@ class Student(Base, TimestampMixin):
     email: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(50))
 
+    # --- IEQAS v2.3 form (1) fields (WO-02, migration 0027) --------------------
+    # Codes, not labels: api/services/ieqas_vocab.py maps them to the core's values.
+    # degree_program doubles as 과정구분 (program_level) and academic_status as 학적상태.
+    course_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'degree'")
+    )
+    admission_kind: Mapped[str | None] = mapped_column(String(20))   # 입학구분
+    entry_track: Mapped[str | None] = mapped_column(String(20))      # 입학유형
+    admission_term: Mapped[str | None] = mapped_column(String(6))    # 입학학기 "2025-2"
+    admission_date: Mapped[date | None] = mapped_column(Date)        # 입학일
+    status_changed_on: Mapped[date | None] = mapped_column(Date)     # 학적변동일 (latest only)
+    english_country: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )  # 영어권 국가 출신
+    field_group: Mapped[str | None] = mapped_column(String(120))     # 계열
+
     __table_args__ = (
         CheckConstraint(
-            "degree_program IS NULL OR "
-            "degree_program IN ('UNDERGRAD','MASTERS','DOCTORAL')",
+            "degree_program IS NULL OR degree_program IN "
+            "('UNDERGRAD','ASSOCIATE','MASTERS','DOCTORAL','INTEGRATED','PRO_TECH_MASTER')",
             name="ck_students_degree",
         ),
         CheckConstraint(
-            "academic_status IN ('ENROLLED','LEAVE','GRADUATED','EXPELLED')",
+            "academic_status IN "
+            "('ENROLLED','LEAVE','WITHDRAWN','EXPELLED','GRADUATED','COMPLETED')",
             name="ck_students_status",
+        ),
+        CheckConstraint(
+            "admission_kind IS NULL OR admission_kind IN ('FRESHMAN','TRANSFER','READMISSION')",
+            name="ck_students_admission_kind",
+        ),
+        CheckConstraint(
+            "entry_track IS NULL OR entry_track IN ('KO_GENERAL','KO_ARTS','ENGLISH')",
+            name="ck_students_entry_track",
+        ),
+        CheckConstraint(
+            "admission_term IS NULL OR admission_term ~ '^[0-9]{4}-[12]$'",
+            name="ck_students_admission_term",
         ),
         UniqueConstraint("tenant_id", "student_no", name="uq_students_tenant_no"),
         Index("ix_students_tenant", "tenant_id"),
@@ -95,6 +126,9 @@ class IllegalStayConfirmation(Base, CreatedAtMixin):
     )
     # 출입국기관통보여부 — evidence metadata; does not affect the calculation.
     notified: Mapped[bool | None] = mapped_column(Boolean)
+    # IEQAS v2.3 form (5) (migration 0028).
+    row_no: Mapped[int | None] = mapped_column(Integer)
+    staff: Mapped[str | None] = mapped_column(String(100))  # 담당자
 
     __table_args__ = (
         UniqueConstraint(
@@ -232,6 +266,13 @@ class LawEducationCompletion(Base, CreatedAtMixin):
     # 차수 — links to a LawEducationSession; a completion only counts toward the
     # rate if its session included the mandatory topics (성폭력·성매매·가정폭력).
     session_no: Mapped[str | None] = mapped_column(String(20))
+    # IEQAS v2.3 form (7) (migration 0028); session_no is the 프로그램ID.
+    row_no: Mapped[int | None] = mapped_column(Integer)
+    recognition_type: Mapped[str | None] = mapped_column(String(40))  # 인정구분
+    is_claim: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )  # 비고 '소명'
+    note: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         UniqueConstraint(
@@ -270,11 +311,15 @@ class LawEducationSession(Base, CreatedAtMixin):
         Boolean, nullable=False, server_default=text("true")
     )
     instructor: Mapped[str | None] = mapped_column(String(100))            # 강사/기관
+    # IEQAS v2.3 form (9) (migration 0028): session_no = 프로그램ID, topic = 주요내용.
+    name: Mapped[str | None] = mapped_column(String(200))                  # 프로그램명
+    minutes: Mapped[int | None] = mapped_column(Integer)                   # 교육시간(분)
 
     __table_args__ = (
         UniqueConstraint(
             "tenant_id", "session_no", name="uq_lawsession_tenant_session"
         ),
+        CheckConstraint("minutes > 0", name="ck_lawsession_minutes_pos"),
         Index("ix_lawsession_tenant", "tenant_id"),
     )
 
@@ -289,7 +334,8 @@ class TuitionRecord(Base, CreatedAtMixin):
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
     student_no: Mapped[str] = mapped_column(String(20), nullable=False)
-    tuition_paid: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)  # 등록금납입액
+    # 등록금납입액 (pre-v2.3; v2.3 uses billed_amount = 고지액).
+    tuition_paid: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     scholarship: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, server_default=text("0")
     )  # 장학금수혜액
@@ -303,11 +349,26 @@ class TuitionRecord(Base, CreatedAtMixin):
     registered: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
     )
+    # IEQAS v2.3 form (6) (migration 0028); `scholarship` is the 장학금액 (원).
+    row_no: Mapped[int | None] = mapped_column(Integer)
+    billed_amount: Mapped[int | None] = mapped_column(BigInteger)  # 고지액 (감면 전, 원)
+    paid_date: Mapped[date | None] = mapped_column(Date)           # 납부일자 (분할: 최종)
+    payment_method: Mapped[str | None] = mapped_column(String(10))  # 완납 | 분할 | 일부
+    refunded_or_leave: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )  # 휴학·자퇴·환불
+    scholarship_type: Mapped[str | None] = mapped_column(String(20))   # 교내 / 교외 / 생활비성 …
+    scholarship_paid_date: Mapped[date | None] = mapped_column(Date)  # 장학금 입금일자
+    note: Mapped[str | None] = mapped_column(Text)                    # 비고 (지연사유 등)
+    is_claim: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )  # 비고 '소명자'
 
     __table_args__ = (
         UniqueConstraint(
             "tenant_id", "student_no", name="uq_tuition_tenant_student"
         ),
+        CheckConstraint("billed_amount >= 0", name="ck_tuition_billed_nonneg"),
         ForeignKeyConstraint(
             ["tenant_id", "student_no"],
             ["students.tenant_id", "students.student_no"],
@@ -367,6 +428,10 @@ class AttendanceRecord(Base, CreatedAtMixin):
     student_no: Mapped[str] = mapped_column(String(20), nullable=False)
     attendance_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)  # 출석률(%)
     semester: Mapped[str | None] = mapped_column(String(10))
+    # IEQAS v2.3 form (4) (migration 0028): 평균학점 for 재학 소명 ①.
+    row_no: Mapped[int | None] = mapped_column(Integer)
+    gpa: Mapped[Decimal | None] = mapped_column(Numeric(4, 2))     # 0–4.5
+    gpa_letter: Mapped[str | None] = mapped_column(String(3))      # A+ … F
 
     __table_args__ = (
         UniqueConstraint(

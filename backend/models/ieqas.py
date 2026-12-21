@@ -1,0 +1,335 @@
+"""IEQAS v2.3 tables (migrations 0028–0029): what the calculation core (backend/ieqas)
+reads besides students and the existing form tables, plus its rules and verdicts.
+
+Values here use the core's own vocabulary (indicator keys such as ``lang_new``, school types
+``univ4 | college | grad_univ``, Korean form text), because the core reads them as-is.
+Every table except ``school_name_maps`` is per school; ``course_type`` is reserved (only
+``degree`` for now, decision #46).
+"""
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from database import Base
+from models.mixins import CreatedAtMixin, TimestampMixin
+
+TEST_FAMILIES = (
+    "TOPIK", "TOEFL_PBT", "TOEFL_CBT", "TOEFL_IBT", "IELTS", "CEFR", "TEPS", "NEW_TEPS",
+    "KIIP", "SEJONG", "NONE",
+)
+
+
+def _in(column: str, values) -> str:
+    return f"{column} IN (" + ",".join(f"'{v}'" for v in values) + ")"
+
+
+def _pk() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+
+
+def _tenant() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+
+
+def _course_type() -> Mapped[str]:
+    return mapped_column(String(20), nullable=False, server_default=text("'degree'"))
+
+
+class LanguageScore(Base, CreatedAtMixin):
+    """Form (2) 공인언어능력: one row per test result (replaces topik_scores)."""
+
+    __tablename__ = "language_scores"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    row_no: Mapped[int | None] = mapped_column(Integer)
+    student_no: Mapped[str] = mapped_column(String(20), nullable=False)
+    test_family: Mapped[str] = mapped_column(String(20), nullable=False)
+    score: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    grade: Mapped[str | None] = mapped_column(String(10))
+    test_date: Mapped[date | None] = mapped_column(Date)
+
+    __table_args__ = (
+        CheckConstraint(_in("test_family", TEST_FAMILIES), name="ck_language_scores_family"),
+        ForeignKeyConstraint(
+            ["tenant_id", "student_no"],
+            ["students.tenant_id", "students.student_no"],
+            ondelete="CASCADE",
+            name="fk_language_scores_student",
+        ),
+        Index("ix_language_scores_tenant_student", "tenant_id", "student_no"),
+    )
+
+
+class ExemptionRecord(Base, TimestampMixin):
+    """소명 (WO-08): 언어 신입 ①–⑩, 재학 ①–⑨ (U-07), 중도탈락 C-1 소명내용 1–3.
+
+    Written by the form (2) / (8) uploads or the 소명 screen; the last save replaces the
+    indicator's set. No FK to students: a 중도탈락 소명자 may be missing from the roster.
+    """
+
+    __tablename__ = "exemption_records"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    indicator: Mapped[str] = mapped_column(String(20), nullable=False)  # lang_new | lang_enrolled | dropout
+    student_no: Mapped[str] = mapped_column(String(20), nullable=False)
+    code: Mapped[int] = mapped_column(Integer, nullable=False)
+    other_reason: Mapped[str | None] = mapped_column(Text)
+    evidence_ref: Mapped[str | None] = mapped_column(String(300))  # 증빙 ID column of the upload
+    status: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'claimed'"))
+    source: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'upload'"))
+    term: Mapped[str | None] = mapped_column(String(10))  # 중도탈락 소명자 연도/학기
+
+    __table_args__ = (
+        CheckConstraint(_in("indicator", ("lang_new", "lang_enrolled", "dropout")), name="ck_exemption_indicator"),
+        CheckConstraint("code >= 1", name="ck_exemption_code_pos"),
+        CheckConstraint(_in("status", ("claimed", "rejected")), name="ck_exemption_status"),
+        CheckConstraint(_in("source", ("upload", "manual")), name="ck_exemption_source"),
+        Index("ix_exemption_tenant_indicator", "tenant_id", "indicator", "student_no"),
+    )
+
+
+class ClaimEvidenceFile(Base, TimestampMixin):
+    """A 소명 증빙 file, attached to one student's 소명 for one indicator. Kept when the 소명
+    rows are replaced. (Not the 증빙자료 관리대장 checklist — that is ``evidence_items``.)
+    """
+
+    __tablename__ = "claim_evidence_files"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    indicator: Mapped[str] = mapped_column(String(20), nullable=False)
+    student_no: Mapped[str] = mapped_column(String(20), nullable=False)
+    file_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            _in("indicator", ("tuition", "law_edu", "lang_new", "lang_enrolled", "dropout")),
+            name="ck_claim_evidence_indicator",
+        ),
+        CheckConstraint("size_bytes >= 0", name="ck_claim_evidence_size_nonneg"),
+        Index("ix_claim_evidence_tenant_key", "tenant_id", "indicator", "student_no"),
+    )
+
+
+class DomesticTuitionInput(Base, TimestampMixin):
+    """Form (10): 내국인 학부 ④ 학생 수, ⑤ 등록금 총액, ⑥ 장학금 총액 per semester, in won."""
+
+    __tablename__ = "domestic_tuition_inputs"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    semester: Mapped[str] = mapped_column(String(6), nullable=False)
+    student_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    tuition_total: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    scholarship_total: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "course_type", "semester", name="uq_domestic_tuition_semester"),
+        CheckConstraint(
+            "student_count >= 0 AND tuition_total >= 0 AND scholarship_total >= 0",
+            name="ck_domestic_tuition_nonneg",
+        ),
+    )
+
+
+class DeptFieldMap(Base, TimestampMixin):
+    """학과 → 계열, used when form (1) leaves 계열 empty (WO-02)."""
+
+    __tablename__ = "dept_field_maps"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    department: Mapped[str] = mapped_column(String(120), nullable=False)
+    field_group: Mapped[str] = mapped_column(String(120), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "course_type", "department", name="uq_dept_field_map"),
+    )
+
+
+class DisclosureValue(Base, TimestampMixin):
+    """대학알리미 공시 values per indicator and base year, summed to school level.
+
+    lang_enrolled (4-바-1): 학위과정 (degree) / 학위과정(대학원) (grad) columns.
+    dropout (4-바-2): 학위과정 재적·탈락 over the 대학 and 대학원 files, plus optional
+    소명 values (C-1 B10:D10).
+    """
+
+    __tablename__ = "disclosure_values"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    indicator: Mapped[str] = mapped_column(String(20), nullable=False)
+    title_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    enrolled_degree: Mapped[int | None] = mapped_column(Integer)
+    enrolled_grad: Mapped[int | None] = mapped_column(Integer)
+    topik_degree: Mapped[int | None] = mapped_column(Integer)
+    topik_grad: Mapped[int | None] = mapped_column(Integer)
+    english_track_degree: Mapped[int | None] = mapped_column(Integer)
+    english_track_grad: Mapped[int | None] = mapped_column(Integer)
+    english_country_degree: Mapped[int | None] = mapped_column(Integer)
+    english_country_grad: Mapped[int | None] = mapped_column(Integer)
+    enrolled: Mapped[int | None] = mapped_column(Integer)
+    dropped: Mapped[int | None] = mapped_column(Integer)
+    claimed_enrolled: Mapped[int | None] = mapped_column(Integer)
+    claimed_dropped: Mapped[int | None] = mapped_column(Integer)
+    mismatch_reason: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'manual'"))
+    source_file: Mapped[str | None] = mapped_column(String(300))
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "course_type", "indicator", "base_year", name="uq_disclosure_value"),
+        CheckConstraint(_in("indicator", ("lang_enrolled", "dropout")), name="ck_disclosure_indicator"),
+        CheckConstraint(_in("source", ("manual", "import")), name="ck_disclosure_source"),
+    )
+
+
+class DisclosureImport(Base, CreatedAtMixin):
+    """One imported 대학알리미 file and the rows matched to this school."""
+
+    __tablename__ = "disclosure_imports"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    file_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    file_kind: Mapped[str] = mapped_column(String(10), nullable=False)      # 4-1 | 4-2
+    school_level: Mapped[str] = mapped_column(String(12), nullable=False)   # univ | college | grad | grad_univ
+    title_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    totals: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    matched_rows: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+
+    __table_args__ = (
+        CheckConstraint(_in("file_kind", ("4-1", "4-2")), name="ck_disclosure_import_kind"),
+        CheckConstraint(
+            _in("school_level", ("univ", "college", "grad", "grad_univ")), name="ck_disclosure_import_level"
+        ),
+        Index("ix_disclosure_imports_tenant_created", "tenant_id", "created_at"),
+    )
+
+
+class SchoolNameMap(Base, CreatedAtMixin):
+    """Global campus-name aliases so 대학 and 대학원 공시 files add up per school."""
+
+    __tablename__ = "school_name_maps"
+
+    id: Mapped[uuid.UUID] = _pk()
+    alias: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    canonical: Mapped[str] = mapped_column(String(200), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class RuleConfig(Base, CreatedAtMixin):
+    """One threshold, tier, date or list value of the v2.3 Rule Engine (WO-03).
+
+    Key: (indicator, track, school_type, course_type, year) + variant / param / tier; ``'*'``
+    in track or school_type means "all". tenant_id NULL = national default (seeded from
+    backend/ieqas/rules/seed); a tenant row overrides it. Read through
+    ``ieqas.rules.loader.rule_from_row``.
+    """
+
+    __tablename__ = "rule_configs"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE")
+    )
+    rule_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    indicator: Mapped[str] = mapped_column(String(40), nullable=False)
+    track: Mapped[str] = mapped_column(String(20), nullable=False)
+    school_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    course_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    variant: Mapped[str] = mapped_column(String(40), nullable=False, server_default=text("''"))
+    param: Mapped[str] = mapped_column(String(40), nullable=False, server_default=text("''"))
+    tier: Mapped[int | None] = mapped_column(Integer)
+    lower_bound: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    upper_bound: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    comparator: Mapped[str | None] = mapped_column(String(4))  # gte | gt | lte | lt | eq
+    value: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    value_text: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(10))
+    outcome: Mapped[str | None] = mapped_column(String(10))  # pass | poor
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+    mapping_key: Mapped[str | None] = mapped_column(String(160))  # key in 매핑표 'RuleEngine키'
+    source: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(80), nullable=False, server_default=text("'확정'"))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "indicator", "track", "school_type", "course_type", "year", "variant", "param", "tier",
+            name="uq_rule_configs_key",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(_in("track", ("new", "monitoring", "survey", "*")), name="ck_rule_configs_track"),
+        CheckConstraint(
+            _in("school_type", ("univ4", "college", "grad_univ", "*")), name="ck_rule_configs_school_type"
+        ),
+        CheckConstraint(
+            "comparator IS NULL OR " + _in("comparator", ("gte", "gt", "lte", "lt", "eq")),
+            name="ck_rule_configs_comparator",
+        ),
+        CheckConstraint("outcome IS NULL OR " + _in("outcome", ("pass", "poor")), name="ck_rule_configs_outcome"),
+        Index("ix_rule_configs_lookup", "course_type", "year", "indicator"),
+    )
+
+
+class VerdictResult(Base):
+    """The track verdict (WO-11) per school and evaluation year; detail = the core's VerdictOut."""
+
+    __tablename__ = "verdict_results"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    eval_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    track: Mapped[str] = mapped_column(String(20), nullable=False)
+    verdict: Mapped[str] = mapped_column(String(40), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "course_type", "eval_year", name="uq_verdict_result"),
+        CheckConstraint(_in("track", ("new", "monitoring", "survey")), name="ck_verdict_track"),
+    )

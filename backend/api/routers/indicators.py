@@ -150,7 +150,7 @@ async def indicator_trends(
                 IndicatorResult.calculated_value,
                 IndicatorResult.passed,
             )
-            .where(IndicatorResult.tenant_id == tenant_id)
+            .where(IndicatorResult.tenant_id == tenant_id, IndicatorResult.stage.is_(None))
             .order_by(IndicatorResult.eval_year)
         )
     ).all()
