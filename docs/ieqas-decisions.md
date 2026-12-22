@@ -189,6 +189,21 @@ with the defaults below, to be changed if the CEO disagrees.
 | 97 | Menu | 인증관리 order follows the wireframe: 트랙별 종합 판정, 등록금부담률, 공인언어능력, 한국법령이수율, 중도탈락률, 불법체류율 (참고용), 인증이력. Each indicator's first sub-item is "지표 현황". 소명 입력 and 공시 대조 come in Phase 6. |
 | 98 | 기준일 option text | The option labels on the screens are the 2026 wireframe dates written out; they don't follow 평가연도 yet. |
 
+## 소명 입력, 공시 대조, 보완 입력 and 서식 검증 (Phase 6, 2026-12-22)
+
+| # | Topic | Decision |
+|---|---|---|
+| 99 | 소명 입력 (WO-08) | Ported from NRF. It has one tab per indicator: 언어 신입 / 재학 and 중도탈락 take a code per 학번; 등록금 and 법령교육 take a 소명 mark on the form row. Each change is previewed (소명 전 / 소명 후, computed without saving). Saving replaces the indicator's set, audits only the students that changed (`IEQAS_CLAIMS_UPDATE`) and recalculates. A row from an upload that is left unchanged keeps source `upload` and its 증빙 ID. A 학번 that is not on the roster can be added; it is listed as 대상 아님. |
+| 100 | 등록금 / 법령교육 소명 on screen | NRF showed these read-only; here the 소명 mark on the form (6) / (7) row can be set on screen. The key is (학번, 학기) or (학번, 프로그램ID). The screen lists rows the 소명 전 value leaves out, plus rows already marked; a 법령교육 student already counted through another program is not listed. Uploading the form again replaces the marks. |
+| 101 | 소명 증빙 | Files are attached to (지표, 학번) and kept when the 소명 set is replaced. Accepted: pdf, jpg, jpeg, png, gif, hwp, hwpx, doc, docx, xls, xlsx and zip, up to 20 MB, stored in Postgres. Uploads and deletions are audited (file name, size and sha256, never the content) and recalculate, because 증빙 decides 소명 후 when 증빙 is required. |
+| 102 | 공시 불일치 증빙 (WO-09) | Wireframe 09 asks for 사유 and 증빙. The 사유 stays in `disclosure_values.mismatch_reason`. The files go in a new `disclosure_evidence_files` table (migration 0032), keyed by (지표, base year), so they survive a re-imported 공시 file. They are audited and do not recalculate. `GET /ieqas/disclosures/compare` returns each indicator's files. |
+| 103 | 서식 검증 (WO-10) | Ported from NRF `form_check`. The school's own 02 workbook is compared cell by cell. The file is never stored; each check is audited (`IEQAS_FORM_CHECK`). It uses the 평가연도's template; only 2026 templates exist, so other years are refused. |
+| 104 | 대학 검토 값 from the workbook (X-05) | With "대학 검토 값을 이 파일의 값으로 저장", each numeric 대학 검토 값 cell is stored with source `workbook` and the usual `IEQAS_REVIEW_VALUE` audit. A blank cell keeps the stored value. A value with more than two decimals, or one that isn't a number, is not saved and is listed. Only 등록금, 법령, 언어 신입 and 언어 재학 have such a cell in the 02 forms, so 중도탈락 and 단순동영상 are never set this way. Nothing recalculates. |
+| 105 | Menu | 인증관리: 소명 입력 and 공시 대조 after 불법체류율 (참고용), as in the wireframe sidebar. 데이터관리: 엑셀 업로드, 보완 입력, 서식 검증. The 확정 불가 notice on each indicator screen links to 보완 입력. |
+| 106 | 공시 대조 screen (WO-09) | It imports 4-바-1 / 4-바-2 files (xlsx, csv). If the school name, year or 학교 구분 can't be matched, the options open so the user can retry. The 대조 결과 table carries an extra 충족률 row for 언어 재학. There is one 불일치 소명 card per mismatched indicator (사유 and 증빙); it also stays visible when a 사유 or file remains after the values match again. 공시값 can be typed in when there is no file, and the 학교명 별칭 can be managed there (school admin). |
+| 107 | 보완 입력 screen (X-03) | The 미입력 items are grouped by 양식 1 / 6 / 9, with filter chips per indicator and a yellow input cell typed per field. A group can fill one value into all its empty cells. Only filled cells are sent. When the server refuses the batch (all or nothing), the cells it names turn red with their messages. Form (10) items link to 대학 기준 설정. |
+| 108 | 불일치 사유 base year | The 사유 is saved on the 공시 row of the base year that 공시 대조 shows (from the rules). Before, it went on the latest stored base year, which could be a different row. |
+
 ## Open items (not blocking)
 
 - C-1 values typed on the 공시 대조 page (`claimed_dropped`) replace the 소명자 list, so the 불법체류자 check
@@ -198,10 +213,11 @@ with the defaults below, to be changed if the CEO disagrees.
   still reads the v2.2 certification summary. Both are to be moved to the v2.3 verdict or removed (Phase 7).
 - WO-09 parser has no sample 대학알리미 files and no 17-campus name list; it is tested with synthetic files only.
   4-바-2 총계(A) (dropout tier, U-05) is a settings field.
-- WO-16 needs a pilot school's data. Run its uploads, then `template_check --tenant <id> --school-file <their 02>` or
-  the 서식 검증 screen.
+- WO-16 needs a pilot school's data. Run its uploads, then the 서식 검증 screen with their 02 workbook.
 - Login is email + password (#34). No email sending yet, so there is no "forgot password" link; an admin resets it.
-- 등록금 and 법령교육 소명 are marked in forms (6)/(7) (비고 '소명'); in NRF the 소명 screen shows them read-only and
-  takes their evidence. The CMS port makes them editable on screen too (Phase 6).
+- 보완 입력 copies the choice lists of the 양식 1 / 6 columns from `ieqas/uploads/forms.py` (`/ieqas/missing` gives
+  labels only). The server still parses every value, so a drifted list is refused with a message, not stored.
+- NRF's `template_check` command (WO-16 pilot: fill the blank 02 template, recalculate in LibreOffice and compare
+  every 재단 양식 값) is not ported yet; the 서식 검증 screen covers a school's own filled workbook. Phase 8.
 - 재학 enrolled = status 재학 on the basis date (휴학 excluded). 4-바-1 재적 scope is unconfirmed (U-16); a
   mismatch with 공시 raises a warning.

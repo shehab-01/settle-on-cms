@@ -1,0 +1,124 @@
+import type { AxiosRequestConfig } from "axios";
+
+import { axiosInstance } from "@/lib/api/client";
+import type { Stage } from "@/lib/api/ieqas";
+
+/**
+ * 소명 입력 (WO-08, backend /ieqas/claims, /ieqas/evidence). 언어·중도탈락 are code claims (one code per 학번);
+ * 등록금·법령교육 are a 소명 flag on the form (6)·(7) rows (학번 + 학기 / 프로그램ID).
+ */
+
+export type ClaimIndicator = "lang_new" | "lang_enrolled" | "dropout" | "tuition" | "law_edu";
+
+export type ClaimTab = {
+  indicator: ClaimIndicator;
+  label: string;
+  kind: "code" | "row";
+  total: number;
+  counted: number;
+  no_evidence: number;
+  pending: number;
+};
+
+export type EvidenceFile = {
+  id: string;
+  file_name: string;
+  size_bytes: number;
+  content_type: string;
+  created_at: string | null;
+};
+
+export type ClaimRow = {
+  student_no: string;
+  name: string | null;
+  in_roster: boolean;
+  department?: string;
+  nationality?: string;
+  admission_term?: string | null;
+  enrollment_status?: string | null;
+  evidence: EvidenceFile[];
+  notes?: string[];
+  claim_status?: string | null;
+  counted?: boolean;
+  // code claims
+  code?: number | null;
+  other_reason?: string | null;
+  term?: string | null;
+  source?: "upload" | "manual" | null;
+  evidence_ref?: string | null;
+  outside?: boolean;
+  column?: string;
+  met_by?: string | null;
+  candidate?: boolean;
+  dropped_in_window?: boolean;
+  // row claims
+  row_no?: number;
+  key?: string;
+  semester?: string;
+  program_id?: string;
+  completed?: boolean;
+  claimed?: boolean;
+  included_before?: boolean;
+};
+
+export type ClaimScreen = {
+  indicator: ClaimIndicator;
+  label: string;
+  editable: boolean;
+  kind: "code" | "row";
+  codes: { code: number; label: string }[];
+  before: Stage;
+  after: Stage;
+  summary: { total: number; counted: number; no_evidence?: number; pending?: number } | null;
+  rows: ClaimRow[];
+  preview: boolean;
+  ieqas?: { ok: boolean; label?: string; error?: string };
+};
+
+export type ClaimEdit = { student_no: string; code: number; other_reason?: string | null; term?: string | null };
+export type RowClaim = { student_no: string; key: string };
+export type ClaimsBody = { claims?: ClaimEdit[]; rows?: RowClaim[] };
+
+const multipart: AxiosRequestConfig = { headers: { "Content-Type": undefined } as unknown as Record<string, string> };
+
+export async function getClaimTabs(): Promise<ClaimTab[]> {
+  return (await axiosInstance.get<ClaimTab[]>("/ieqas/claims")).data;
+}
+
+export async function getClaims(indicator: ClaimIndicator): Promise<ClaimScreen> {
+  return (await axiosInstance.get<ClaimScreen>(`/ieqas/claims/${indicator}`)).data;
+}
+
+/** Replace the indicator's 소명 set; with ``dryRun`` the values come back without saving. */
+export async function putClaims(indicator: ClaimIndicator, body: ClaimsBody, dryRun = false): Promise<ClaimScreen> {
+  const res = await axiosInstance.put<ClaimScreen>(`/ieqas/claims/${indicator}`, body, {
+    params: dryRun ? { dry_run: true } : undefined,
+  });
+  return res.data;
+}
+
+export async function uploadEvidence(indicator: ClaimIndicator, studentNo: string, file: File): Promise<EvidenceFile> {
+  const fd = new FormData();
+  fd.append("indicator", indicator);
+  fd.append("student_no", studentNo);
+  fd.append("file", file);
+  return (await axiosInstance.post<EvidenceFile>("/ieqas/evidence", fd, multipart)).data;
+}
+
+export async function deleteEvidence(id: string): Promise<void> {
+  await axiosInstance.delete(`/ieqas/evidence/${id}`);
+}
+
+export async function downloadEvidence(f: EvidenceFile): Promise<void> {
+  const res = await axiosInstance.get<Blob>(`/ieqas/evidence/${f.id}`, { responseType: "blob" });
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = f.file_name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export const EVIDENCE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.gif,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.zip";

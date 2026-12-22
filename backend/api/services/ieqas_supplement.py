@@ -81,7 +81,7 @@ async def _target(session: AsyncSession, tenant: Tenant, item: dict):
         return await session.scalar(select(Student).where(
             Student.tenant_id == tenant.id, Student.course_type == tenant.course_type,
             Student.student_no == item.get("student_no")))
-    if source == FORM_TUITION:
+    if source == FORM_TUITION:  # one row per 학번 and 학기 (uq_tuition_tenant_student_semester)
         return await session.scalar(select(TuitionRecord).where(
             TuitionRecord.tenant_id == tenant.id, TuitionRecord.student_no == item.get("student_no"),
             TuitionRecord.semester == item.get("semester")))

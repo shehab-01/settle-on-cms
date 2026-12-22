@@ -89,6 +89,14 @@ def test_compare_with_settleon_before_values(run_db) -> None:
         assert result["disclosure_ratio"] == "50"
         assert (await inputs.compare(session, tenant))["dropout"]["status"] == "missing"
 
+        # an older base year stored as well: the 사유 still goes on the row 공시 대조 shows
+        year = result["base_year"]
+        session.add(DisclosureValue(tenant_id=tenant.id, indicator="lang_enrolled", title_year=year + 2,
+                                    base_year=year + 1, enrolled_degree=1))
+        await session.flush()
+        await inputs.set_reason(session, tenant, "lang_enrolled", "4-바-1 기준일 차이")
+        assert (await inputs.compare(session, tenant))["lang_enrolled"]["reason"] == "4-바-1 기준일 차이"
+
     run_db(body)
 
 

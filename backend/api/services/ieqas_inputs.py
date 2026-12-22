@@ -32,7 +32,16 @@ from ieqas.disclosure.parser import (
 )
 from ieqas.domain import Indicator
 from ieqas.uploads.reader import UploadError
-from models import DeptFieldMap, DisclosureImport, DisclosureValue, DomesticTuitionInput, SchoolNameMap, Student, Tenant
+from models import (
+    DeptFieldMap,
+    DisclosureEvidenceFile,
+    DisclosureImport,
+    DisclosureValue,
+    DomesticTuitionInput,
+    SchoolNameMap,
+    Student,
+    Tenant,
+)
 
 # core school type → {level: column} for 4-바-1 (dropout sums every level)
 LEVEL_COLUMNS = {
@@ -45,6 +54,7 @@ DOMESTIC_FIELDS = ("student_count", "tuition_total", "scholarship_total")
 LANG_VALUE_FIELDS = tuple(f"{f}_{c}" for f in LANG_FIELDS for c in ("degree", "grad"))
 DROPOUT_VALUE_FIELDS = ("enrolled", "dropped", "claimed_enrolled", "claimed_dropped")
 DISCLOSURE_FIELDS = {str(Indicator.LANG_ENROLLED): LANG_VALUE_FIELDS, str(Indicator.DROPOUT): DROPOUT_VALUE_FIELDS}
+DISCLOSURE_INDICATORS = tuple(DISCLOSURE_FIELDS)
 
 
 class InputError(ValueError):
@@ -175,8 +185,21 @@ async def put_disclosure(session: AsyncSession, tenant: Tenant, indicator: str, 
     return before, {k: data.get(k) for k in keys}
 
 
+def _compare_year(rules, indicator: str) -> int | None:
+    """The base year 공시 대조 compares for ``indicator`` (from the rules), or None."""
+    if indicator == Indicator.LANG_ENROLLED:
+        return rules.date("LANG_ENR_BASIS_DATE").year if rules.has("LANG_ENR_BASIS_DATE") else None
+    if rules.has("DROPOUT_PERIOD", param="basis_date"):
+        return rules.date("DROPOUT_PERIOD", param="basis_date").year
+    return None
+
+
 async def set_reason(session: AsyncSession, tenant: Tenant, indicator: str, reason: str | None) -> tuple:
-    row = await _latest_value(session, tenant, indicator)
+    """The 불일치 사유 goes on the 공시 row 공시 대조 shows (its base year), else on the latest one."""
+    year = _compare_year(await load_ruleset(session, tenant), indicator)
+    row = None if year is None else await session.scalar(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == indicator, DisclosureValue.base_year == year))
+    row = row or await _latest_value(session, tenant, indicator)
     if row is None:
         raise LookupError("공시값이 없습니다")
     before, row.mismatch_reason = row.mismatch_reason, (reason or "").strip() or None
@@ -315,14 +338,30 @@ def _item(field: str, label: str, ours, theirs) -> dict:
 
 
 async def compare(session: AsyncSession, tenant: Tenant) -> dict:
-    """4-바-1 vs 재학 소명 전 (form cells n1..n6, d1/d2) and 4-바-2 vs the roster recount (WO §4 산출 check)."""
+    """4-바-1 vs 재학 소명 전 (form cells n1..n6, d1/d2) and 4-바-2 vs the roster recount (WO §4 산출 check),
+    each with the files attached to its 불일치 소명 (``evidence``).
+    """
+    out = await _compare_values(session, tenant)
+    files = (await session.scalars(select(DisclosureEvidenceFile).where(*_scope(DisclosureEvidenceFile, tenant))
+                                   .order_by(DisclosureEvidenceFile.created_at, DisclosureEvidenceFile.id))).all()
+    for key, entry in out.items():
+        if "base_year" in entry:
+            entry["evidence"] = [
+                {"id": str(f.id), "file_name": f.file_name, "size_bytes": f.size_bytes,
+                 "content_type": f.content_type, "created_at": f.created_at.isoformat() if f.created_at else None}
+                for f in files if f.indicator == key and f.base_year == entry["base_year"]
+            ]
+    return out
+
+
+async def _compare_values(session: AsyncSession, tenant: Tenant) -> dict:
     rules = await load_ruleset(session, tenant)
     ctx = context_for(tenant, rules)
     data = await load_data(session, tenant, rules)
     out: dict = {}
 
     lang_key = str(Indicator.LANG_ENROLLED)
-    lang_year = rules.date("LANG_ENR_BASIS_DATE").year if rules.has("LANG_ENR_BASIS_DATE") else None
+    lang_year = _compare_year(rules, lang_key)
     lang = None if lang_year is None else await session.scalar(select(DisclosureValue).where(
         *_scope(DisclosureValue, tenant), DisclosureValue.indicator == lang_key, DisclosureValue.base_year == lang_year))
     if lang_year is None:
@@ -354,7 +393,7 @@ async def compare(session: AsyncSession, tenant: Tenant) -> dict:
     if not rules.has("DROPOUT") or not rules.has("DROPOUT_PERIOD", param="basis_date"):
         out[drop_key] = {"status": "not_applicable", "items": []}
         return out
-    drop_year = rules.date("DROPOUT_PERIOD", param="basis_date").year
+    drop_year = _compare_year(rules, drop_key)
     drop = await session.scalar(select(DisclosureValue).where(
         *_scope(DisclosureValue, tenant), DisclosureValue.indicator == drop_key, DisclosureValue.base_year == drop_year))
     if drop is None:

@@ -20,6 +20,7 @@ from models.foundation import AuditLog, AuthToken, Tenant, User
 from models.ieqas import (
     ClaimEvidenceFile,
     DeptFieldMap,
+    DisclosureEvidenceFile,
     DisclosureImport,
     DisclosureValue,
     DomesticTuitionInput,
@@ -90,6 +91,7 @@ __all__ = [
     "DeptFieldMap",
     "DisclosureValue",
     "DisclosureImport",
+    "DisclosureEvidenceFile",
     "SchoolNameMap",
     "RuleConfig",
     "ReviewValue",

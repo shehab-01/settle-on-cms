@@ -1,0 +1,370 @@
+"""소명 입력 (WO-08, wireframe screen 08): list who a 소명 can apply to, preview a changed set, save it, keep evidence.
+
+Ported from settleon-NRF ``app/services/claims.py`` (sync) to the CMS's async session.
+
+- 언어 신입 ①~⑩, 재학 ①~⑨ and 중도탈락 C-1 소명내용 1~3 are code claims (``exemption_records``). Saving replaces
+  the indicator's set, as a form (2) / (8) upload does; unchanged rows keep their upload source and 증빙 ID.
+- 등록금 and 법령교육 소명 are a flag on the form (6) / (7) rows (비고 '소명'). NRF showed them read-only; here the
+  flag can be set on screen too (decision #99). A later upload of the form replaces it, like every other edit.
+- Evidence files belong to (indicator, 학번), so they survive a replaced 소명 set.
+
+A save recalculates the school's result. ``view(..., proposed=...)`` computes the values for a set without saving
+(the screen's 소명 전 / 소명 후 preview). Nothing here changes a 소명 전 value.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import mimetypes
+from dataclasses import asdict, dataclass
+from pathlib import PurePath
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.services.ieqas_recalc import context_for, load_data, load_ruleset
+from ieqas.calc.dropout import DropoutClaimIn, dropped_in_window
+from ieqas.calc.language import LangClaimIn, LangStudentRow, enrolled_population, new_population
+from ieqas.calc.verdict import LABELS
+from ieqas.core.terms import normalize_term
+from ieqas.domain import CLAIM_CODES, CLAIM_EDITABLE, CLAIM_SOURCE_MANUAL, Indicator
+from ieqas.pipeline import TenantData, calculate, jsonable, stage_dict
+from models import ClaimEvidenceFile, ExemptionRecord, LawEducationCompletion, Tenant, TuitionRecord
+
+CLAIM_INDICATORS = (Indicator.LANG_NEW, Indicator.LANG_ENROLLED, Indicator.DROPOUT, Indicator.TUITION,
+                    Indicator.LAW_EDU)
+ROW_CLAIMS = (Indicator.TUITION, Indicator.LAW_EDU)  # 소명 is a flag on the form row: (학번, 학기 | 프로그램ID)
+
+EVIDENCE_MAX_BYTES = 20 * 1024 * 1024
+EVIDENCE_EXTENSIONS = ("pdf", "jpg", "jpeg", "png", "gif", "hwp", "hwpx", "doc", "docx", "xls", "xlsx", "zip")
+
+
+class ClaimError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class ClaimEdit:
+    """A code claim (언어 / 중도탈락)."""
+
+    student_no: str
+    code: int
+    other_reason: str | None = None
+    term: str | None = None
+
+
+@dataclass(frozen=True)
+class RowClaim:
+    """A 소명 flag on a form row: 등록금 (학번, 학기) or 법령교육 (학번, 프로그램ID)."""
+
+    student_no: str
+    key: str
+
+
+def _scope(model, tenant: Tenant) -> tuple:
+    return (model.tenant_id == tenant.id, model.course_type == tenant.course_type)
+
+
+def check_indicator(indicator: str) -> str:
+    if indicator not in CLAIM_INDICATORS:
+        raise ClaimError(f"소명을 입력할 수 없는 지표입니다: {indicator} (가능: {', '.join(CLAIM_INDICATORS)})")
+    return indicator
+
+
+def _validate(indicator: str, claims: list[ClaimEdit]) -> list[ClaimEdit]:
+    table = CLAIM_CODES[indicator]
+    seen: set[str] = set()
+    out = []
+    for c in claims:
+        no = c.student_no.strip()
+        if not no:
+            raise ClaimError("학번이 비어 있습니다")
+        if no in seen:
+            raise ClaimError(f"{no}: 한 학생에 소명은 하나만 입력합니다")
+        if c.code not in table:
+            raise ClaimError(f"{no}: 소명 코드는 1~{max(table)}입니다 ({c.code})")
+        term = c.term
+        if term:
+            term = normalize_term(term)
+            if term is None:
+                raise ClaimError(f"{no}: 연도/학기 형식이 아닙니다 ({c.term})")
+        seen.add(no)
+        out.append(ClaimEdit(no, c.code, (c.other_reason or "").strip() or None, term))
+    return out
+
+
+def _row_keys(indicator: str, data: TenantData) -> set[tuple[str, str]]:
+    if indicator == Indicator.TUITION:
+        return {(t.student_no, t.semester) for t in data.tuition}
+    return {(a.student_no, a.program_id) for a in data.law_attendance}
+
+
+def _validate_rows(indicator: str, rows: list[RowClaim], data: TenantData) -> set[tuple[str, str]]:
+    known = _row_keys(indicator, data)
+    what = "학기" if indicator == Indicator.TUITION else "프로그램"
+    out = set()
+    for r in rows:
+        value = r.key.strip()
+        if indicator == Indicator.TUITION:
+            value = normalize_term(value) or value
+        key = (r.student_no.strip(), value)
+        if key not in known:
+            raise ClaimError(f"{key[0]}: 업로드된 양식에 없는 {what}입니다 ({r.key})")
+        out.add(key)
+    return out
+
+
+async def _records(session: AsyncSession, tenant: Tenant, indicator: str) -> list[ExemptionRecord]:
+    return list((await session.scalars(select(ExemptionRecord).where(
+        *_scope(ExemptionRecord, tenant), ExemptionRecord.indicator == indicator).order_by(
+        ExemptionRecord.student_no, ExemptionRecord.id))).all())
+
+
+def _apply(data: TenantData, indicator: str, claims: list[ClaimEdit], refs: dict[str, str | None]) -> None:
+    """Put a proposed code-claim set into the loaded data, as load_data would have read it."""
+    def has_evidence(no: str) -> bool:
+        return bool(refs.get(no)) or (indicator, no) in data.evidence
+
+    if indicator == Indicator.DROPOUT:
+        data.claims_dropout = [DropoutClaimIn(c.student_no, c.code, c.term, c.other_reason, has_evidence(c.student_no))
+                               for c in claims]
+        return
+    lang = [LangClaimIn(c.student_no, c.code, other_reason=c.other_reason, has_evidence=has_evidence(c.student_no))
+            for c in claims]
+    if indicator == Indicator.LANG_NEW:
+        data.claims_new = lang
+    else:
+        data.claims_enrolled = lang
+
+
+def _apply_rows(data: TenantData, indicator: str, keys: set[tuple[str, str]]) -> None:
+    if indicator == Indicator.TUITION:
+        data.tuition = [dataclasses.replace(t, is_claim=(t.student_no, t.semester) in keys) for t in data.tuition]
+    else:
+        data.law_attendance = [dataclasses.replace(a, is_claim=(a.student_no, a.program_id) in keys)
+                               for a in data.law_attendance]
+
+
+async def _evidence(session: AsyncSession, tenant: Tenant, indicator: str) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for f in (await session.scalars(select(ClaimEvidenceFile).where(
+            *_scope(ClaimEvidenceFile, tenant), ClaimEvidenceFile.indicator == indicator).order_by(
+            ClaimEvidenceFile.created_at, ClaimEvidenceFile.id))).all():
+        out.setdefault(f.student_no, []).append(evidence_out(f))
+    return out
+
+
+async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, proposed: list[ClaimEdit] | None = None,
+               proposed_rows: list[RowClaim] | None = None) -> dict:
+    """The 소명 screen for one indicator. With ``proposed`` / ``proposed_rows`` nothing is saved."""
+    check_indicator(indicator)
+    rules = await load_ruleset(session, tenant)
+    ctx = context_for(tenant, rules)
+    data = await load_data(session, tenant, rules)
+    editable_codes = indicator in CLAIM_EDITABLE
+    records = await _records(session, tenant, indicator) if editable_codes else []
+    refs = {r.student_no: r.evidence_ref for r in records}
+    preview = False
+    if editable_codes and proposed is not None:
+        proposed = _validate(indicator, proposed)
+        _apply(data, indicator, proposed, refs)
+        current = {c.student_no: c for c in proposed}
+        preview = True
+    else:
+        current = {r.student_no: ClaimEdit(r.student_no, r.code, r.other_reason, r.term) for r in records}
+    if indicator in ROW_CLAIMS and proposed_rows is not None:
+        _apply_rows(data, indicator, _validate_rows(indicator, proposed_rows, data))
+        preview = True
+    sources = {r.student_no: r.source for r in records}
+
+    outcome = calculate(data, ctx).outcomes.get(indicator)
+    if outcome is None:
+        raise ClaimError("이 트랙에는 없는 지표입니다")
+    evidence = await _evidence(session, tenant, indicator)
+
+    def person(no: str) -> dict:
+        s = data.students.get(no)
+        if s is None:
+            return {"student_no": no, "name": None, "in_roster": False}
+        return {"student_no": no, "name": s.name, "in_roster": True, "department": s.department,
+                "nationality": s.nationality, "entry_track": s.entry_track, "admission_kind": s.admission_kind,
+                "admission_term": s.admission_term, "enrollment_status": s.enrollment_status,
+                "status_changed_on": s.status_changed_on}
+
+    def claim_fields(no: str) -> dict:
+        c = current.get(no)
+        return {"code": c.code if c else None, "other_reason": c.other_reason if c else None,
+                "term": c.term if c else None, "source": sources.get(no, CLAIM_SOURCE_MANUAL) if c else None,
+                "evidence_ref": refs.get(no) if c else None, "evidence": evidence.get(no, [])}
+
+    if indicator in (Indicator.LANG_NEW, Indicator.LANG_ENROLLED):
+        rows = list(outcome.rows)
+        if not rows:  # no scores and no 소명 yet: still list the population so 소명 can be entered
+            members = (new_population if indicator == Indicator.LANG_NEW else enrolled_population)(data.students, ctx)
+            rows = [LangStudentRow(no, col) for no, col in members.items()]
+        listed = {r.student_no for r in rows}
+        out_rows = [{**person(r.student_no), **asdict(r), **claim_fields(r.student_no), "outside": False}
+                    for r in rows]
+        out_rows += [{**person(no), **claim_fields(no), "outside": True, "claim_status": "outside",
+                      "notes": ["대상 명단(신입·재학 모수)에 없는 학생"]}
+                     for no in current if no not in listed]
+    elif indicator == Indicator.DROPOUT:
+        start = rules.date("DROPOUT_PERIOD", param="window_start")
+        end = rules.date("DROPOUT_PERIOD", param="window_end")
+        claim_rows = {r.student_no: r for r in outcome.rows}
+        dropped = [s.student_no for s in data.students.values() if dropped_in_window(s, start, end)]
+        order = [*current, *(no for no in dropped if no not in current)]
+        out_rows = []
+        for no in order:
+            r = claim_rows.get(no)
+            out_rows.append({**person(no), **claim_fields(no), "dropped_in_window": no in dropped,
+                             "counted": bool(r and r.counted), "notes": list(r.notes) if r else [],
+                             "claim_status": ("counted" if r.counted else "not_counted") if r else None})
+    elif indicator == Indicator.TUITION:
+        # 소명 candidates: rows the 소명 전 value leaves out, plus the rows already marked
+        out_rows = [{**person(r.student_no), "row_no": r.row_no, "key": r.semester, "semester": r.semester,
+                     "claimed": r.is_claim, "included_before": r.included_before, "counted": r.included_after,
+                     "notes": [*r.reasons, *r.warnings], "evidence": evidence.get(r.student_no, []),
+                     "claim_status": ("counted" if r.included_after else "not_counted") if r.is_claim else None}
+                    for r in outcome.rows if r.is_claim or not r.included_before]
+    else:  # law_edu
+        statuses = outcome.after.detail.get("claim_status", {})
+        counted_before = {a.student_no for a in outcome.attendance if a.counted_before}
+        out_rows = []
+        for a in outcome.attendance:
+            if not a.is_claim and (a.counted_before or a.student_no in counted_before):
+                continue  # already counted (here or through another program): a 소명 changes nothing
+            st = statuses.get(a.student_no) if a.is_claim else None
+            out_rows.append({**person(a.student_no), "row_no": a.row_no, "key": a.program_id,
+                             "program_id": a.program_id, "completed": a.completed, "claimed": a.is_claim,
+                             "included_before": a.counted_before, "counted": a.counted_after,
+                             "notes": [*a.reasons, *([st["note"]] if st and st.get("note") else [])],
+                             "evidence": evidence.get(a.student_no, []),
+                             "claim_status": st["status"] if st else None})
+
+    return jsonable({
+        "indicator": indicator, "label": LABELS.get(indicator, indicator),
+        "editable": True, "kind": "row" if indicator in ROW_CLAIMS else "code",
+        "codes": [{"code": k, "label": v} for k, v in CLAIM_CODES.get(indicator, {}).items()],
+        "before": stage_dict(outcome.before), "after": stage_dict(outcome.after),
+        "summary": outcome.after.detail.get("claims"), "rows": out_rows, "preview": preview,
+    })
+
+
+def _claim_dict(c: ExemptionRecord | ClaimEdit) -> dict:
+    return {"code": c.code, "other_reason": c.other_reason, "term": c.term}
+
+
+async def save(session: AsyncSession, tenant: Tenant, indicator: str, claims: list[ClaimEdit]) -> tuple[dict, dict]:
+    """Replace a code-claim set. Returns (before, after) by 학번 for the audit log. The caller recalculates."""
+    check_indicator(indicator)
+    if indicator not in CLAIM_EDITABLE:
+        raise ClaimError("이 지표의 소명은 양식 행에 표시합니다")
+    claims = _validate(indicator, claims)
+    existing = {r.student_no: r for r in await _records(session, tenant, indicator)}
+    before = {no: _claim_dict(r) for no, r in existing.items()}
+    after = {c.student_no: _claim_dict(c) for c in claims}
+    await session.execute(delete(ExemptionRecord).where(*_scope(ExemptionRecord, tenant),
+                                                        ExemptionRecord.indicator == indicator))
+    for c in claims:
+        old = existing.get(c.student_no)
+        unchanged = old is not None and (old.code, old.other_reason, old.term) == (c.code, c.other_reason, c.term)
+        session.add(ExemptionRecord(
+            tenant_id=tenant.id, course_type=tenant.course_type, indicator=indicator, student_no=c.student_no,
+            code=c.code, other_reason=c.other_reason, term=c.term, evidence_ref=old.evidence_ref if old else None,
+            status=old.status if unchanged else "claimed", source=old.source if unchanged else CLAIM_SOURCE_MANUAL,
+        ))
+    await session.flush()
+    return before, after
+
+
+async def save_rows(session: AsyncSession, tenant: Tenant, indicator: str,
+                    rows: list[RowClaim]) -> tuple[list[str], list[str]]:
+    """Set the 소명 flag of the form (6) / (7) rows: on for the given keys, off for the rest.
+    Returns the keys switched (off, on) for the audit log. The caller recalculates.
+    """
+    check_indicator(indicator)
+    if indicator not in ROW_CLAIMS:
+        raise ClaimError("이 지표의 소명은 소명 코드로 입력합니다")
+    rules = await load_ruleset(session, tenant)
+    keys = _validate_rows(indicator, rows, await load_data(session, tenant, rules))
+    model = TuitionRecord if indicator == Indicator.TUITION else LawEducationCompletion
+    switched_off, switched_on = set(), set()
+    for rec in (await session.scalars(select(model).where(model.tenant_id == tenant.id))).all():
+        key = (rec.student_no, (rec.semester or "") if model is TuitionRecord else (rec.session_no or ""))
+        want = key in keys
+        if bool(rec.is_claim) != want:
+            (switched_on if want else switched_off).add(" · ".join(key))
+            rec.is_claim = want
+    await session.flush()
+    return sorted(switched_off), sorted(switched_on)
+
+
+async def overview(session: AsyncSession, tenant: Tenant) -> list[dict]:
+    """소명 counts per indicator for the tabs of the 소명 screen."""
+    rules = await load_ruleset(session, tenant)
+    calc = calculate(await load_data(session, tenant, rules), context_for(tenant, rules))
+    out = []
+    for key in CLAIM_INDICATORS:
+        outcome = calc.outcomes.get(key)
+        if outcome is None:
+            continue
+        summary = outcome.after.detail.get("claims") or {"total": 0, "counted": 0, "no_evidence": 0, "pending": 0}
+        out.append({"indicator": key, "label": LABELS.get(key, key),
+                    "kind": "row" if key in ROW_CLAIMS else "code", **jsonable(summary)})
+    return out
+
+
+# ───────────── evidence ─────────────
+
+
+def evidence_out(f: ClaimEvidenceFile) -> dict:
+    return jsonable({"id": str(f.id), "file_name": f.file_name, "size_bytes": f.size_bytes,
+                     "content_type": f.content_type, "created_at": f.created_at})
+
+
+def evidence_audit(f) -> dict:
+    return {"id": str(f.id), "file_name": f.file_name, "size_bytes": f.size_bytes, "sha256": f.sha256}
+
+
+def checked_file(file_name: str, content: bytes, content_type: str | None) -> tuple[str, str]:
+    """(safe file name, content type) of an evidence upload, or ClaimError."""
+    name = PurePath((file_name or "").replace("\\", "/")).name
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in EVIDENCE_EXTENSIONS:
+        raise ClaimError(f"증빙으로 받을 수 없는 파일 형식입니다: {name or '(이름 없음)'} "
+                         f"(가능: {', '.join(EVIDENCE_EXTENSIONS)})")
+    if not content:
+        raise ClaimError("빈 파일입니다")
+    if len(content) > EVIDENCE_MAX_BYTES:
+        raise ClaimError(f"증빙 파일은 {EVIDENCE_MAX_BYTES // (1024 * 1024)}MB까지 올릴 수 있습니다")
+    return name, mimetypes.guess_type(name)[0] or content_type or "application/octet-stream"
+
+
+async def add_evidence(session: AsyncSession, tenant: Tenant, indicator: str, student_no: str, file_name: str,
+                       content: bytes, content_type: str | None, user_id) -> ClaimEvidenceFile:
+    check_indicator(indicator)
+    student_no = (student_no or "").strip()
+    if not student_no:
+        raise ClaimError("학번이 비어 있습니다")
+    name, ctype = checked_file(file_name, content, content_type)
+    f = ClaimEvidenceFile(tenant_id=tenant.id, course_type=tenant.course_type, indicator=indicator,
+                          student_no=student_no, file_name=name, content_type=ctype, size_bytes=len(content),
+                          sha256=hashlib.sha256(content).hexdigest(), content=content, uploaded_by=user_id)
+    session.add(f)
+    await session.flush()
+    return f
+
+
+async def get_evidence(session: AsyncSession, tenant: Tenant, evidence_id, *, with_content: bool = False):
+    stmt = select(ClaimEvidenceFile).where(ClaimEvidenceFile.id == evidence_id,
+                                           ClaimEvidenceFile.tenant_id == tenant.id)
+    if with_content:
+        from sqlalchemy.orm import undefer
+
+        stmt = stmt.options(undefer(ClaimEvidenceFile.content))
+    f = await session.scalar(stmt)
+    if f is None:
+        raise LookupError("증빙 파일을 찾을 수 없습니다")
+    return f

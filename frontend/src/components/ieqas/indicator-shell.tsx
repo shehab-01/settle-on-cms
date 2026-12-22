@@ -93,6 +93,11 @@ export function MissingNotice({ detail }: { detail: IndicatorDetail }) {
       ) : (
         <>{message ?? "필요한 자료가 입력되지 않았습니다."}</>
       )}{" "}
+      {missing ? (
+        <Link href="/dashboard/supplement" className="font-bold underline">
+          보완 입력
+        </Link>
+      ) : null}{" "}
       <Link href="/dashboard/upload" className="font-bold underline">
         엑셀 업로드
       </Link>

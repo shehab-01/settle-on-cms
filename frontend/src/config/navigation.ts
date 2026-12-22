@@ -65,6 +65,8 @@ export const primaryNav: PrimarySection[] = [
       { type: "group", id: "law-education", label: "한국법령이수율", basePath: "/dashboard/law-education" },
       { type: "group", id: "dropout", label: "중도탈락률", basePath: "/dashboard/dropout" },
       { type: "group", id: "illegal-stay", label: "불법체류율 (참고용)", basePath: "/dashboard/illegal-stay" },
+      { type: "link", label: "소명 입력", href: "/dashboard/claims" },
+      { type: "link", label: "공시 대조", href: "/dashboard/disclosures" },
       { type: "group", id: "history", label: "인증이력", basePath: "/dashboard/history" },
     ],
   },
@@ -87,7 +89,11 @@ export const primaryNav: PrimarySection[] = [
   },
   {
     label: "데이터관리",
-    items: [{ type: "link", label: "엑셀 업로드", href: "/dashboard/upload" }],
+    items: [
+      { type: "link", label: "엑셀 업로드", href: "/dashboard/upload" },
+      { type: "link", label: "보완 입력", href: "/dashboard/supplement" },
+      { type: "link", label: "서식 검증", href: "/dashboard/form-check" },
+    ],
   },
   {
     label: "설정",

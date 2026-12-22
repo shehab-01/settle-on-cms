@@ -220,6 +220,34 @@ class DisclosureValue(Base, TimestampMixin):
     )
 
 
+class DisclosureEvidenceFile(Base, TimestampMixin):
+    """A file attached to the 불일치 소명 of one 공시 indicator and base year (WO-09). The 사유 is
+    ``DisclosureValue.mismatch_reason``; keyed by (indicator, base_year) so a re-imported 공시 file keeps it.
+    """
+
+    __tablename__ = "disclosure_evidence_files"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    indicator: Mapped[str] = mapped_column(String(20), nullable=False)
+    base_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    file_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        CheckConstraint(_in("indicator", ("lang_enrolled", "dropout")), name="ck_disclosure_evidence_indicator"),
+        CheckConstraint("size_bytes >= 0", name="ck_disclosure_evidence_size_nonneg"),
+        Index("ix_disclosure_evidence_tenant_key", "tenant_id", "indicator", "base_year"),
+    )
+
+
 class DisclosureImport(Base, CreatedAtMixin):
     """One imported 대학알리미 file and the rows matched to this school."""
 
