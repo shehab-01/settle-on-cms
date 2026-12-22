@@ -47,3 +47,5 @@ DEPLOY_WORKON_SERVER.md
 # -----------------
 .DS_Store
 Thumbs.db
+# Generated demo upload files (backend/scripts/make_ieqas_demo.py)
+demo-files/

@@ -226,6 +226,8 @@ with the defaults below, to be changed if the CEO disagrees.
 | 119 | Threshold literals (WO §9) | Search result: the calculation (`ieqas/calc`) has none (guard test). Elsewhere in `ieqas/` and the v2.3 services and routers, the numbers are HTTP codes, size limits, hours×60, claim code numbers, rule-priority weights and default years. |
 | 120 | Upload size (WO §10 확인 항목) | The limit is 50,000 rows per file (`IEQAS_UPLOAD_ROW_LIMIT`), not 10,000. Timed in the server image with 1 GB of memory: 20,000 students (form 1) took 3 s to check and 8 s to save; 40,000 tuition rows (form 6, two semesters) took 8 s and 19 s; peak memory was 312 MB. Enough for the largest schools. |
 | 121 | Server reset script | `scripts/reset_tenant.py` now resets the same way as the settings page: a backup first, audit logs kept, the reset audited, then a recalculation. Before, it deleted the audit logs. |
+| 122 | Upload page order | The template list and the upload dropdown are in upload order: (1)–(6), (9), (7), (8). Going top to bottom then works: every form checks its 학번 against (1), and (7) still rejects a 프로그램ID not in (9) (#67). The form numbers are not changed. Choosing another form clears the chosen file. |
+| 123 | Demo data | `backend/scripts/make_ieqas_demo.py OUT [--verify]` makes a fictional 4년제 university in Seoul with 100 degree students: the 9 upload files (named like the upload page), a guide with every value to type (settings, form 10, 공시), the 서식 검증 workbooks and a 보완 입력 file. Before 소명 only 등록금 passes; after 소명 3 of 4 do. `--verify` loads it into a rolled-back school and writes the results into the guide. Output goes to the gitignored `demo-files/`. |
 
 ## Open items (not blocking)
 
