@@ -1,0 +1,352 @@
+"""Screen inputs of IEQAS v2.3: form (10) 내국인 집계, form (11) 공시값 and 공시 대조, 학과 → 계열 map.
+
+Ported from settleon-NRF (app/disclosure/service.py, app/api/inputs_routes.py) onto the CMS's async session.
+
+공시 대조 (WO-09): import 대학알리미 files, sum the school's rows, compare with SettleOn's 소명 전 values.
+4년제 schools import the 대학 file (학부 → 학위과정 column) and the 대학원 file (→ 학위과정(대학원) column);
+전문대학 the 전문대 file; 대학원대학 the 대학원대학 file, which goes to the 학위과정 column (서식 B10).
+For each (file kind, level) the latest import counts.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.services import ieqas_vocab as vocab
+from api.services.ieqas_recalc import context_for, load_data, load_ruleset
+from ieqas.calc.dropout import roster_recount
+from ieqas.calc.formulas import lang_ratio
+from ieqas.calc.language import compute_lang_enrolled
+from ieqas.core.decimal_utils import format_decimal
+from ieqas.core.terms import normalize_term, term_label
+from ieqas.disclosure.parser import (
+    KIND_LANG,
+    LEVEL_COLLEGE,
+    LEVEL_GRAD,
+    LEVEL_GRAD_UNIV,
+    LEVEL_LABELS,
+    LEVEL_UNIV,
+    normalize_school_name,
+    parse_disclosure,
+)
+from ieqas.domain import Indicator
+from ieqas.uploads.reader import UploadError
+from models import DeptFieldMap, DisclosureImport, DisclosureValue, DomesticTuitionInput, SchoolNameMap, Student, Tenant
+
+# core school type → {level: column} for 4-바-1 (dropout sums every level)
+LEVEL_COLUMNS = {
+    "univ4": {LEVEL_UNIV: "degree", LEVEL_GRAD: "grad"},
+    "college": {LEVEL_COLLEGE: "degree"},
+    "grad_univ": {LEVEL_GRAD_UNIV: "degree"},
+}
+LANG_FIELDS = ("enrolled", "topik", "english_track", "english_country")
+DOMESTIC_FIELDS = ("student_count", "tuition_total", "scholarship_total")
+LANG_VALUE_FIELDS = tuple(f"{f}_{c}" for f in LANG_FIELDS for c in ("degree", "grad"))
+DROPOUT_VALUE_FIELDS = ("enrolled", "dropped", "claimed_enrolled", "claimed_dropped")
+DISCLOSURE_FIELDS = {str(Indicator.LANG_ENROLLED): LANG_VALUE_FIELDS, str(Indicator.DROPOUT): DROPOUT_VALUE_FIELDS}
+
+
+class InputError(ValueError):
+    """A value the screen sent cannot be stored (shown to the user as is)."""
+
+
+def _scope(model, tenant: Tenant) -> list:
+    return [model.tenant_id == tenant.id, model.course_type == tenant.course_type]
+
+
+def _school_type(tenant: Tenant) -> str:
+    return str(vocab.to_core(vocab.SCHOOL_TYPE, tenant.school_type))
+
+
+# ───────────── 양식 (10) 내국인 집계 ─────────────
+
+
+async def get_domestic(session: AsyncSession, tenant: Tenant) -> dict:
+    semesters = (await load_ruleset(session, tenant)).items("TUITION_SEMESTERS")
+    stored = {d.semester: d for d in (await session.scalars(
+        select(DomesticTuitionInput).where(*_scope(DomesticTuitionInput, tenant)))).all()}
+    rows = [{"semester": sem, "label": term_label(sem),
+             **{f: getattr(stored[sem], f) if sem in stored else None for f in DOMESTIC_FIELDS}}
+            for sem in semesters]
+    return {"rows": rows, "unit": "원",
+            "note": "학부(평가 대상 범위) 내국인 값을 학기별 원 단위로 입력합니다. 합계는 천원 미만을 버립니다."}
+
+
+async def put_domestic(session: AsyncSession, tenant: Tenant, rows: list[dict]) -> tuple[dict, dict]:
+    """Replace form (10). Returns (before, after) by semester for the audit log."""
+    semesters = (await load_ruleset(session, tenant)).items("TUITION_SEMESTERS")
+    after: dict[str, dict] = {}
+    for row in rows:
+        sem = normalize_term(row["semester"])
+        if sem not in semesters:
+            raise InputError(f"산출 대상 학기가 아닙니다: {row['semester']}")
+        if sem in after:
+            raise InputError(f"학기가 두 번 있습니다: {term_label(sem)}")
+        after[sem] = {f: row[f] for f in DOMESTIC_FIELDS}
+    existing = (await session.scalars(select(DomesticTuitionInput).where(*_scope(DomesticTuitionInput, tenant)))).all()
+    before = {d.semester: {f: getattr(d, f) for f in DOMESTIC_FIELDS} for d in existing}
+    await session.execute(delete(DomesticTuitionInput).where(*_scope(DomesticTuitionInput, tenant)))
+    session.add_all(DomesticTuitionInput(tenant_id=tenant.id, course_type=tenant.course_type, semester=sem, **values)
+                    for sem, values in after.items())
+    await session.flush()
+    return before, after
+
+
+# ───────────── 학과 → 계열 ─────────────
+
+
+async def get_dept_map(session: AsyncSession, tenant: Tenant) -> dict:
+    mapping = dict((await session.execute(select(DeptFieldMap.department, DeptFieldMap.field_group)
+                                          .where(*_scope(DeptFieldMap, tenant)))).all())
+    departments = sorted({d for d in await session.scalars(
+        select(Student.department).where(*_scope(Student, tenant))) if d})
+    return {"rows": [{"department": k, "field_group": v} for k, v in sorted(mapping.items())],
+            "unmapped": [d for d in departments if d not in mapping]}
+
+
+async def put_dept_map(session: AsyncSession, tenant: Tenant, rows: list[dict]) -> tuple[dict, dict]:
+    """Replace the map. An empty 계열 in form (1) is filled from it when calculating; students are not changed."""
+    before = dict((await session.execute(select(DeptFieldMap.department, DeptFieldMap.field_group)
+                                         .where(*_scope(DeptFieldMap, tenant)))).all())
+    after = {}
+    for row in rows:
+        department, field_group = row["department"].strip(), row["field_group"].strip()
+        if not department or not field_group:
+            raise InputError("학과와 계열을 모두 입력하세요")
+        after[department] = field_group
+    await session.execute(delete(DeptFieldMap).where(*_scope(DeptFieldMap, tenant)))
+    session.add_all(DeptFieldMap(tenant_id=tenant.id, course_type=tenant.course_type, department=k, field_group=v)
+                    for k, v in after.items())
+    await session.flush()
+    return before, after
+
+
+# ───────────── 양식 (11) 공시값 ─────────────
+
+
+def _value_body(row: DisclosureValue) -> dict:
+    return {"title_year": row.title_year, "base_year": row.base_year,
+            **{f: getattr(row, f) for f in DISCLOSURE_FIELDS[row.indicator]},
+            "mismatch_reason": row.mismatch_reason, "source": row.source, "source_file": row.source_file}
+
+
+async def _latest_value(session: AsyncSession, tenant: Tenant, indicator: str) -> DisclosureValue | None:
+    return await session.scalar(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == indicator,
+    ).order_by(DisclosureValue.base_year.desc()).limit(1))
+
+
+async def get_disclosures(session: AsyncSession, tenant: Tenant) -> dict:
+    out = {}
+    for indicator in DISCLOSURE_FIELDS:
+        row = await _latest_value(session, tenant, indicator)
+        out[indicator] = None if row is None else _value_body(row)
+    return out
+
+
+async def put_disclosure(session: AsyncSession, tenant: Tenant, indicator: str, data: dict) -> tuple[dict | None, dict]:
+    """Typed-in 공시값 (source manual). Returns (before, after) for the audit log."""
+    fields = DISCLOSURE_FIELDS[indicator]
+    row = await session.scalar(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == indicator,
+        DisclosureValue.base_year == data["base_year"]))
+    keys = ("title_year", *fields, "mismatch_reason")
+    before = None if row is None else {k: getattr(row, k) for k in keys}
+    if row is None:
+        row = DisclosureValue(tenant_id=tenant.id, course_type=tenant.course_type, indicator=indicator,
+                              base_year=data["base_year"], title_year=data["title_year"])
+        session.add(row)
+    for k in keys:
+        setattr(row, k, data.get(k))
+    row.source, row.source_file = "manual", None
+    await session.flush()
+    return before, {k: data.get(k) for k in keys}
+
+
+async def set_reason(session: AsyncSession, tenant: Tenant, indicator: str, reason: str | None) -> tuple:
+    row = await _latest_value(session, tenant, indicator)
+    if row is None:
+        raise LookupError("공시값이 없습니다")
+    before, row.mismatch_reason = row.mismatch_reason, (reason or "").strip() or None
+    await session.flush()
+    return before, row.mismatch_reason
+
+
+# ───────────── 학교명 매핑 (shared by every school) ─────────────
+
+
+async def _aliases(session: AsyncSession) -> dict[str, str]:
+    return {normalize_school_name(m.alias): normalize_school_name(m.canonical)
+            for m in (await session.scalars(select(SchoolNameMap))).all()}
+
+
+async def get_school_names(session: AsyncSession, tenant: Tenant) -> dict:
+    own = normalize_school_name(tenant.name)
+    rows = (await session.scalars(select(SchoolNameMap).order_by(SchoolNameMap.alias))).all()
+    return {"school": tenant.name,
+            "aliases": [{"alias": m.alias, "note": m.note} for m in rows if normalize_school_name(m.canonical) == own]}
+
+
+async def put_school_names(session: AsyncSession, tenant: Tenant, rows: list[dict]) -> None:
+    """The list is shared, so a school manages only the names that point to its own name."""
+    own = normalize_school_name(tenant.name)
+    existing = (await session.scalars(select(SchoolNameMap))).all()
+    taken = {normalize_school_name(m.alias): m for m in existing if normalize_school_name(m.canonical) != own}
+    for m in existing:
+        if normalize_school_name(m.canonical) == own:
+            await session.delete(m)
+    await session.flush()
+    seen = set()
+    for row in rows:
+        alias = (row.get("alias") or "").strip()
+        key = normalize_school_name(alias)
+        if not alias or key == own or key in seen:
+            continue
+        if key in taken:
+            raise InputError(f"'{alias}'은(는) 다른 학교의 별칭으로 등록되어 있습니다")
+        seen.add(key)
+        session.add(SchoolNameMap(alias=alias, canonical=tenant.name, note=row.get("note")))
+    await session.flush()
+
+
+# ───────────── 공시 파일 가져오기 · 대조 (WO-09) ─────────────
+
+
+async def import_disclosure(session: AsyncSession, tenant: Tenant, file_name: str, content: bytes, *,
+                            school_level: str | None = None, title_year: int | None = None,
+                            school_name: str | None = None) -> DisclosureImport:
+    parsed = parse_disclosure(content, file_name, school_level=school_level, title_year=title_year)
+    allowed = LEVEL_COLUMNS[_school_type(tenant)]
+    if parsed.school_level not in allowed:
+        raise UploadError(f"{LEVEL_LABELS[parsed.school_level]} 파일은 이 학교 유형에 쓰지 않습니다 "
+                          f"({', '.join(LEVEL_LABELS[x] for x in allowed)} 파일을 올려 주세요)")
+    aliases = await _aliases(session)
+
+    def key(name: str) -> str:
+        n = normalize_school_name(name)
+        return aliases.get(n, n)
+
+    target = key(school_name or tenant.name)
+    matched = [r for r in parsed.rows if key(r["school"]) == target]
+    if not matched:
+        near = sorted({r["school"] for r in parsed.rows if target[:2] and target[:2] in r["normalized"]})[:5]
+        hint = f" 비슷한 이름: {', '.join(near)}" if near else ""
+        raise UploadError(f"파일에 '{school_name or tenant.name}' 행이 없습니다. 학교명 매핑을 확인하세요.{hint}")
+    fields = [f for f in matched[0] if f not in ("school", "normalized", "rate")]
+    totals = {f: sum(r[f] or 0 for r in matched) for f in fields}
+    record = DisclosureImport(tenant_id=tenant.id, course_type=tenant.course_type, file_name=file_name[:300],
+                              file_kind=parsed.kind, school_level=parsed.school_level, title_year=parsed.title_year,
+                              base_year=parsed.base_year, totals=totals,
+                              matched_rows=[{k: v for k, v in r.items() if k != "normalized"} for r in matched])
+    session.add(record)
+    await session.flush()
+    await rebuild_value(session, tenant, record)
+    return record
+
+
+async def rebuild_value(session: AsyncSession, tenant: Tenant, newest: DisclosureImport) -> DisclosureValue:
+    """The 공시값 of one (file kind, base year) from the latest import of each level."""
+    kind, base_year = newest.file_kind, newest.base_year
+    imports = (await session.scalars(select(DisclosureImport).where(
+        *_scope(DisclosureImport, tenant), DisclosureImport.file_kind == kind, DisclosureImport.base_year == base_year,
+    ).order_by(DisclosureImport.created_at))).all()
+    latest = {imp.school_level: imp for imp in imports}
+    latest[newest.school_level] = newest  # same-transaction imports share created_at
+    indicator = str(Indicator.LANG_ENROLLED if kind == KIND_LANG else Indicator.DROPOUT)
+    value = await session.scalar(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == indicator,
+        DisclosureValue.base_year == base_year))
+    if value is None:
+        value = DisclosureValue(tenant_id=tenant.id, course_type=tenant.course_type, indicator=indicator,
+                                base_year=base_year, title_year=newest.title_year)
+        session.add(value)
+    if kind == KIND_LANG:
+        columns = LEVEL_COLUMNS[_school_type(tenant)]
+        for f in LANG_VALUE_FIELDS:
+            setattr(value, f, None)
+        for level, imp in latest.items():
+            col = columns.get(level)
+            if col is None:
+                continue
+            for f in LANG_FIELDS:
+                setattr(value, f"{f}_{col}", (getattr(value, f"{f}_{col}") or 0) + imp.totals.get(f, 0))
+    else:
+        value.enrolled = sum(imp.totals.get("enrolled", 0) for imp in latest.values())
+        value.dropped = sum(imp.totals.get("dropped", 0) for imp in latest.values())
+    value.title_year = max(imp.title_year for imp in latest.values())
+    value.source = "import"
+    value.source_file = ", ".join(imp.file_name for imp in latest.values())[:300]
+    await session.flush()
+    return value
+
+
+def import_body(r: DisclosureImport) -> dict:
+    return {"id": str(r.id), "file_name": r.file_name, "file_kind": r.file_kind, "school_level": r.school_level,
+            "title_year": r.title_year, "base_year": r.base_year, "totals": r.totals, "matched_rows": r.matched_rows,
+            "created_at": r.created_at}
+
+
+async def list_imports(session: AsyncSession, tenant: Tenant) -> list[dict]:
+    rows = (await session.scalars(select(DisclosureImport).where(*_scope(DisclosureImport, tenant))
+                                  .order_by(DisclosureImport.created_at.desc()))).all()
+    return [import_body(r) for r in rows]
+
+
+def _item(field: str, label: str, ours, theirs) -> dict:
+    diff = None if ours is None or theirs is None else ours - theirs
+    return {"field": field, "label": label, "settleon": ours, "disclosure": theirs, "diff": diff, "match": diff == 0}
+
+
+async def compare(session: AsyncSession, tenant: Tenant) -> dict:
+    """4-바-1 vs 재학 소명 전 (form cells n1..n6, d1/d2) and 4-바-2 vs the roster recount (WO §4 산출 check)."""
+    rules = await load_ruleset(session, tenant)
+    ctx = context_for(tenant, rules)
+    data = await load_data(session, tenant, rules)
+    out: dict = {}
+
+    lang_key = str(Indicator.LANG_ENROLLED)
+    lang_year = rules.date("LANG_ENR_BASIS_DATE").year if rules.has("LANG_ENR_BASIS_DATE") else None
+    lang = None if lang_year is None else await session.scalar(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == lang_key, DisclosureValue.base_year == lang_year))
+    if lang_year is None:
+        out[lang_key] = {"status": "not_applicable", "items": []}
+    elif lang is None:
+        out[lang_key] = {"status": "missing", "base_year": lang_year, "items": []}
+    else:
+        before = compute_lang_enrolled(data.students, data.scores, data.claims_enrolled, ctx).before
+        labels = {"topik": "TOPIK", "english_track": "영어트랙", "english_country": "영어권", "enrolled": "유학생 수"}
+        cells = {"topik": ("n1", "n2"), "english_track": ("n3", "n4"), "english_country": ("n5", "n6"),
+                 "enrolled": ("d1", "d2")}
+        items = [
+            _item(f"{f}_{col}", f"{labels[f]} · {col_label}", before.cells.get(cell), getattr(lang, f"{f}_{col}"))
+            for f in LANG_FIELDS
+            for col, cell, col_label in zip(("degree", "grad"), cells[f], ("학위과정", "학위과정(대학원)"), strict=True)
+        ]
+        nums = [getattr(lang, f"{f}_{c}") or 0 for f in ("topik", "english_track", "english_country")
+                for c in ("degree", "grad")]
+        theirs = lang_ratio(nums, [lang.enrolled_degree or 0, lang.enrolled_grad or 0])
+        out[lang_key] = {
+            "status": "match" if all(i["match"] for i in items) else "mismatch", "base_year": lang_year,
+            "items": items, "settleon_ratio": format_decimal(before.ratio) if before.ratio is not None else None,
+            "disclosure_ratio": format_decimal(theirs) if theirs is not None else None,
+            "reason": lang.mismatch_reason, "source": lang.source, "source_file": lang.source_file,
+        }
+
+    drop_key = str(Indicator.DROPOUT)
+    if not rules.has("DROPOUT") or not rules.has("DROPOUT_PERIOD", param="basis_date"):
+        out[drop_key] = {"status": "not_applicable", "items": []}
+        return out
+    drop_year = rules.date("DROPOUT_PERIOD", param="basis_date").year
+    drop = await session.scalar(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == drop_key, DisclosureValue.base_year == drop_year))
+    if drop is None:
+        out[drop_key] = {"status": "missing", "base_year": drop_year, "items": []}
+    else:
+        recount = roster_recount(data.students, ctx)
+        items = [_item("enrolled", "재적 (2025.4.1)", recount["enrolled"], drop.enrolled),
+                 _item("dropped", "중도탈락 (2025.3.1~2026.2.28)", recount["dropped"], drop.dropped)]
+        out[drop_key] = {"status": "match" if all(i["match"] for i in items) else "mismatch", "base_year": drop_year,
+                         "items": items, "reason": drop.mismatch_reason, "source": drop.source,
+                         "source_file": drop.source_file}
+    return out

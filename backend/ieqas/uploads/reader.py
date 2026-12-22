@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +30,11 @@ class ParsedRow:
     values: dict
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    part: str = ""  # wide layout: "From" or "To" (one spreadsheet row gives one row per semester)
+
+    @property
+    def label(self) -> str:
+        return f"{self.row_no}행" + (f" ({self.part})" if self.part else "")
 
 
 @dataclass
@@ -87,7 +93,10 @@ def _via_libreoffice(content: bytes, suffix: str) -> list[tuple[str, list[list]]
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / f"upload{suffix}"
         src.write_bytes(content)
-        out = convert([src], Path(tmp) / "out", "csv:Text - txt - csv (StarCalc):44,34,76")
+        try:
+            out = convert([src], Path(tmp) / "out", "csv:Text - txt - csv (StarCalc):44,34,76")
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:  # not a spreadsheet LibreOffice reads either
+            raise UploadError("이 파일을 열 수 없습니다. xlsx 또는 csv로 저장해 다시 올려 주세요") from exc
         return [("csv", _csv_table(out[0].read_bytes()))]
 
 
@@ -153,7 +162,23 @@ def _is_blank(row: list) -> bool:
     return all(v is None or (isinstance(v, str) and not v.strip()) for v in row)
 
 
-def parse_upload(content: bytes, file_name: str, spec: FormSpec, row_limit: int) -> ParsedFile:
+@dataclass
+class Located:
+    """Where a form's header sits in an uploaded file, and how its columns were matched by alias."""
+
+    sheet: str | None
+    table: list[list]
+    header_idx: int  # 0-based row of the header in ``table``
+    mapping: dict[str, int]
+    ignored: list[str]
+
+    @property
+    def headers(self) -> list:
+        return list(self.table[self.header_idx])
+
+
+def locate(content: bytes, file_name: str, spec: FormSpec) -> Located:
+    """Pick the sheet and header row that best match the form (most required columns, then most columns)."""
     candidates = []
     for sheet, table in read_tables(content, file_name):
         found = _find_header(table, spec)
@@ -163,28 +188,72 @@ def parse_upload(content: bytes, file_name: str, spec: FormSpec, row_limit: int)
         raise UploadError(f"양식 ({spec.code}) {spec.title}의 머리글 행을 찾지 못했습니다")
     candidates.sort(key=lambda c: (c[0], c[1]))
     _, _, sheet, table, (header_idx, mapping, ignored) = candidates[0]
-    missing = _required(spec, mapping)
-    if missing:
-        raise UploadError(f"필수 열이 없습니다: {', '.join(missing)}")
+    return Located(sheet, table, header_idx, mapping, ignored)
+
+
+def missing_required(spec: FormSpec, mapping: dict[str, int]) -> list[str]:
+    """Headers of required columns the mapping does not cover."""
+    return _required(spec, mapping)
+
+
+def data_rows(table: list[list], header_idx: int) -> list[tuple[int, list]]:
+    """(spreadsheet row number, cells) below the header, without blank rows and the form's '예시' row."""
+    rows = [(header_idx + 2 + n, row) for n, row in enumerate(table[header_idx + 1:])]
+    rows = [(n, r) for n, r in rows if not _is_blank(r)]
+    return [(n, r) for n, r in rows if not any(str(v).strip().lower() in EXAMPLE_MARKERS for v in r[:2] if v is not None)]
+
+
+def _cell(row: list, idx: int | None):
+    return row[idx] if idx is not None and 0 <= idx < len(row) else None
+
+
+def _blank(value) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _records(rows: list[tuple[int, list]], mapping: dict[str, int], spec: FormSpec) -> list[tuple[int, str, dict]]:
+    """Raw cells per output row: (row number, part, {column key: raw}).
+
+    A wide file (a ``wide_of`` column is mapped) gives one row per semester: the From row reads the normal
+    columns, the To row reads the ``wide_of`` copies where mapped and shares the rest. A semester whose own
+    columns are all empty gives no row (TC-19).
+    """
+    base = [c for c in spec.columns if c.wide_of is None]
+    twins = {c.wide_of: c.key for c in spec.columns if c.wide_of is not None and c.key in mapping}
+    out = []
+    for row_no, row in rows:
+        first = {c.key: _cell(row, mapping.get(c.key)) for c in base}
+        if not twins:
+            out.append((row_no, "", first))
+            continue
+        second = {k: (_cell(row, mapping[twins[k]]) if k in twins else v) for k, v in first.items()}
+        for part, rec in (("From", first), ("To", second)):
+            if not all(_blank(rec[k]) for k in twins):
+                out.append((row_no, part, rec))
+    return out
+
+
+def parse_table(table: list[list], header_idx: int, mapping: dict[str, int], spec: FormSpec,
+                row_limit: int, sheet: str | None = None, ignored: list[str] | None = None) -> ParsedFile:
+    """Parse the rows under ``header_idx`` with the given column mapping ({column key: column index})."""
+    mapping = dict(mapping)
+    legacy_paid = False
     for key, fallback in FALLBACK_COLUMNS.items():
         if key[0] == spec.code and key[1] not in mapping and fallback in mapping:
             mapping[key[1]] = mapping.pop(fallback)
-            mapping["legacy_paid_header"] = -1
+            legacy_paid = True
 
-    data_rows = [(header_idx + 2 + n, row) for n, row in enumerate(table[header_idx + 1:])]  # spreadsheet rows
-    data_rows = [(n, r) for n, r in data_rows if not _is_blank(r)]
-    data_rows = [(n, r) for n, r in data_rows
-                 if not any(str(v).strip().lower() in EXAMPLE_MARKERS for v in r[:2] if v is not None)]
-    if len(data_rows) > row_limit:
-        raise UploadError(f"행이 {len(data_rows):,}개로 한도({row_limit:,}행)를 넘습니다")
+    rows = data_rows(table, header_idx)
+    if len(rows) > row_limit:
+        raise UploadError(f"행이 {len(rows):,}개로 한도({row_limit:,}행)를 넘습니다")
 
     parsed: list[ParsedRow] = []
-    seen: dict[tuple, int] = {}
-    for row_no, row in data_rows:
-        item = ParsedRow(row_no=row_no, values={})
-        for column in spec.columns:
-            idx = mapping.get(column.key)
-            raw = row[idx] if idx is not None and 0 <= idx < len(row) else None
+    seen: dict[tuple, str] = {}
+    columns = [c for c in spec.columns if c.wide_of is None]
+    for row_no, part, raw_values in _records(rows, mapping, spec):
+        item = ParsedRow(row_no=row_no, values={}, part=part)
+        for column in columns:
+            raw = raw_values.get(column.key)
             try:
                 value = column.parse(raw)
             except ValueError as exc:
@@ -193,20 +262,27 @@ def parse_upload(content: bytes, file_name: str, spec: FormSpec, row_limit: int)
             if value is None and column.required and not any(e.startswith(column.header) for e in item.errors):
                 item.errors.append(f"{column.header} 누락")
             item.values[column.key] = value
-        if "legacy_paid_header" in mapping:
+        if legacy_paid:
             item.values["legacy_paid_header"] = True
         if spec.check:
             # A column that failed to parse reads as empty: don't report it a second time as missing.
-            failed = [c.header for c in spec.columns if any(e.startswith(f"{c.header}:") for e in item.errors)]
+            failed = [c.header for c in columns if any(e.startswith(f"{c.header}:") for e in item.errors)]
             item.errors.extend(e for e in spec.check(item.values) if not any(h in e for h in failed))
         if spec.warn:
             item.warnings.extend(spec.warn(item.values))
         if spec.unique and all(item.values.get(k) is not None for k in spec.unique):
             key = tuple(item.values[k] for k in spec.unique)
             if key in seen:
-                item.errors.append(f"중복 행: {seen[key]}행과 같은 {'·'.join(spec.column(k).header for k in spec.unique)}")
+                item.errors.append(f"중복 행: {seen[key]}과 같은 {'·'.join(spec.column(k).header for k in spec.unique)}")
             else:
-                seen[key] = row_no
+                seen[key] = item.label
         parsed.append(item)
-    mapping.pop("legacy_paid_header", None)
-    return ParsedFile(sheet, header_idx + 1, mapping, ignored, parsed)
+    return ParsedFile(sheet, header_idx + 1, mapping, list(ignored or []), parsed)
+
+
+def parse_upload(content: bytes, file_name: str, spec: FormSpec, row_limit: int) -> ParsedFile:
+    found = locate(content, file_name, spec)
+    missing = missing_required(spec, found.mapping)
+    if missing:
+        raise UploadError(f"필수 열이 없습니다: {', '.join(missing)}")
+    return parse_table(found.table, found.header_idx, found.mapping, spec, row_limit, found.sheet, found.ignored)

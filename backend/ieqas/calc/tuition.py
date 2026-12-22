@@ -4,9 +4,14 @@
 each total truncated to 천원. ④⑤⑥ come from form (10), treated the same way. Then the template formula.
 
 Who is counted (T-09): the school type's population (학부 / 전문학사 / 대학원대학 graduate levels), semesters
-2025-2 and 2026-1, fully paid by the semester's basis date, no 휴학·자퇴·환불, one row per student per semester.
+2025-2 and 2026-1, fully paid by the semester's basis date, one row per student per semester.
 Rows marked 소명자 are kept out of 소명 전 and added in 소명 후 (the 소명 waives payment/date rules, not data
 errors or the population).
+
+WO-19 (T-14~T-18): a refund (even partial), or 휴학·자퇴·제적 in the semester by the student's 학적, excludes the
+row; so does a 복학 student whose payment was made before the semester's payment window. Only scholarships not
+marked 지급 미확정 or 결산서 미반영 count. A scholarship above the 고지액 is kept as entered and warned about.
+The roster is listed by semester (25-2 → 26-1), then by row.
 """
 
 from __future__ import annotations
@@ -14,14 +19,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from ieqas.calc.common import NOTE_NEEDS_EVIDENCE, apply_rule, claims_summary, evidence_required, levels
+from ieqas.calc.common import NOTE_NEEDS_EVIDENCE, apply_rule, claims_summary, evidence_required, levels, status_on
 from ieqas.calc.formulas import tuition_ratio
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
 from ieqas.core.decimal_utils import won_to_thousand
-from ieqas.domain import Indicator, ResultStatus, Stage
+from ieqas.core.terms import term_end
+from ieqas.domain import EnrollmentStatus, Indicator, ResultStatus, Stage
 
 PAYMENT_FULL, PAYMENT_SPLIT, PAYMENT_PARTIAL = "완납", "분할", "일부"
 SCHOLARSHIP_EXTERNAL, SCHOLARSHIP_LIVING = "교외", "생활비성"
+# 학적 at the end of the semester that means the semester was not completed (T-14).
+NOT_COMPLETED = {EnrollmentStatus.LEAVE: "휴학", EnrollmentStatus.WITHDRAWN: "자퇴", EnrollmentStatus.EXPELLED: "제적"}
 
 
 @dataclass(frozen=True)
@@ -32,13 +40,18 @@ class TuitionRecordIn:
     billed_amount: int | None
     paid_date: date | None
     payment_method: str | None = PAYMENT_FULL
-    refunded_or_leave: bool = False
+    refunded_or_leave: bool = False  # the old combined 휴학·자퇴·환불 column
     scholarship_amount: int = 0
     scholarship_type: str | None = None
     scholarship_paid_date: date | None = None
     note: str | None = None
     is_claim: bool = False
     claim_evidence: bool = False  # an evidence file attached to this student's 등록금 소명
+    refunded: bool | None = None  # 환불여부 (T-14); None = not entered
+    returned_on: date | None = None  # 복학일 (T-15)
+    scholarship_confirmed: bool | None = None  # 장학금 지급 확정 (T-16); None = not entered
+    scholarship_settled: bool | None = None  # 교비회계 결산서 반영 (T-16); None = not entered
+    paid_amount: int | None = None  # 납부액, when the school's file holds 납부액 instead of 고지액 (U-18)
 
 
 @dataclass(frozen=True)
@@ -60,6 +73,7 @@ class TuitionRow:
     counted_scholarship: int
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    is_claim: bool = False
 
 
 @dataclass
@@ -76,6 +90,7 @@ def classify_records(
     population = levels(rules, "TUITION_POPULATION")
     semesters = rules.items("TUITION_SEMESTERS")
     basis = {s: rules.date("TUITION_BASIS_DATE", variant=ctx.tuition_basis_option, param=s) for s in semesters}
+    pay_window = {s: rules.date("TUITION_PAY_WINDOW_START", param=s) for s in semesters}
     required = evidence_required(rules)
     accepted = set(rules.items("TUITION_SCHOLARSHIP_ACCEPTED"))
 
@@ -93,26 +108,43 @@ def classify_records(
         if rec.semester not in basis:
             hard.append("산출 대상 학기 아님")
         if not rec.billed_amount or rec.billed_amount <= 0:
-            hard.append("고지액 누락")
+            hard.append("고지액 누락 (납부액만 있음: 고지액 필요)" if rec.paid_amount else "고지액 누락")
         key = (rec.student_no, rec.semester)
         if key in seen:
             hard.append("중복 행 (같은 학생·학기)")
         seen.add(key)
 
         cutoff = basis.get(rec.semester)
+        if rec.refunded:
+            soft.append("환불")
         if rec.refunded_or_leave:
             soft.append("휴학·자퇴·환불")
+        end = term_end(rec.semester) if rec.semester in basis else None
+        if student is not None and end is not None:
+            status = status_on(student, end)
+            if status in NOT_COMPLETED:
+                soft.append(f"{NOT_COMPLETED[status]} (학적: 해당 학기 미이수)")
         if rec.payment_method == PAYMENT_PARTIAL:
             soft.append("일부 납부")
         elif rec.paid_date is None:
             soft.append("분할납부 미완료" if rec.payment_method == PAYMENT_SPLIT else "납부일자 누락")
         elif cutoff is not None and rec.paid_date > cutoff:
             soft.append("분할납부 미완료" if rec.payment_method == PAYMENT_SPLIT else "기준일 이후 납부")
+        window = pay_window.get(rec.semester)
+        if rec.returned_on is not None and end is not None and rec.returned_on <= end and rec.paid_date is not None:
+            if window is not None and rec.paid_date < window:
+                soft.append("기준학기 이전 납부 후 복학")
 
         counted_scholarship = 0
         amount = rec.scholarship_amount or 0
+        if amount > 0 and rec.billed_amount and amount > rec.billed_amount:
+            warnings.append("장학금이 고지액보다 많음: 보정하지 않고 입력값대로 반영")
         if amount > 0:
-            if rec.scholarship_type in accepted:
+            if rec.scholarship_type in accepted and rec.scholarship_confirmed is False:
+                warnings.append("지급 미확정 장학금 제외")
+            elif rec.scholarship_type in accepted and rec.scholarship_settled is False:
+                warnings.append("결산서 미반영 장학금 제외")
+            elif rec.scholarship_type in accepted:
                 counted_scholarship = amount
                 if rec.scholarship_paid_date is None:
                     warnings.append("장학금 입금일자 누락")
@@ -147,9 +179,16 @@ def classify_records(
                 counted_scholarship=counted_scholarship,
                 reasons=reasons,
                 warnings=warnings,
+                is_claim=rec.is_claim,
             )
         )
     return rows
+
+
+def roster_order(rows: list[TuitionRow], ctx: CalcContext) -> list[TuitionRow]:
+    """The form's 명단 order (T-17): semesters as the rules list them (25-2 → 26-1), then the upload row."""
+    order = {s: i for i, s in enumerate(ctx.rules.items("TUITION_SEMESTERS"))}
+    return sorted(rows, key=lambda r: (order.get(r.semester, len(order)), r.semester, r.row_no))
 
 
 def _value(stage: str, rows: list[TuitionRow], domestic: list[DomesticIn], ctx: CalcContext,
@@ -198,7 +237,7 @@ def compute_tuition(
     before = _value(Stage.BEFORE, rows, domestic, ctx, status_override)
     after = _value(Stage.AFTER, rows, domestic, ctx, status_override)
     claimed = {r.student_no: r for r in records if r.is_claim}
-    counted = {r.student_no for r, row in zip(records, rows, strict=True) if r.is_claim and row.included_after}
+    counted = {row.student_no for row in rows if row.is_claim and row.included_after}
     after.detail["claims"] = claims_summary(len(claimed), len(counted),
                                             sum(1 for no in counted if not claimed[no].claim_evidence))
     if status_override == ResultStatus.MISSING_INPUT:
@@ -208,4 +247,4 @@ def compute_tuition(
         for v in (before, after):
             v.judgment = None
             v.warnings.append("유학생이 대학원 과정에만 있어 등록금 지표를 제외합니다 (전략·선발 영역은 2개 모두 충족 필요)")
-    return TuitionOutcome(before=before, after=after, rows=rows)
+    return TuitionOutcome(before=before, after=after, rows=roster_order(rows, ctx))

@@ -40,6 +40,8 @@ class UploadBatch(Base, CreatedAtMixin):
     total_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     success_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     error_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    # IEQAS v2.3 (migration 0030): form code, upload options, warning / excluded counts, 집계 대조.
+    meta: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

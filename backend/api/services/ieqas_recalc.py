@@ -92,6 +92,28 @@ def _row_nos(rows) -> list[int]:
     return [r.row_no if r.row_no is not None else i for i, r in enumerate(rows, start=1)]
 
 
+async def load_students(session: AsyncSession, tenant: Tenant) -> dict[str, StudentIn]:
+    """Form (1) as core inputs; an empty 계열 is filled from the 학과 → 계열 map (#53)."""
+    course = tenant.course_type
+    dept_map = dict((await session.execute(select(DeptFieldMap.department, DeptFieldMap.field_group).where(
+        DeptFieldMap.tenant_id == tenant.id, DeptFieldMap.course_type == course))).all())
+    students = (await session.scalars(select(Student).where(
+        Student.tenant_id == tenant.id, Student.course_type == course).order_by(Student.student_no))).all()
+    return {
+        s.student_no: StudentIn(
+            student_no=s.student_no, name=s.name, nationality=s.nationality or "", department=s.department or "",
+            field_group=s.field_group or dept_map.get(s.department or "", ""),
+            program_level=_core(vocab.DEGREE_PROGRAM, s.degree_program),
+            admission_kind=_core(vocab.ADMISSION_KIND, s.admission_kind),
+            admission_term=s.admission_term, admission_date=s.admission_date,
+            entry_track=_core(vocab.ENTRY_TRACK, s.entry_track),
+            enrollment_status=_core(vocab.ACADEMIC_STATUS, s.academic_status),
+            status_changed_on=s.status_changed_on, english_country=s.english_country,
+        )
+        for s in students
+    }
+
+
 async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> TenantData:
     tid, course = tenant.id, tenant.course_type
 
@@ -103,25 +125,21 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
 
     data = TenantData(video30_text=tenant.video30_rule_text)
     data.evidence = {(f.indicator, f.student_no) for f in await rows(ClaimEvidenceFile, ClaimEvidenceFile.course_type == course)}
-
-    dept_map = {m.department: m.field_group for m in await rows(DeptFieldMap, DeptFieldMap.course_type == course)}
-    for s in await rows(Student, Student.course_type == course, order=(Student.student_no,)):
-        data.students[s.student_no] = StudentIn(
-            student_no=s.student_no, name=s.name, nationality=s.nationality or "", department=s.department or "",
-            field_group=s.field_group or dept_map.get(s.department or "", ""),
-            program_level=_core(vocab.DEGREE_PROGRAM, s.degree_program),
-            admission_kind=_core(vocab.ADMISSION_KIND, s.admission_kind),
-            admission_term=s.admission_term, admission_date=s.admission_date,
-            entry_track=_core(vocab.ENTRY_TRACK, s.entry_track),
-            enrollment_status=_core(vocab.ACADEMIC_STATUS, s.academic_status),
-            status_changed_on=s.status_changed_on, english_country=s.english_country,
-        )
+    data.students = await load_students(session, tenant)
 
     tuition = await rows(TuitionRecord, order=by_row(TuitionRecord))
     data.tuition = [
-        TuitionRecordIn(no, r.student_no, r.semester or "", r.billed_amount, r.paid_date, r.payment_method,
-                        r.refunded_or_leave, int(r.scholarship or 0), r.scholarship_type, r.scholarship_paid_date,
-                        r.note, r.is_claim, (Indicator.TUITION, r.student_no) in data.evidence)
+        TuitionRecordIn(
+            row_no=no, student_no=r.student_no, semester=r.semester or "", billed_amount=r.billed_amount,
+            paid_date=r.paid_date, payment_method=r.payment_method, refunded_or_leave=r.refunded_or_leave,
+            scholarship_amount=int(r.scholarship or 0), scholarship_type=r.scholarship_type,
+            scholarship_paid_date=r.scholarship_paid_date, note=r.note, is_claim=r.is_claim,
+            claim_evidence=(Indicator.TUITION, r.student_no) in data.evidence,
+            refunded=r.refunded, returned_on=r.returned_on, scholarship_confirmed=r.scholarship_confirmed,
+            scholarship_settled=r.scholarship_settled,
+            # 납입액 / 납부액 (U-18); only shown when 고지액 is missing
+            paid_amount=int(r.tuition_paid) if r.tuition_paid else None,
+        )
         for no, r in zip(_row_nos(tuition), tuition)
     ]
     data.domestic = [

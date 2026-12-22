@@ -125,5 +125,14 @@ def test_every_template_reads_back(code: str) -> None:
     from ieqas.uploads.templates import template_workbook
 
     parsed = parse_upload(template_workbook(code), f"form{code}.xlsx", FORMS[code], row_limit=100)
-    assert set(parsed.mapping) == {c.key for c in FORMS[code].columns}
+    assert set(parsed.mapping) == {c.key for c in FORMS[code].columns if c.in_template}
     assert parsed.rows == []  # the 예시 row is skipped
+
+
+@pytest.mark.parametrize("name", ["broken.xlsx", "broken.xls"])
+def test_unreadable_file_is_an_upload_error(name: str) -> None:
+    """Not a spreadsheet: the user gets a message, not a server error (LibreOffice may read it as text)."""
+    from ieqas.uploads.reader import UploadError
+
+    with pytest.raises(UploadError, match="열 수 없습니다|머리글 행을 찾지 못했습니다"):
+        parse_upload(b"not a spreadsheet", name, FORMS["6"], 100)

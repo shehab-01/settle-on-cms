@@ -5,9 +5,15 @@ import type { AxiosRequestConfig } from "axios";
  * Upload service — talks to the FastAPI upload pipeline. These endpoints exist
  * and are proven, so there is NO USE_MOCK branch here (unlike read services).
  *
- *   validate → POST /uploads/{slug}/validate  (preview: counts + row errors)
- *   commit   → POST /uploads/{slug}/commit    (upsert-by-학번 + recalc)
+ *   forms    → GET  /uploads/forms             (official v2.3 forms: columns, wide columns)
+ *   template → GET  /uploads/{slug}/template   (blank official form, xlsx)
+ *   validate → POST /uploads/{slug}/validate  (preview: counts, row results, 집계 대조, mapping)
+ *   errors   → POST /uploads/{slug}/errors    (오류 행 내려받기, xlsx)
+ *   commit   → POST /uploads/{slug}/commit    (replace the form's data + v2.3 recalc)
  *   history  → GET  /uploads/history
+ *
+ * Every slug but "visa" is an official form (1)(2)(4)–(9) of IEQAS v2.3; "visa" keeps the old merge upload,
+ * whose responses lack the official-only fields (marked optional below).
  *
  * The template dropdown on the screen uses UPLOAD_TYPES (index-ordered). The
  * backend keys on slugs, so index i in UPLOAD_TYPES maps to UPLOAD_SLUGS[i].
@@ -20,7 +26,7 @@ export const UPLOAD_SLUGS = [
   "illegal-stay", // (5) 불법체류 확인
   "tuition", // (6) 등록금·장학금
   "law-education", // (7) 한국법령교육 이수
-  "dropout", // (8) 중도탈락 현황
+  "dropout", // (8) 중도탈락 소명자
   "law-session", // (9) 한국법령교육 운영현황 (차수·필수주제)
 ] as const;
 
@@ -28,6 +34,34 @@ export type UploadSlug = (typeof UPLOAD_SLUGS)[number];
 
 export function slugForIndex(index: number): UploadSlug | undefined {
   return UPLOAD_SLUGS[index];
+}
+
+/** Slugs of the official v2.3 forms (all but the visa upload). */
+export function isOfficialSlug(slug: string): boolean {
+  return slug !== "visa";
+}
+
+export type OfficialFormColumn = {
+  key: string;
+  header: string;
+  required: boolean;
+  help: string;
+  choices: string[];
+};
+
+export type OfficialForm = {
+  code: string;
+  slug: UploadSlug;
+  title: string;
+  description: string;
+  columns: OfficialFormColumn[];
+  wide_columns: { key: string; header: string; of: string }[];
+  amount_basis: boolean;
+};
+
+export async function getOfficialForms(): Promise<OfficialForm[]> {
+  const res = await axiosInstance.get<OfficialForm[]>("/uploads/forms");
+  return res.data;
 }
 
 export type ValidateError = { row: number; field: string; message: string };
@@ -51,19 +85,63 @@ export type MappingBlock = {
   profile_applied: boolean;
   columns: MappingColumn[];
   fields: MappingField[];
+  /** official forms: the file is read with two semesters per row (To-학기 columns mapped) */
+  wide?: boolean;
 };
 
 /** field -> column index (null = explicitly unmapped). */
 export type ColumnMapping = Record<string, number | null>;
+
+export type RowResult = "정상" | "경고" | "오류" | "집계 제외" | "소명자";
+
+export type ValidatedRow = {
+  row: number;
+  label: string;
+  result: RowResult;
+  cells: Record<string, string | null>;
+  messages: string[];
+};
+
+export type AggregateItem = {
+  key: string;
+  label: string;
+  entered: number | null;
+  computed: number;
+  diff: number | null;
+};
+
+/** 집계 대조: the school's own totals against the roster recount (forms 6 and 7). */
+export type AggregateBlock = {
+  items: AggregateItem[];
+  differences: number;
+  reason: string | null;
+  entered: boolean;
+};
+
+export type AmountBasis = "billed" | "paid";
+
+export type UploadOptions = { amount_basis?: AmountBasis };
 
 export type ValidateResult = {
   template: string;
   total: number;
   valid: number;
   error: number;
-  preview: { insert: number; update: number };
+  preview: { insert: number; update: number; delete?: number };
   errors: ValidateError[];
   mapping: MappingBlock;
+  // official forms only
+  form?: string;
+  title?: string;
+  warning?: number;
+  excluded?: number;
+  columns?: { key: string; header: string }[];
+  rows?: ValidatedRow[];
+  notices?: string[];
+  aggregate?: AggregateBlock | null;
+  options?: UploadOptions;
+  can_confirm?: boolean;
+  blockers?: string[];
 };
 
 export type RecalcSub = {
@@ -85,6 +163,9 @@ export type RecalcBlock = {
   sub_results?: RecalcSub[];
 };
 
+/** The v2.3 recalculation run after a confirm (see api/services/ieqas_recalc.recalculate_quietly). */
+export type IeqasRecalc = { ok: boolean; verdict?: string; label?: string; error?: string };
+
 export type CommitResult = {
   batch_id: string;
   type: string;
@@ -94,6 +175,10 @@ export type CommitResult = {
   success: string;
   error: string;
   recalc: RecalcBlock | null;
+  // official forms only
+  form?: string;
+  replaced?: { insert: number; update: number; delete: number };
+  ieqas?: IeqasRecalc;
 };
 
 export type UploadHistoryRow = {
@@ -115,30 +200,46 @@ function multipartConfig(): AxiosRequestConfig {
   return { headers: { "Content-Type": undefined } as unknown as Record<string, string> };
 }
 
-function fileForm(file: File, mapping?: ColumnMapping | null): FormData {
+/** What validate, commit and the error-row download send besides the file. */
+export type UploadRequest = {
+  mapping?: ColumnMapping | null;
+  options?: UploadOptions;
+  /** 집계 대조: the school's own values by item key (empty = not entered) */
+  aggregate?: Record<string, number | null>;
+  aggregateReason?: string;
+};
+
+function fileForm(file: File, req: UploadRequest = {}): FormData {
   const fd = new FormData();
   fd.append("file", file);
-  if (mapping && Object.keys(mapping).length > 0) {
-    fd.append("mapping", JSON.stringify(mapping));
+  if (req.mapping && Object.keys(req.mapping).length > 0) {
+    fd.append("mapping", JSON.stringify(req.mapping));
   }
+  if (req.options && Object.keys(req.options).length > 0) {
+    fd.append("options", JSON.stringify(req.options));
+  }
+  const entered = Object.fromEntries(
+    Object.entries(req.aggregate ?? {}).filter(([, v]) => v !== null && !Number.isNaN(v)),
+  );
+  if (Object.keys(entered).length > 0) fd.append("aggregate", JSON.stringify(entered));
+  if (req.aggregateReason?.trim()) fd.append("aggregate_reason", req.aggregateReason.trim());
   return fd;
 }
 
 export async function validateUpload(
   slug: string,
   file: File,
-  mapping?: ColumnMapping | null,
+  req: UploadRequest = {},
 ): Promise<ValidateResult> {
   const res = await axiosInstance.post<ValidateResult>(
     `/uploads/${slug}/validate`,
-    fileForm(file, mapping),
+    fileForm(file, req),
     multipartConfig(),
   );
   return res.data;
 }
 
-export type CommitOptions = {
-  mapping?: ColumnMapping | null;
+export type CommitOptions = UploadRequest & {
   saveMapping?: boolean;
   mappingName?: string;
 };
@@ -148,7 +249,7 @@ export async function commitUpload(
   file: File,
   options: CommitOptions = {},
 ): Promise<CommitResult> {
-  const fd = fileForm(file, options.mapping);
+  const fd = fileForm(file, options);
   if (options.saveMapping) {
     fd.append("save_mapping", "true");
     if (options.mappingName) fd.append("mapping_name", options.mappingName);
@@ -159,6 +260,37 @@ export async function commitUpload(
     multipartConfig(),
   );
   return res.data;
+}
+
+function saveBlob(data: Blob, fileName: string) {
+  const url = URL.createObjectURL(data);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** The blank official form, generated by the server from the form definition. */
+export async function downloadTemplate(slug: string, fileName: string): Promise<void> {
+  const res = await axiosInstance.get<Blob>(`/uploads/${slug}/template`, { responseType: "blob" });
+  saveBlob(res.data, fileName);
+}
+
+/** 오류 행 내려받기: the file's error rows, as uploaded, with the messages. */
+export async function downloadErrorRows(
+  slug: string,
+  file: File,
+  req: UploadRequest,
+  fileName: string,
+): Promise<void> {
+  const res = await axiosInstance.post<Blob>(`/uploads/${slug}/errors`, fileForm(file, req), {
+    ...multipartConfig(),
+    responseType: "blob",
+  });
+  saveBlob(res.data, fileName);
 }
 
 export async function getUploadHistory(): Promise<UploadHistoryRow[]> {

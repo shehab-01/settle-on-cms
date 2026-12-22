@@ -33,6 +33,16 @@ def term_start(term: str | None) -> date | None:
     return date(int(year), 3 if half == "1" else 9, 1)
 
 
+def term_end(term: str | None) -> date | None:
+    """Nominal last day of a term: 1학기 = August 31, 2학기 = the last day of February of the next year."""
+    if not term:
+        return None
+    year, half = (int(p) for p in term.split("-"))
+    if half == 1:
+        return date(year, 8, 31)
+    return date(year + 1, 2, calendar.monthrange(year + 1, 2)[1])
+
+
 def months_before(day: date, months: int) -> date:
     """The same day ``months`` calendar months earlier (clamped to the month's last day)."""
     index = day.year * 12 + day.month - 1 - months

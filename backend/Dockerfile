@@ -6,8 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# libreoffice-calc-nogui: IEQAS uploads read .xls and files openpyxl rejects (대학알리미 exports) by converting
+# them to csv (ieqas/tools/libreoffice.py).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    libreoffice-calc-nogui \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

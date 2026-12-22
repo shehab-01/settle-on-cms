@@ -89,8 +89,9 @@ def test_tc01_scholarship_types() -> None:
     assert [rows[i].counted_scholarship for i in range(1, 6)] == [1_000_000, 0, 0, 5_000_000, 5_000_000]
     assert rows[2].warnings == ["교외 장학금 제외"]
     assert rows[3].warnings == ["생활비성 지원 제외"]
-    assert rows[4].warnings == ["기준일 이후 장학금 입금: 비고에 지연사유 필요"]  # scholarship > tuition kept as is
-    assert rows[5].warnings == []
+    # scholarship > tuition: kept as is, with the T-18 warning
+    assert rows[4].warnings == ["장학금이 고지액보다 많음: 보정하지 않고 입력값대로 반영", "기준일 이후 장학금 입금: 비고에 지연사유 필요"]
+    assert rows[5].warnings == ["장학금이 고지액보다 많음: 보정하지 않고 입력값대로 반영"]  # 지연사유 given
 
 
 def test_tc01_unknown_student_and_claims() -> None:

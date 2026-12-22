@@ -275,8 +275,10 @@ class LawEducationCompletion(Base, CreatedAtMixin):
     note: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
+        # one row per student per 프로그램ID (form 7)
         UniqueConstraint(
-            "tenant_id", "student_no", name="uq_lawedu_tenant_student"
+            "tenant_id", "student_no", "session_no", name="uq_lawedu_tenant_student_session",
+            postgresql_nulls_not_distinct=True,
         ),
         ForeignKeyConstraint(
             ["tenant_id", "student_no"],
@@ -363,10 +365,17 @@ class TuitionRecord(Base, CreatedAtMixin):
     is_claim: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )  # 비고 '소명자'
+    # WO-19 (migration 0030); NULL = not entered.
+    refunded: Mapped[bool | None] = mapped_column(Boolean)               # 환불여부 (T-14)
+    returned_on: Mapped[date | None] = mapped_column(Date)               # 복학일 (T-15)
+    scholarship_confirmed: Mapped[bool | None] = mapped_column(Boolean)  # 장학금 지급 확정 (T-16)
+    scholarship_settled: Mapped[bool | None] = mapped_column(Boolean)    # 교비회계 결산서 반영 (T-16)
 
     __table_args__ = (
+        # one row per student per semester (form 6); a row without 학기 stays one per student
         UniqueConstraint(
-            "tenant_id", "student_no", name="uq_tuition_tenant_student"
+            "tenant_id", "student_no", "semester", name="uq_tuition_tenant_student_semester",
+            postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint("billed_amount >= 0", name="ck_tuition_billed_nonneg"),
         ForeignKeyConstraint(

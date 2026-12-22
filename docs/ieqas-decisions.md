@@ -40,7 +40,7 @@ unless marked. The engine itself was ported into `backend/ieqas/` (see its READM
 | # | Topic | Decision |
 |---|---|---|
 | 52 | Where the code sits | The pure half of NRF's recalc service is `ieqas/pipeline.py` (`TenantData`, `calculate`, JSON helpers). `api/services/ieqas_recalc.py` loads the CMS rows into `TenantData`, builds the `CalcContext` from the school's settings and stores the results. Rules are the national rows for the school's 평가연도 and course plus its own overrides; only 2026 is seeded, so another year reports "no rule" instead of guessing. |
-| 53 | Rows stored before v2.3 (WO-15) | Loaded as they are, nothing inferred: a 등록금 row without 고지액 is excluded with the reason "고지액 누락" (납입액 is not 고지액); `admission_ym` is not turned into 입학학기, so without 입학구분/입학학기 nobody counts as 신입 (as NRF #33); rows without a form row number are numbered in stored order. Form (9) sessions: name falls back to 주제, minutes to 교육시간 × 60, and a session without a date is left out (it cannot be placed in the 교육기간). Only confirmed 불법체류 rows count. `topik_scores` is not read by v2.3: form (2) writes `language_scores` from Phase 3. An empty 계열 is filled from the 학과 → 계열 map at calculation time. |
+| 53 | Rows stored before v2.3 (WO-15) | Loaded as they are, nothing inferred: a 등록금 row without 고지액 is excluded with the reason "고지액 누락" (납입액 is not 고지액; since #60 the reason reads "고지액 누락 (납부액만 있음: 고지액 필요)" when only 납부액 is stored); `admission_ym` is not turned into 입학학기, so without 입학구분/입학학기 nobody counts as 신입 (as NRF #33); rows without a form row number are numbered in stored order. Form (9) sessions: name falls back to 주제, minutes to 교육시간 × 60, and a session without a date is left out (it cannot be placed in the 교육기간). Only confirmed 불법체류 rows count. `topik_scores` is not read by v2.3: form (2) writes `language_scores` from Phase 3. An empty 계열 is filled from the 학과 → 계열 map at calculation time. |
 | 54 | When it runs | After every upload confirm (any form: the roster feeds every indicator), settings save, student-record edit and POST /admin/recalc-all, after the old recalc and in its own savepoint. A v2.3 failure is logged and returned as `"ieqas": {"ok": false, "error": …}`; it never undoes the upload or edit. Each run replaces the school's stage rows and verdict for that year. |
 | 55 | Results API | `GET /ieqas/verdict`, `POST /ieqas/recalculate`, `GET /ieqas/indicators` (stored before/after per indicator), `GET /ieqas/indicators/{key}` (row-level reasons, computed on demand), in NRF's response shape so its screens port directly (Phase 4). A school with no stored verdict is calculated on first read. |
 | 56 | `passed` on v2.3 rows | Set from the judgment (충족·부실 아님 = true, 미충족·부실 = false, none = null), so a reader that only knows `passed` reads a stage row correctly. |
@@ -122,15 +122,47 @@ unless marked. The engine itself was ported into `backend/ieqas/` (see its READM
 | 35 | Who sees what | Roles `school` (own school only, no school picker; another school's id gets 403) and `admin` (every school, 계정 관리, adds schools, edits the shared school-name aliases). |
 | 36 | Accounts | No sign-up. Admins create accounts (`/admin/users`, or `python -m app.tools.create_user` (settleon-NRF) for the first admin). New and reset accounts get a 12-character temporary password shown once; it must be changed before any data is shown. Passwords: 10+ characters, not the email. Five failed logins lock the account for 15 minutes. Admins cannot deactivate or demote themselves. |
 
+## Revision 2 of the WO (2026-12-22)
+
+The CEO's final WO (`작업지시서 v2.3.docx`, "개정 2") adds WO-17~20, TC-17~21, U-17/U-18, the §7 screen table and
+§9–10 (the 12-21 PDF stopped at §8). Wireframe v2 (12 screens) replaces v1. 매핑표 v1.2 adds an 입력 경로 column and
+fields T-14~18, X-01~05; no rule changed, so the 2026 seed stands. The CEO was away: the user approved going ahead
+with the defaults below, to be changed if the CEO disagrees.
+
+| # | Topic | Decision |
+|---|---|---|
+| 57 | Screens edited in place | Existing CMS pages keep their menu entries and URLs; only the inside changes, to the form's three blocks (소명 전 / 소명 후 / 세부현황 명단) plus a "SettleOn 확인" box. "5개 지표 종합" (`/dashboard/indicators`) becomes "트랙별 종합 판정" with 신규 / 모니터링 / 실태조사 tabs: the school's own track opens, the other two are previews. 불법체류율 keeps its page, labelled 참고용, with thresholds from `rule_configs`. The /100 score and /20 bars go (#37). |
+| 58 | New menu items | 소명 입력 and 공시 대조 have no CMS page, so both are added under 인증관리, as the wireframe's menu shows, ported from settleon-NRF `/claims` and `/disclosures`. Form (10) 내국인 집계, the 학과 → 계열 map and 서식 검증 (WO-10) go inside the settings and upload pages, not the menu. |
+| 59 | Language 신입 / 재학 | Still one menu item; 신입 and 재학 are tabs on `/dashboard/language`. |
+| 60 | 고지액 or 납부액 (U-18) | At upload the school says which one its tuition column holds. With 납부액 the rows load but 등록금 is 확정 불가 ("고지액 필요") until 고지액 is given; nothing is back-calculated. |
+| 61 | 집계 대조 입력값 | The school's own ①~③ (and the 법령교육 table) are typed in the upload step, or filled from its 02 workbook when it uploads one. Differences are shown with a reason field. |
+| 62 | Wide semester layout (U-17, X-02) | Built from WO §6: a row holds a From 학기 and a To 학기, each with 등록금, 납부일자, 장학금액, 입금일자. Each semester with data becomes one row; an empty one makes none. The real 호남대 header names are unknown, so the columns come through the column mapping; to be checked against 호남대's header row. |
+| 63 | Saved column mappings (X-01) | The CMS's existing `upload_mapping_profiles` (per school, form and header fingerprint, applied automatically) carries over to the v2.3 forms; NRF had none. |
+
+## Uploads and inputs (Phase 3, 2026-12-22)
+
+| # | Topic | Decision |
+|---|---|---|
+| 64 | Form (8) | Holds 소명자 only (C-1), stored as `exemption_records` (indicator `dropout`, source `upload`). Uploads no longer write the old `dropout_records`; the 중도탈락 page reads form (1) 학적 from Phase 5. |
+| 65 | Old indicator results | v2.3 uploads do not run the old per-indicator recalculation (`indicator_results` with stage NULL). Those rows go stale until Phase 5 replaces the old screens. The v2.3 result recalculates on every confirm. |
+| 66 | Confirm replaces (WO-02) | Confirm replaces the form's data for the school. Form (1) is applied in place by 학번: students keep their ids, so CMS records (visa, counseling, …) stay. Students missing from the file are deleted with their records, and the preview gives the count first. Form (1) takes optional CMS columns (전공, 학년, 비자유형, 지도교수, 담당자, 이메일, 연락처, 비고) that overwrite only when the file has them. Forms (2) and (8) also replace 소명 rows typed on screen (the preview says how many); evidence files stay. Form (3) 체류만료일·비자 keeps the old merge upload. |
+| 67 | Row checks and confirm | 학번 not in form (1): error for forms (2)(4)(5)(6)(7), whose tables reference students; warning for (8). 프로그램ID not in (9): error for (7). Text longer than its column: row error. Confirm is blocked while a row has an error, a required column is unmapped, or 집계 differences have no reason. 집계 입력값 are typed in the upload step for now; filling them from the 02 workbook comes with 서식 검증 (Phase 6). 오류 행 내려받기 gives the error rows as uploaded, with the messages. |
+| 68 | T-14 휴학·자퇴 | A tuition row is excluded when the student's 학적 at the end of that semester (1학기 → 8.31, 2학기 → end of February) is 휴학, 자퇴 or 제적, from form (1) 학적 and 학적변동일. The old combined '휴학·자퇴·환불' column still reads, as before. 환불 is its own column. |
+| 69 | T-15 복학자 | Excluded when 복학일 ≤ the semester end and 납부일 is before that semester's payment window. Window start = 3 months before the semester (2025-2: 2025-06-01, 2026-1: 2025-12-01), seeded as the 임시 rule `TUITION_PAY_WINDOW_START`, to confirm with 재단. |
+| 70 | T-16~18 | A scholarship with 지급확정 N or 결산서 반영 N counts 0, with a warning; blank counts (older files have no such columns). Rows are listed by semester, then form row (T-17). A scholarship larger than 고지액 counts as entered, with a warning (T-18). |
+| 71 | Keys | Form (6) is one row per (학번, 학기) and form (7) one per (학번, 프로그램ID) (migration 0030). Downgrading keeps each student's first row. |
+| 72 | 학교명 별칭 | Used to find the school in 공시 files. The table is shared by all schools, so a school admin edits only the aliases that point to the school's own name. |
+| 73 | Forms (10), (11), 학과 → 계열 | Available as API under `/ieqas/...` now; screens come in Phase 6. Any active user of the school can edit them, as with the school settings. Every change is audited and recalculates. 학과 → 계열 fills an empty 계열 at calculation time; students are not changed. |
+
 ## Open items (not blocking)
 
-- TC-01..TC-11 are cited in the WO but not defined anywhere; SettleOn's own tests carry those ids.
-- WO says 11 P0 tasks; its table lists 10 (WO-01..07, 09, 11, 16).
+- TC-01~21 are now defined in WO §9; Phase 4 maps every one to a test.
 - WO-09 parser has no sample 대학알리미 files and no 17-campus name list; it is tested with synthetic files only.
   4-바-2 총계(A) (dropout tier, U-05) is a settings field.
 - WO-16 needs a pilot school's data. Run its uploads, then `template_check --tenant <id> --school-file <their 02>` or
   the 서식 검증 screen.
 - Login is email + password (#34). No email sending yet, so there is no "forgot password" link; an admin resets it.
-- 등록금 and 법령교육 소명 are marked in forms (6)/(7) (비고 '소명'); the 소명 screen shows them read-only and takes their evidence.
+- 등록금 and 법령교육 소명 are marked in forms (6)/(7) (비고 '소명'); in NRF the 소명 screen shows them read-only and
+  takes their evidence. The CMS port makes them editable on screen too (Phase 6).
 - 재학 enrolled = status 재학 on the basis date (휴학 excluded). 4-바-1 재적 scope is unconfirmed (U-16); a
   mismatch with 공시 raises a warning.

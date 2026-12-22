@@ -1,9 +1,18 @@
 """Upload endpoints.
 
-POST /uploads/{template}/validate — preview: counts, per-row errors, insert/update,
-                                    plus the column-mapping payload for the UI.
-POST /uploads/{template}/commit   — upsert by 학번, batch + audit, recalc if applicable.
+GET  /uploads/forms               — the official v2.3 forms (1)(2)(4)–(9): columns, wide columns, options.
+GET  /uploads/{template}/template — blank official form (xlsx) with a guide sheet.
+POST /uploads/{template}/validate — preview: counts, per-row results and errors, insert/update/delete,
+                                    집계 대조, plus the column-mapping payload for the UI.
+POST /uploads/{template}/errors   — the file's error rows as xlsx, with the messages (오류 행 내려받기).
+POST /uploads/{template}/commit   — confirm: replaces the form's data (form 1: in place by 학번), batch + audit,
+                                    v2.3 recalculation.
 GET  /uploads/history             — UploadHistory[] for the 업로드 이력 list.
+
+``template`` is the wizard slug (student-info, topik, attendance, illegal-stay, tuition, law-education,
+dropout, law-session for the official forms; visa keeps the old merge upload of api/services/upload.py).
+Official forms also take ``options`` (JSON, {"amount_basis": "billed"|"paid"} for tuition — U-18),
+``aggregate`` (JSON, the school's own 집계셀 values) and ``aggregate_reason``.
 
 Both validate and commit accept an optional `mapping` form field: a JSON object
 {field: column index | null} that overrides header-alias matching (null = unmap).
@@ -14,18 +23,22 @@ docs/upload-mapping.md.
 """
 
 import json
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
 from api.schemas import UploadHistory
+from api.services import ieqas_upload as official
 from api.services.upload import analyze, commit_records, save_mapping_profile
 from api.services.upload_schemas import resolve_spec
 from database import get_db
-from models.foundation import User
+from models.foundation import Tenant, User
 from models.operations import UploadBatch
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
@@ -49,6 +62,88 @@ def _require_spec(template: str):
     if spec is None:
         raise HTTPException(status_code=404, detail=f"unknown template '{template}'")
     return spec
+
+
+def _json_object(raw: str | None, name: str) -> dict | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail=f"{name} is not valid JSON: {exc}")
+    if not isinstance(obj, dict):
+        raise HTTPException(status_code=400, detail=f"{name} must be a JSON object")
+    return obj
+
+
+def _parse_aggregate(raw: str | None) -> dict[str, int] | None:
+    obj = _json_object(raw, "aggregate")
+    if obj is None:
+        return None
+    out = {}
+    for k, v in obj.items():
+        if v is None or v == "":
+            continue
+        try:
+            out[str(k)] = int(str(v).replace(",", ""))
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"집계 값은 정수입니다: {k}") from None
+    return out
+
+
+async def _tenant(session: AsyncSession, tenant_id) -> Tenant:
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="학교를 찾을 수 없습니다")
+    return tenant
+
+
+async def _official_analysis(form, file: UploadFile, mapping, options, aggregate, aggregate_reason,
+                             session: AsyncSession, tenant_id) -> "official.Analysis":
+    tenant = await _tenant(session, tenant_id)
+    data = await file.read()
+    try:
+        return await official.analyze(
+            session, tenant, form, data, file.filename or "upload.xlsx", mapping=_parse_mapping(mapping),
+            options=_json_object(options, "options"), aggregate=_parse_aggregate(aggregate),
+            aggregate_reason=aggregate_reason,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _xlsx(content: bytes, file_name: str) -> Response:
+    return Response(content, media_type=XLSX, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(file_name)}"})
+
+
+@router.get("/forms")
+async def official_forms(_user: User = Depends(require_active)):
+    return official.describe_forms()
+
+
+@router.get("/{template}/template")
+async def official_template(template: str, _user: User = Depends(require_active)):
+    form = official.official_form(template)
+    if form is None:
+        raise HTTPException(status_code=404, detail=f"no official form for '{template}'")
+    return _xlsx(official.template_bytes(form), f"양식{form.code}_{form.spec.title}.xlsx")
+
+
+@router.post("/{template}/errors")
+async def official_error_rows(
+    template: str,
+    file: UploadFile = File(...),
+    mapping: str | None = Form(None),
+    options: str | None = Form(None),
+    session: AsyncSession = Depends(get_db),
+    tenant_id=Depends(get_current_tenant_id),
+):
+    form = official.official_form(template)
+    if form is None:
+        raise HTTPException(status_code=404, detail=f"no official form for '{template}'")
+    analysis = await _official_analysis(form, file, mapping, options, None, None, session, tenant_id)
+    return _xlsx(official.errors_workbook(analysis), f"오류행_양식{form.code}_{form.spec.title}.xlsx")
 
 
 def _parse_mapping(raw: str | None) -> dict[str, int | None] | None:
@@ -80,9 +175,17 @@ async def validate_upload(
     template: str,
     file: UploadFile = File(...),
     mapping: str | None = Form(None),
+    options: str | None = Form(None),
+    aggregate: str | None = Form(None),
+    aggregate_reason: str | None = Form(None),
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
 ):
+    form = official.official_form(template)
+    if form is not None:
+        analysis = await _official_analysis(form, file, mapping, options, aggregate, aggregate_reason, session,
+                                            tenant_id)
+        return official.analysis_body(analysis)
     spec = _require_spec(template)
     data = await file.read()
     try:
@@ -112,10 +215,24 @@ async def commit_upload(
     mapping: str | None = Form(None),
     save_mapping: bool = Form(False),
     mapping_name: str | None = Form(None),
+    options: str | None = Form(None),
+    aggregate: str | None = Form(None),
+    aggregate_reason: str | None = Form(None),
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
     user: User = Depends(require_active),
 ):
+    form = official.official_form(template)
+    if form is not None:
+        analysis = await _official_analysis(form, file, mapping, options, aggregate, aggregate_reason, session,
+                                            tenant_id)
+        try:
+            return await official.commit(
+                session, await _tenant(session, tenant_id), analysis, uploader=uploader,
+                actor_user_id=user.id, save_mapping=save_mapping, mapping_name=mapping_name,
+            )
+        except official.ConfirmBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
     spec = _require_spec(template)
     data = await file.read()
     try:
@@ -156,11 +273,23 @@ async def upload_history(
     return [
         UploadHistory(
             datetime=b.uploaded_at.strftime("%Y.%m.%d %H:%M"),
-            type=_TYPE_LABEL.get(b.template_code, b.template_code),
+            type=_type_label(b),
             uploader=b.uploader or "",
-            total=f"{b.total_count}명",
-            success=f"{b.success_count}명",
-            error=f"{b.error_count}명",
+            total=f"{b.total_count}{_unit(b)}",
+            success=f"{b.success_count}{_unit(b)}",
+            error=f"{b.error_count}{_unit(b)}",
         )
         for b in rows
     ]
+
+
+def _unit(b: UploadBatch) -> str:
+    """Official forms count rows (a student can have several); the old uploads counted students."""
+    return "행" if (b.meta or {}).get("form") else "명"
+
+
+def _type_label(b: UploadBatch) -> str:
+    form = (b.meta or {}).get("form")
+    if form in official.SPECS:
+        return official.SPECS[form].title
+    return _TYPE_LABEL.get(b.template_code, b.template_code)

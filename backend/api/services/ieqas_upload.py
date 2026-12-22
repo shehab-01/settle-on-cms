@@ -1,0 +1,746 @@
+"""IEQAS v2.3 official forms in the upload wizard (WO-02, 04~07, 17, 19; decisions #39, #57~).
+
+Forms (1)(2)(4)–(9) use the core's form definitions (``ieqas.uploads.forms``) plus a few CMS columns.
+``analyze`` (the 검증 step) writes nothing; ``commit`` (확정) replaces the form's data for the school.
+
+What the CMS adds around the core reader:
+- column mapping: alias matching, then the mapping saved for the file's header shape (X-01) or the one
+  sent from the 헤더매핑 step. Mapping form (6)'s To-semester columns reads the file wide (X-02);
+- checks that need stored data: 학번 not in form (1), 프로그램ID not in form (9), tuition exclusion reasons;
+- 집계 대조 (WO §8, upload stage): the school's own totals against the roster recount, with a reason;
+- U-18: whether form (6)'s amount column holds 고지액 or 납부액.
+
+Form (1) is applied in place by 학번 (students keep their id, so visa, counseling and other CMS records
+stay); students missing from the file are deleted with their records, and the preview says how many.
+Form (3) 체류만료일·비자 keeps the old merge upload (api/services/upload.py).
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from decimal import Decimal
+
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.services import ieqas_vocab as vocab
+from api.services.ieqas_recalc import context_for, load_ruleset, load_students, recalculate_quietly
+from api.services.upload import header_fingerprint
+from ieqas.calc.tuition import PAYMENT_FULL, TuitionRecordIn, classify_records
+from ieqas.core.decimal_utils import won_to_thousand
+from ieqas.core.terms import term_label
+from ieqas.domain import CLAIM_SOURCE_MANUAL, CLAIM_SOURCE_UPLOAD, GRADE_LETTERS, Indicator, TestFamily
+from ieqas.settings import UPLOAD_ROW_LIMIT
+from ieqas.uploads import values as V
+from ieqas.uploads.forms import FORMS, WIDE_SUFFIX, Column, FormSpec
+from ieqas.uploads.reader import (
+    Located,
+    ParsedRow,
+    UploadError,
+    locate,
+    missing_required,
+    parse_table,
+    read_tables,
+)
+from ieqas.uploads.templates import spec_workbook
+from models.domain import (
+    AttendanceRecord,
+    IllegalStayConfirmation,
+    LawEducationCompletion,
+    LawEducationSession,
+    Student,
+    TuitionRecord,
+)
+from models.foundation import AuditLog, Tenant
+from models.ieqas import DeptFieldMap, ExemptionRecord, LanguageScore
+from models.operations import UploadBatch, UploadMappingProfile
+
+CLAIM_MARK = "소명"
+MAX_ROWS_RETURNED = 500
+MAX_ERRORS_RETURNED = 100
+AMOUNT_BILLED, AMOUNT_PAID = "billed", "paid"  # U-18
+INSERT_CHUNK = 1000
+
+
+class ConfirmBlocked(ValueError):
+    """The file was read but cannot be confirmed (row errors, 집계 차이 without a reason, missing columns)."""
+
+
+# ───────────── form definitions ─────────────
+
+
+def _email(value) -> str | None:
+    s = V.text(value)
+    if s is None:
+        return None
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", s):
+        raise ValueError(f"이메일 형식이 아닙니다: {s}")
+    return s
+
+
+_CMS_HELP = "SettleOn 학생관리용 (선택)"
+# Form (1): the CMS keeps contact and advisor details for its student, visa and notification screens.
+CMS_STUDENT_COLUMNS = (
+    Column("major", "전공", ("전공",), help=_CMS_HELP),
+    Column("grade_year", "학년", ("학년",), V.to_int, help=_CMS_HELP),
+    Column("visa_type", "비자유형", ("비자유형", "비자"), help=_CMS_HELP),
+    Column("advisor_professor", "지도교수", ("지도교수", "담당교수"), help=_CMS_HELP),
+    Column("staff_manager", "담당자", ("담당자",), help=_CMS_HELP),
+    Column("email", "이메일", ("이메일", "email"), _email, help=_CMS_HELP),
+    Column("phone", "연락처", ("연락처", "전화번호", "휴대전화"), help=_CMS_HELP),
+    Column("note", "비고", ("비고",), help=_CMS_HELP),
+)
+CMS_STUDENT_KEYS = tuple(c.key for c in CMS_STUDENT_COLUMNS)
+
+# Header names of the CMS's earlier templates, so files made with them still match where the meaning is the same.
+_STUDENT_ID = ("student_id(학번)", "student_id", "studentid")
+LEGACY_ALIASES = {
+    "1": {"student_no": _STUDENT_ID, "enrollment_status": ("재학상태",), "program_level": ("학위과정",),
+          "name_en": ("성명(영문)",)},
+    "2": {"student_no": _STUDENT_ID},
+    "4": {"student_no": _STUDENT_ID},
+    "5": {"student_no": _STUDENT_ID, "confirmed_on": ("불법체류확인일",)},
+    "6": {"student_no": _STUDENT_ID},
+    "7": {"student_no": _STUDENT_ID, "program_id": ("회차(03시트)", "회차"), "edu_date": ("이수일자",)},
+    "8": {"student_no": _STUDENT_ID, "dropped_on": ("탈락일자",), "drop_reason": ("탈락사유",)},
+    "9": {"program_id": ("회차",), "instructor": ("강사/기관",)},
+}
+
+
+def _cms_spec(code: str) -> FormSpec:
+    spec = FORMS[code]
+    extra = LEGACY_ALIASES.get(code, {})
+    columns = tuple(replace(c, aliases=c.aliases + extra.get(c.key, ())) for c in spec.columns)
+    if code == "1":
+        columns += CMS_STUDENT_COLUMNS
+    unique = spec.unique or (("student_no",) if code == "5" else ())  # one 불법체류 확인 per student (DB key)
+    return replace(spec, columns=columns, unique=unique)
+
+
+@dataclass(frozen=True)
+class OfficialForm:
+    code: str  # the form number, "1"…"9"
+    slug: str  # URL slug, unchanged from the old wizard
+    template_code: str  # upload_batches / mapping profiles key, unchanged from the old wizard
+    display: tuple[str, ...]  # columns shown in the row table
+    roster: str = "error"  # 학번 not in form (1): "error" (the table needs the student), "warning", "none"
+
+    @property
+    def spec(self) -> FormSpec:
+        return SPECS[self.code]
+
+
+SPECS = {code: _cms_spec(code) for code in ("1", "2", "4", "5", "6", "7", "8", "9")}
+OFFICIAL_FORMS = {
+    f.slug: f
+    for f in (
+        OfficialForm("1", "student-info", "STUDENT_INFO",
+                     ("student_no", "name", "program_level", "admission_kind", "admission_term", "enrollment_status"),
+                     roster="none"),
+        OfficialForm("2", "topik", "TOPIK", ("student_no", "scope", "test", "test_date", "claim_code")),
+        OfficialForm("4", "attendance", "ATTENDANCE", ("student_no", "attendance_rate", "gpa", "term")),
+        OfficialForm("5", "illegal-stay", "ILLEGAL_STAY", ("student_no", "name", "confirmed_on", "staff")),
+        OfficialForm("6", "tuition", "TUITION",
+                     ("student_no", "semester", "billed_amount", "paid_date", "scholarship_amount", "scholarship_type")),
+        OfficialForm("7", "law-education", "LAW_EDU", ("student_no", "program_id", "completed", "note")),
+        OfficialForm("8", "dropout", "DROPOUT", ("student_no", "term", "claim_code", "other_reason"),
+                     roster="warning"),
+        OfficialForm("9", "law-session", "LAW_SESSION",
+                     ("program_id", "name", "edu_date", "minutes", "topic_required_included"), roster="none"),
+    )
+}
+# Forms whose confirm also replaces 소명 rows (they may have been entered on the 소명 screen too).
+CLAIM_INDICATORS = {"2": (str(Indicator.LANG_NEW), str(Indicator.LANG_ENROLLED)), "8": (str(Indicator.DROPOUT),)}
+
+
+def official_form(slug: str) -> OfficialForm | None:
+    return OFFICIAL_FORMS.get(slug)
+
+
+def describe_forms() -> list[dict]:
+    """Every official form for the wizard: columns of the blank form, and the wide-layout columns."""
+    out = []
+    for f in OFFICIAL_FORMS.values():
+        spec = f.spec
+        out.append({
+            "code": f.code, "slug": f.slug, "title": spec.title, "description": spec.description,
+            "columns": [{"key": c.key, "header": c.header, "required": c.required, "help": c.help,
+                         "choices": list(c.choices)} for c in spec.columns if c.in_template],
+            "wide_columns": [{"key": c.key, "header": c.header, "of": c.wide_of} for c in spec.columns if c.wide_of],
+            "amount_basis": f.code == "6",
+        })
+    return out
+
+
+def template_bytes(form: OfficialForm) -> bytes:
+    return spec_workbook(form.spec, UPLOAD_ROW_LIMIT)
+
+
+# ───────────── analysis ─────────────
+
+
+@dataclass
+class RowCheck:
+    """A parsed row plus what the stored data says about it."""
+
+    parsed: ParsedRow
+    result: str = ""  # 정상 | 경고 | 오류 | 집계 제외 | 소명자
+    reasons: list[str] = field(default_factory=list)  # why a tuition row is not counted
+    included_before: bool | None = None
+    included_after: bool | None = None
+    billed: int = 0  # tuition: 고지액 and the scholarship the classifier counted (won)
+    scholarship: int = 0
+
+    @property
+    def values(self) -> dict:
+        return self.parsed.values
+
+
+@dataclass
+class Analysis:
+    form: OfficialForm
+    located: Located
+    mapping: dict[str, int]
+    fingerprint: str
+    profile_applied: bool
+    explicit_mapping: bool
+    options: dict
+    missing_columns: list[str] = field(default_factory=list)
+    rows: list[RowCheck] = field(default_factory=list)
+    notices: list[str] = field(default_factory=list)
+    aggregate: dict | None = None
+    preview: dict = field(default_factory=dict)
+
+    @property
+    def error_rows(self) -> list[RowCheck]:
+        return [r for r in self.rows if r.parsed.errors]
+
+    @property
+    def valid_rows(self) -> list[RowCheck]:
+        return [r for r in self.rows if not r.parsed.errors]
+
+    @property
+    def blockers(self) -> list[str]:
+        out = []
+        if self.missing_columns:
+            out.append(f"필수 열이 없습니다: {', '.join(self.missing_columns)} (헤더매핑에서 열을 지정하세요)")
+        if self.error_rows:
+            out.append(f"오류가 있는 행 {len(self.error_rows)}개를 고친 뒤 다시 올려 주세요")
+        if self.form.code == "1" and not self.missing_columns and not self.rows:
+            out.append("학생이 한 명도 없습니다")
+        if self.aggregate and self.aggregate["differences"] and not self.aggregate.get("reason"):
+            out.append(f"집계 차이 {self.aggregate['differences']}건: 사유를 입력해야 확정할 수 있습니다")
+        return out
+
+
+def _locate(content: bytes, file_name: str, spec: FormSpec) -> Located:
+    """Header by alias; a file that matches nothing gets its first non-blank row as header (mapped by hand)."""
+    try:
+        return locate(content, file_name, spec)
+    except UploadError:
+        sheet, table = read_tables(content, file_name)[0]
+        idx = next((i for i, r in enumerate(table) if any(v not in (None, "") for v in r)), None)
+        if idx is None:
+            raise UploadError("파일에 내용이 없습니다") from None
+        return Located(sheet, table, idx, {}, [])
+
+
+async def _profile(session: AsyncSession, tenant: Tenant, form: OfficialForm, fingerprint: str):
+    return await session.scalar(select(UploadMappingProfile).where(
+        UploadMappingProfile.tenant_id == tenant.id,
+        UploadMappingProfile.template_code == form.template_code,
+        UploadMappingProfile.header_fingerprint == fingerprint,
+    ))
+
+
+async def save_profile(session: AsyncSession, tenant: Tenant, form: OfficialForm, fingerprint: str,
+                       mapping: dict[str, int], name: str | None = None) -> None:
+    stmt = pg_insert(UploadMappingProfile).values(
+        tenant_id=tenant.id, template_code=form.template_code, header_fingerprint=fingerprint, mapping=mapping,
+        name=name,
+    )
+    await session.execute(stmt.on_conflict_do_update(
+        constraint="uq_upload_mapping_profile", set_={"mapping": mapping, "name": name, "updated_at": func.now()}))
+
+
+def _apply_mapping(auto: dict[str, int], override: dict, spec: FormSpec, width: int, strict: bool) -> dict[str, int]:
+    """``override`` = {column key: column index | None (do not map)} on top of alias matching.
+
+    A mapping sent from the mapping step is checked strictly; a saved one only contributes what still fits.
+    """
+    known = {c.key for c in spec.columns}
+    out = dict(auto)
+    for key, idx in override.items():
+        if key not in known:
+            if strict:
+                raise UploadError(f"알 수 없는 열입니다: {key}")
+            continue
+        if idx is None:
+            out.pop(key, None)
+            continue
+        if not isinstance(idx, int) or isinstance(idx, bool) or not 0 <= idx < width:
+            if strict:
+                raise UploadError(f"열 번호가 범위를 벗어났습니다: {key} → {idx}")
+            continue
+        for other in [k for k, v in out.items() if v == idx and k != key]:
+            out.pop(other)  # one file column feeds one field
+        out[key] = idx
+    return out
+
+
+def _mapping_info(a: Analysis) -> dict:
+    """What the 헤더매핑 step shows: every file column with samples, every field with its current column."""
+    spec, table, header_idx = a.form.spec, a.located.table, a.located.header_idx
+    body = [r for r in table[header_idx + 1:header_idx + 9]]
+    columns = []
+    for i, h in enumerate(a.located.headers):
+        samples = [str(r[i])[:40] for r in body if i < len(r) and r[i] not in (None, "")][:3]
+        text = str(h).replace("\n", " ").strip() if h is not None else ""
+        columns.append({"index": i, "header": text or f"열 {i + 1}", "samples": samples})
+    fields = [{"field": c.key, "label": c.header, "required": c.required, "kind": "wide" if c.wide_of else "str",
+               "matched": a.mapping.get(c.key)} for c in spec.columns]
+    return {"header_row": header_idx + 1, "fingerprint": a.fingerprint, "profile_applied": a.profile_applied,
+            "columns": columns, "fields": fields, "wide": any(k.endswith(WIDE_SUFFIX) for k in a.mapping)}
+
+
+def _tuition_in(row_no: int, v: dict) -> TuitionRecordIn:
+    return TuitionRecordIn(
+        row_no=row_no, student_no=v["student_no"], semester=v["semester"], billed_amount=v.get("billed_amount"),
+        paid_date=v.get("paid_date"), payment_method=v.get("payment_method") or PAYMENT_FULL,
+        refunded_or_leave=bool(v.get("refunded_or_leave")), scholarship_amount=v.get("scholarship_amount") or 0,
+        scholarship_type=v.get("scholarship_type"), scholarship_paid_date=v.get("scholarship_paid_date"),
+        note=v.get("note"), is_claim=CLAIM_MARK in (v.get("note") or ""), refunded=v.get("refunded"),
+        returned_on=v.get("returned_on"), scholarship_confirmed=v.get("scholarship_confirmed"),
+        scholarship_settled=v.get("scholarship_settled"), paid_amount=v.get("paid_amount"),
+    )
+
+
+async def _roster(session: AsyncSession, tenant: Tenant) -> set[str]:
+    return set(await session.scalars(select(Student.student_no).where(
+        Student.tenant_id == tenant.id, Student.course_type == tenant.course_type)))
+
+
+async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
+    code, rows = a.form.code, a.rows
+    roster = await _roster(session, tenant)
+    if code == "1":
+        dept_map = set(await session.scalars(select(DeptFieldMap.department).where(
+            DeptFieldMap.tenant_id == tenant.id, DeptFieldMap.course_type == tenant.course_type)))
+        for r in rows:
+            v = r.values
+            if v.get("field_group") is None and v.get("department") and v["department"] not in dept_map:
+                r.parsed.warnings.append("계열 없음: 학과→계열 매핑에 학과를 추가하세요")
+        in_file = {r.values["student_no"] for r in a.valid_rows if r.values.get("student_no")}
+        gone = roster - in_file
+        a.preview = {"insert": len(in_file - roster), "update": len(in_file & roster), "delete": len(gone)}
+        if gone:
+            a.notices.append(f"파일에 없는 기존 학생 {len(gone)}명은 확정하면 삭제됩니다 (그 학생의 비자·상담 등 기록 포함)")
+        return
+
+    if a.form.roster != "none":
+        if not roster:
+            a.notices.append("학생 기본정보(양식 1)를 먼저 올려 주세요")
+        for r in rows:
+            no = r.values.get("student_no")
+            if no and no not in roster:
+                message = f"학생 기본정보(양식 1)에 없는 학번: {no}"
+                (r.parsed.errors if a.form.roster == "error" else r.parsed.warnings).append(message)
+
+    if code == "7":
+        programs = set(await session.scalars(select(LawEducationSession.session_no).where(
+            LawEducationSession.tenant_id == tenant.id)))
+        for r in rows:
+            pid = r.values.get("program_id")
+            if pid and pid not in programs:
+                r.parsed.errors.append(f"운영현황(양식 9)에 없는 프로그램ID: {pid}")
+
+    if code == "6":
+        if a.options.get("amount_basis") == AMOUNT_PAID:
+            for r in rows:
+                r.values["paid_amount"] = r.values.get("billed_amount")
+                r.values["billed_amount"] = None
+                r.parsed.warnings = [w for w in r.parsed.warnings if "고지액(감면 전)으로 읽었습니다" not in w]
+        valid = a.valid_rows
+        if valid:
+            rules = await load_ruleset(session, tenant)
+            students = await load_students(session, tenant)
+            classified = classify_records([_tuition_in(r.parsed.row_no, r.values) for r in valid], students,
+                                          context_for(tenant, rules))
+            for r, c in zip(valid, classified, strict=True):
+                r.included_before, r.included_after, r.reasons = c.included_before, c.included_after, c.reasons
+                r.billed, r.scholarship = c.billed_amount, c.counted_scholarship
+                r.parsed.warnings.extend(w for w in c.warnings if w not in r.parsed.warnings)
+
+    if code in CLAIM_INDICATORS:
+        manual = await session.scalar(select(func.count()).select_from(ExemptionRecord).where(
+            ExemptionRecord.tenant_id == tenant.id, ExemptionRecord.course_type == tenant.course_type,
+            ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code]), ExemptionRecord.source == CLAIM_SOURCE_MANUAL))
+        if manual:
+            a.notices.append(f"소명 화면에서 입력한 소명 {manual}건이 있습니다. 확정하면 이 파일의 소명으로 모두 바뀝니다 "
+                             "(증빙 파일은 유지)")
+
+    existing = await _existing_count(session, tenant, code)
+    a.preview = {"insert": len(a.valid_rows), "update": 0, "delete": existing}
+    if existing and not rows:
+        a.notices.append(f"자료 행이 없습니다. 확정하면 이 양식의 기존 자료 {existing}건이 모두 지워집니다")
+    elif existing:
+        a.notices.append(f"확정하면 이 양식의 기존 자료 {existing}건이 이 파일로 바뀝니다")
+
+
+def _result(r: RowCheck) -> str:
+    if r.parsed.errors:
+        return "오류"
+    if r.included_after is False:
+        return "집계 제외"
+    if r.included_before is False and r.included_after:
+        return "소명자"
+    return "경고" if r.parsed.warnings else "정상"
+
+
+def _aggregate(a: Analysis, entered: dict | None, reason: str | None) -> dict | None:
+    """집계 대조 (WO §8): the form's 집계셀 are not linked to its roster, so recount and compare."""
+    code = a.form.code
+    if code == "6":
+        counted = [r for r in a.valid_rows if r.included_before]
+        computed = {
+            "b": len(counted),
+            "c": won_to_thousand(sum(r.billed for r in counted)),
+            "d": won_to_thousand(sum(r.scholarship for r in counted)),
+        }
+        labels = {"b": "① 외국인 유학생 수", "c": "② 등록금 총액(천원)", "d": "③ 장학금 총액(천원)"}
+    elif code == "7":
+        done = [r for r in a.valid_rows if r.values.get("completed")]
+        programs = sorted({r.values["program_id"] for r in done})
+        computed = {p: len({r.values["student_no"] for r in done if r.values["program_id"] == p}) for p in programs}
+        computed["total"] = len({r.values["student_no"] for r in done})
+        labels = {**{p: f"참여학생수 · {p}" for p in programs}, "total": "소계 ② (중복 제외)"}
+        for key in (entered or {}):
+            labels.setdefault(str(key), f"참여학생수 · {key}")
+            computed.setdefault(str(key), 0)
+    else:
+        return None
+    entered = {str(k): v for k, v in (entered or {}).items() if v is not None}
+    items = []
+    for key, label in labels.items():
+        typed = entered.get(key)
+        diff = None if typed is None else int(typed) - computed[key]
+        items.append({"key": key, "label": label, "entered": typed, "computed": computed[key], "diff": diff})
+    differences = sum(1 for i in items if i["diff"])
+    return {"items": items, "differences": differences, "reason": (reason or "").strip() or None,
+            "entered": bool(entered)}
+
+
+async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, content: bytes, file_name: str, *,
+                  mapping: dict | None = None, options: dict | None = None, aggregate: dict | None = None,
+                  aggregate_reason: str | None = None) -> Analysis:
+    spec = form.spec
+    located = _locate(content, file_name, spec)
+    fingerprint = header_fingerprint(located.headers)
+    profile_applied = False
+    effective = dict(located.mapping)
+    width = len(located.headers)
+    if mapping is not None:
+        effective = _apply_mapping(effective, mapping, spec, width, strict=True)
+    else:
+        profile = await _profile(session, tenant, form, fingerprint)
+        if profile is not None:
+            effective = _apply_mapping(effective, profile.mapping, spec, width, strict=False)
+            profile_applied = True
+    basis = (options or {}).get("amount_basis") or AMOUNT_BILLED
+    if basis not in (AMOUNT_BILLED, AMOUNT_PAID):
+        raise UploadError("등록금 열의 의미는 고지액(billed) 또는 납부액(paid)입니다")
+    a = Analysis(form, located, effective, fingerprint, profile_applied, mapping is not None,
+                 {"amount_basis": basis} if form.code == "6" else {})
+    a.missing_columns = missing_required(spec, effective)
+    if a.missing_columns:
+        return a
+    parsed = parse_table(located.table, located.header_idx, effective, spec, UPLOAD_ROW_LIMIT, located.sheet,
+                         located.ignored)
+    a.rows = [RowCheck(p) for p in parsed.rows]
+    for r in a.rows:
+        r.parsed.errors.extend(_length_errors(form, tenant, r))
+    await _enrich(session, tenant, a)
+    for r in a.rows:
+        r.result = _result(r)
+    a.aggregate = _aggregate(a, aggregate, aggregate_reason)
+    return a
+
+
+def _display(key: str, value) -> str | None:
+    if value is None:
+        return None
+    if key == "test":
+        family, grade, score = value
+        return " ".join(str(x) for x in (family, grade, score) if x is not None)
+    if key in ("semester", "term", "admission_term"):
+        return term_label(value)
+    if isinstance(value, bool):
+        return "Y" if value else "N"
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, int) and key.endswith(("amount", "_total")):
+        return f"{value:,}"
+    return str(value)
+
+
+def analysis_body(a: Analysis) -> dict:
+    """The 검증 response. Keeps the old wizard's keys (total, valid, error, preview, errors, mapping)."""
+    spec = a.form.spec
+    errors = [{"row": r.parsed.row_no, "field": r.parsed.part, "message": e}
+              for r in a.rows for e in r.parsed.errors]
+    if a.missing_columns:
+        errors = [{"row": 0, "field": "", "message": m} for m in a.blockers]
+    counts = {"total": len(a.rows), "valid": len(a.valid_rows), "error": len(a.error_rows),
+              "warning": sum(1 for r in a.rows if r.result == "경고"),
+              "excluded": sum(1 for r in a.rows if r.result == "집계 제외")}
+    return {
+        "template": a.form.template_code, "form": a.form.code, "title": spec.title, **counts,
+        "preview": a.preview or {"insert": 0, "update": 0, "delete": 0},
+        "errors": errors[:MAX_ERRORS_RETURNED],
+        "columns": [{"key": k, "header": spec.column(k).header} for k in a.form.display],
+        "rows": [
+            {"row": r.parsed.row_no, "label": r.parsed.label, "result": r.result,
+             "cells": {k: _display(k, r.values.get(k)) for k in a.form.display},
+             "messages": [*r.parsed.errors, *r.reasons, *r.parsed.warnings]}
+            for r in a.rows[:MAX_ROWS_RETURNED]
+        ],
+        "notices": a.notices, "aggregate": a.aggregate, "options": a.options,
+        "can_confirm": not a.blockers, "blockers": a.blockers, "mapping": _mapping_info(a),
+    }
+
+
+# ───────────── confirm ─────────────
+
+
+def _from_core(mapping, value):
+    return vocab.from_core(mapping, value) if value is not None else None
+
+
+def _models(form: OfficialForm, tenant: Tenant, rows: list[RowCheck]) -> list[dict]:
+    """Table rows (as insert values) for every valid row of the file."""
+    t = {"tenant_id": tenant.id}
+    tc = {**t, "course_type": tenant.course_type}
+    out: list[dict] = []
+    for r in rows:
+        v, n = r.values, r.parsed.row_no
+        if form.code == "2":
+            test = v.get("test")
+            if test is not None and test[0] != TestFamily.NONE:
+                family, grade, score = test
+                out.append({"_model": LanguageScore, **tc, "row_no": n, "student_no": v["student_no"],
+                            "test_family": str(family), "grade": grade or v.get("grade"),
+                            "score": score if score is not None else v.get("score"), "test_date": v.get("test_date")})
+            if v.get("claim_code") is not None:
+                indicator = Indicator.LANG_NEW if v.get("scope") == "신입" else Indicator.LANG_ENROLLED
+                out.append({"_model": ExemptionRecord, **tc, "indicator": str(indicator), "student_no": v["student_no"],
+                            "code": v["claim_code"], "other_reason": v.get("other_reason"),
+                            "evidence_ref": v.get("evidence_ref"), "source": CLAIM_SOURCE_UPLOAD})
+        elif form.code == "4":
+            gpa = v.get("gpa")
+            letter = gpa if gpa in GRADE_LETTERS else None
+            out.append({"_model": AttendanceRecord, **t, "row_no": n, "student_no": v["student_no"],
+                        "attendance_rate": v["attendance_rate"],
+                        "gpa": None if gpa is None or letter else Decimal(gpa), "gpa_letter": letter,
+                        "semester": v.get("term")})
+        elif form.code == "5":
+            out.append({"_model": IllegalStayConfirmation, **t, "row_no": n, "student_no": v["student_no"],
+                        "confirmed_date": v["confirmed_on"], "confirmed": True, "staff": v.get("staff")})
+        elif form.code == "6":
+            out.append({"_model": TuitionRecord, **t, "row_no": n, "student_no": v["student_no"],
+                        "semester": v["semester"], "billed_amount": v.get("billed_amount"),
+                        "tuition_paid": v.get("paid_amount") if v.get("paid_amount") is not None else v.get("legacy_paid"),
+                        "paid_date": v.get("paid_date"), "payment_method": v.get("payment_method") or PAYMENT_FULL,
+                        "refunded_or_leave": bool(v.get("refunded_or_leave")), "refunded": v.get("refunded"),
+                        "returned_on": v.get("returned_on"), "scholarship": v.get("scholarship_amount") or 0,
+                        "scholarship_type": v.get("scholarship_type"),
+                        "scholarship_paid_date": v.get("scholarship_paid_date"),
+                        "scholarship_confirmed": v.get("scholarship_confirmed"),
+                        "scholarship_settled": v.get("scholarship_settled"), "note": v.get("note"),
+                        "is_claim": CLAIM_MARK in (v.get("note") or "")})
+        elif form.code == "7":
+            out.append({"_model": LawEducationCompletion, **t, "row_no": n, "student_no": v["student_no"],
+                        "session_no": v["program_id"], "completed": bool(v["completed"]),
+                        "education_date": v.get("edu_date"), "recognition_type": v.get("recognition_type"),
+                        "is_claim": CLAIM_MARK in (v.get("note") or ""), "note": v.get("note")})
+        elif form.code == "8":
+            out.append({"_model": ExemptionRecord, **tc, "indicator": str(Indicator.DROPOUT),
+                        "student_no": v["student_no"], "code": v["claim_code"], "term": v.get("term"),
+                        "other_reason": v.get("other_reason"), "evidence_ref": v.get("evidence_ref"),
+                        "source": CLAIM_SOURCE_UPLOAD})
+        elif form.code == "9":
+            out.append({"_model": LawEducationSession, **t, "session_no": v["program_id"], "name": v["name"],
+                        "education_date": v["edu_date"], "minutes": v["minutes"],
+                        "mandatory_included": bool(v["topic_required_included"]), "topic": v.get("main_content"),
+                        "instructor": v.get("instructor")})
+    return out
+
+
+_REPLACED = {"2": (LanguageScore,), "4": (AttendanceRecord,), "5": (IllegalStayConfirmation,), "6": (TuitionRecord,),
+             "7": (LawEducationCompletion,), "8": (), "9": (LawEducationSession,)}
+
+
+def _scope_where(model, tenant: Tenant) -> list:
+    where = [model.tenant_id == tenant.id]
+    if hasattr(model, "course_type"):
+        where.append(model.course_type == tenant.course_type)
+    return where
+
+
+async def _existing_count(session: AsyncSession, tenant: Tenant, code: str) -> int:
+    total = 0
+    for model in _REPLACED.get(code, ()):
+        total += await session.scalar(select(func.count()).select_from(model).where(*_scope_where(model, tenant)))
+    if code in CLAIM_INDICATORS:
+        total += await session.scalar(select(func.count()).select_from(ExemptionRecord).where(
+            *_scope_where(ExemptionRecord, tenant), ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code])))
+    return total
+
+
+async def _insert(session: AsyncSession, values: list[dict]) -> None:
+    by_model: dict = {}
+    for v in values:
+        by_model.setdefault(v.pop("_model"), []).append(v)
+    for model, rows in by_model.items():
+        for i in range(0, len(rows), INSERT_CHUNK):
+            await session.execute(pg_insert(model).values(rows[i:i + INSERT_CHUNK]))
+
+
+def _student_row(tenant: Tenant, v: dict, extra: list[str] | tuple[str, ...]) -> dict:
+    row = {
+        "tenant_id": tenant.id, "course_type": tenant.course_type, "student_no": v["student_no"], "name": v["name"],
+        "name_en": v.get("name_en"), "nationality": v.get("nationality"), "nationality_code": v.get("nationality_code"),
+        "department": v.get("department"), "field_group": v.get("field_group"),
+        "degree_program": _from_core(vocab.DEGREE_PROGRAM, v.get("program_level")),
+        "admission_kind": _from_core(vocab.ADMISSION_KIND, v.get("admission_kind")),
+        "entry_track": _from_core(vocab.ENTRY_TRACK, v.get("entry_track")),
+        "admission_term": v.get("admission_term"), "admission_date": v.get("admission_date"),
+        "academic_status": _from_core(vocab.ACADEMIC_STATUS, v.get("enrollment_status")),
+        "status_changed_on": v.get("status_changed_on"), "english_country": bool(v.get("english_country")),
+    }
+    row.update({k: v.get(k) for k in extra})
+    return row
+
+
+def _too_long(model, values: dict) -> list[str]:
+    """Text longer than its column would fail the whole confirm at the database; report it on the row."""
+    out = []
+    for name, value in values.items():
+        column = model.__table__.c.get(name)
+        length = getattr(column.type, "length", None) if column is not None else None
+        if isinstance(value, str) and length and len(value) > length:
+            out.append(f"값이 너무 깁니다 ({length}자까지): {value[:30]}")
+    return out
+
+
+def _length_errors(form: OfficialForm, tenant: Tenant, r: RowCheck) -> list[str]:
+    if r.parsed.errors:
+        return []
+    if form.code == "1":
+        return _too_long(Student, _student_row(tenant, r.values, CMS_STUDENT_KEYS))
+    out = []
+    for values in _models(form, tenant, [r]):
+        out += _too_long(values.pop("_model"), values)
+    return out
+
+
+async def _apply_students(session: AsyncSession, tenant: Tenant, a: Analysis) -> dict:
+    """Form (1) in place: upsert by 학번 (v2.3 columns always, CMS columns only when the file has them)."""
+    mapped_extra = [k for k in CMS_STUDENT_KEYS if k in a.mapping]
+    rows = [_student_row(tenant, r.values, mapped_extra) for r in a.valid_rows]
+    in_file = {row["student_no"] for row in rows}
+    deleted = (await session.execute(delete(Student).where(
+        *_scope_where(Student, tenant), Student.student_no.not_in(in_file)))).rowcount if in_file else 0
+    for i in range(0, len(rows), INSERT_CHUNK):
+        chunk = rows[i:i + INSERT_CHUNK]
+        stmt = pg_insert(Student).values(chunk)
+        update_cols = [k for k in chunk[0] if k not in ("tenant_id", "student_no")]
+        await session.execute(stmt.on_conflict_do_update(
+            constraint="uq_students_tenant_no",
+            set_={**{k: getattr(stmt.excluded, k) for k in update_cols}, "updated_at": func.now()}))
+    return {"insert": a.preview.get("insert", 0), "update": a.preview.get("update", 0), "delete": deleted}
+
+
+async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader: str, actor_user_id=None,
+                 save_mapping: bool = False, mapping_name: str | None = None) -> dict:
+    if a.blockers:
+        raise ConfirmBlocked(" / ".join(a.blockers))
+    code = a.form.code
+    if save_mapping or a.explicit_mapping:  # X-01: a mapping fixed by hand is reused for this header shape
+        await save_profile(session, tenant, a.form, a.fingerprint, a.mapping, mapping_name)
+
+    if code == "1":
+        replaced = await _apply_students(session, tenant, a)
+    else:
+        deleted = 0
+        for model in _REPLACED[code]:
+            deleted += (await session.execute(delete(model).where(*_scope_where(model, tenant)))).rowcount
+        if code in CLAIM_INDICATORS:
+            deleted += (await session.execute(delete(ExemptionRecord).where(
+                *_scope_where(ExemptionRecord, tenant),
+                ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code])))).rowcount
+        values = _models(a.form, tenant, a.valid_rows)
+        inserted = len(values)
+        await _insert(session, values)
+        replaced = {"insert": inserted, "update": 0, "delete": deleted}
+
+    now = datetime.utcnow()
+    meta = {"form": code, "file_rows": len(a.located.table) - a.located.header_idx - 1, "options": a.options,
+            "warning": sum(1 for r in a.rows if r.result == "경고"),
+            "excluded": sum(1 for r in a.rows if r.result == "집계 제외"), "replaced": replaced,
+            "aggregate": a.aggregate, "wide": any(k.endswith(WIDE_SUFFIX) for k in a.mapping)}
+    batch = UploadBatch(tenant_id=tenant.id, template_code=a.form.template_code, uploader=uploader,
+                        total_count=len(a.rows), success_count=len(a.valid_rows), error_count=len(a.error_rows),
+                        uploaded_at=now, meta=meta)
+    session.add(batch)
+    await session.flush()
+    session.add(AuditLog(tenant_id=tenant.id, actor_user_id=actor_user_id, action="UPLOAD_COMMIT",
+                         target_type="upload_batches", target_id=str(batch.id),
+                         meta={"template": a.form.template_code, "total": len(a.rows), **meta}))
+    await session.flush()
+    return {
+        "batch_id": str(batch.id), "type": a.form.spec.title, "form": code, "uploader": uploader,
+        "datetime": now.strftime("%Y.%m.%d %H:%M"), "total": f"{len(a.rows)}행", "success": f"{len(a.valid_rows)}행",
+        "error": f"{len(a.error_rows)}행", "replaced": replaced, "recalc": None,
+        "ieqas": await recalculate_quietly(session, tenant.id),
+    }
+
+
+# ───────────── 오류 행 내려받기 ─────────────
+
+
+def errors_workbook(a: Analysis) -> bytes:
+    """The file's rows that have errors, cells as uploaded, with the messages in two extra columns."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "오류 행"
+    headers = [("" if h is None else str(h)) for h in a.located.headers]
+    ws.append(["행", *headers, "오류", "경고"])
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="FDECEA")
+    by_row: dict[int, list[RowCheck]] = {}
+    for r in a.error_rows:
+        by_row.setdefault(r.parsed.row_no, []).append(r)
+    table = a.located.table
+    for row_no, checks in sorted(by_row.items()):
+        cells = table[row_no - 1] if 0 < row_no <= len(table) else []
+        errors = [f"{c.parsed.part + ': ' if c.parsed.part else ''}{e}" for c in checks for e in c.parsed.errors]
+        warnings = [w for c in checks for w in c.parsed.warnings]
+        ws.append([row_no, *[_plain(c) for c in cells], " / ".join(errors), " / ".join(warnings)])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _plain(value):
+    if isinstance(value, (datetime, date, int, float, Decimal, str)) or value is None:
+        return value
+    return str(value)

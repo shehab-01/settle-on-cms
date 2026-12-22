@@ -8,7 +8,7 @@ The matching key is 학번. Contact details in the old form (1) (연락처, 이�
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ieqas.domain import CLAIM_CODES, EnrollmentStatus, TestFamily
 from ieqas.uploads import values as V
@@ -24,6 +24,9 @@ class Column:
     example: object = None
     choices: tuple[str, ...] = ()  # data validation list in the downloadable template
     help: str = ""
+    # Wide layout (X-02): the second semester's copy of column ``wide_of`` on the same row (호남대: From·To 학기).
+    wide_of: str | None = None
+    in_template: bool = True  # False: read when present (old or wide files) but left out of the blank form
 
 
 @dataclass(frozen=True)
@@ -189,15 +192,24 @@ FORMS: dict[str, FormSpec] = {
             Column("semester", "학기", ("학기", "연도/학기"), V.to_term, True, "2025년도 2학기", TERMS),
             Column("billed_amount", "등록금 고지액", ("등록금고지액", "고지액", "등록금고지액(감면전)", "등록금"), V.to_int,
                    True, 4500000),
-            Column("legacy_paid", "등록금납입액", ("등록금납입액", "납입액"), V.to_int),
-            Column("paid_date", "납부일자", ("납부일자", "납부일"), V.to_date, example="2025-08-25"),
+            Column("legacy_paid", "등록금납입액", ("등록금납입액", "납입액"), V.to_int, in_template=False),
+            Column("paid_date", "납부일자", ("납부일자", "납부일", "등록금납부일자"), V.to_date, example="2025-08-25"),
             Column("payment_method", "납부방식", ("납부방식",), example="완납", choices=("완납", "분할", "일부")),
-            Column("refunded_or_leave", "휴학·자퇴·환불", ("환불여부", "휴학·자퇴·환불", "휴학자퇴환불"),
-                   lambda v: V.to_bool(v, False), example="N", choices=YN),
+            Column("refunded", "환불여부", ("환불여부", "환불"), lambda v: V.to_bool(v, None), example="N", choices=YN,
+                   help="일부라도 환불했으면 Y (산출 제외). 휴학·자퇴는 학생 기본정보의 학적으로 판단합니다"),
+            Column("refunded_or_leave", "휴학·자퇴·환불", ("휴학·자퇴·환불", "휴학자퇴환불"),
+                   lambda v: V.to_bool(v, False), choices=YN, in_template=False),
+            Column("returned_on", "복학일", ("복학일", "복학일자"), V.to_date,
+                   help="복학생만. 기준학기 이전에 납부하고 복학했으면 산출에서 제외됩니다"),
             Column("scholarship_amount", "장학금 수혜액", ("장학금수혜액", "장학금액", "장학금"), V.to_int, example=500000),
             Column("scholarship_type", "장학금 구분", ("장학금구분", "장학금종류"), example="성적우수",
                    choices=("교내", "성적우수", "저소득층", "근로", "교직원", "기타", "외국인전형", "교외", "생활비성")),
             Column("scholarship_paid_date", "장학금 입금일자", ("장학금입금일자", "장학금입금일"), V.to_date),
+            Column("scholarship_confirmed", "장학금 지급확정", ("장학금지급확정", "지급확정", "장학금확정여부", "장학금확정"),
+                   lambda v: V.to_bool(v, None), example="Y", choices=YN, help="지급이 확정되지 않은 장학금은 N (제외)"),
+            Column("scholarship_settled", "결산서 반영", ("결산서반영", "결산서반영여부", "교비회계결산서반영"),
+                   lambda v: V.to_bool(v, None), example="Y", choices=YN,
+                   help="교비회계 결산서에 반영된 장학금이면 Y, 아니면 N (제외)"),
             Column("note", "비고", ("비고", "비고(소명자)"), help="소명자는 '소명' 포함, 기준일 이후 입금 시 지연사유"),
         ),
         warn=_tuition_warnings, unique=("student_no", "semester"),
@@ -249,3 +261,25 @@ FORMS: dict[str, FormSpec] = {
         check=_law_program_checks, unique=("program_id",),
     ),
 }
+
+# Wide layout (WO §6, X-02): 호남대 puts two semesters on one row — From 학기 and To 학기, each with 등록금,
+# 납부일자, 장학금액, 입금일자. The From copy reads as the normal column; the To copy is a ``wide_of`` column.
+# Other columns (학번, 환불여부, …) are shared by both semesters.
+WIDE_KEYS = {"6": ("semester", "billed_amount", "paid_date", "scholarship_amount", "scholarship_paid_date")}
+WIDE_SUFFIX = "__to"
+
+
+def _with_wide(spec: FormSpec) -> FormSpec:
+    keys = WIDE_KEYS.get(spec.code, ())
+    if not keys:
+        return spec
+    columns = [replace(c, aliases=c.aliases + tuple(f"from{a}" for a in c.aliases)) if c.key in keys else c
+               for c in spec.columns]
+    for key in keys:
+        base = spec.column(key)
+        columns.append(Column(key + WIDE_SUFFIX, f"{base.header} (To 학기)", tuple(f"to{a}" for a in base.aliases),
+                              base.parse, wide_of=key, in_template=False))
+    return replace(spec, columns=tuple(columns))
+
+
+FORMS = {code: _with_wide(spec) for code, spec in FORMS.items()}
