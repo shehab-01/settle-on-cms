@@ -1,7 +1,7 @@
 """Notification bell — derived live from existing data (no table).
 
 Actionable alerts assembled from: 체류만료 임박(visa_records), 고위험 학생(risk engine),
-불법체류율 근접관리 + 공인언어능력 미충족(indicator_results). Empty tenant → no alerts.
+불법체류율 미충족 + 공인언어능력 미충족 (the v2.3 calculation, 소명 후). Empty tenant → no alerts.
 """
 
 from __future__ import annotations
@@ -14,9 +14,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id
+from api.services.home import ieqas_counts
 from api.services.risk import compute_risk_map
-from api.services.summary import certification_summary
 from database import get_db
+from models import Tenant
 from models.domain import VisaRecord
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -80,21 +81,19 @@ async def list_notifications(
             )
         )
 
-    summary = await certification_summary(session, tenant_id=tenant_id, eval_year=eval_year)
-    illegal = summary["mandatory"]["illegal_stay"]
-    if illegal and illegal.get("risk_status") and illegal["risk_status"] != "NORMAL":
+    counts = await ieqas_counts(session, await session.get(Tenant, tenant_id))
+    if counts["illegal_met"] is False:
         notes.append(
             Notification(
                 id="illegal",
-                text="불법체류율 근접관리 대상",
+                text="불법체류율 기준 미충족",
                 time="실시간",
                 dot=WARNING,
                 href="/dashboard/illegal-stay",
             )
         )
 
-    lang = summary["core"]["language"]
-    if (lang["new"] or lang["enrolled"]) and not lang["passed"]:
+    if counts["lang_met"] is False:
         notes.append(
             Notification(
                 id="lang",

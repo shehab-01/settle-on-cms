@@ -50,6 +50,7 @@ class TodoCounts(BaseModel):
     lang: int | None
     lawedu: int | None
     docs: int | None
+    risk: int  # students with any risk signal (the TOP 5 list shows the highest)
 
 
 class HomeSummary(BaseModel):

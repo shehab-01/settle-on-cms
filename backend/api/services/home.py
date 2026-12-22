@@ -2,7 +2,8 @@
 
 The 0–100 인증 준비도 score and its /20 bars were removed by WO v2.3 (scores are replaced by 충족 / 미충족 and
 여유폭); the home verdict, tiers and indicator values now come from the v2.3 track verdict (GET /ieqas/verdict).
-The todo counts still read the stored indicator results through certification_summary.
+The 언어능력 / 법령교육 counts and the bell's indicator alerts come from the same v2.3 calculation (소명 후), so the
+home page never disagrees with the verdict banner.
 """
 
 from __future__ import annotations
@@ -12,24 +13,42 @@ from datetime import date, timedelta
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.services.summary import certification_summary
+from api.services.ieqas_recalc import compute
+from api.services.risk import compute_risk_map
+from ieqas.domain import Indicator, Judgment
+from models import Tenant
 from models.domain import LawEducationSession, VisaChangeRequest, VisaRecord
 from models.operations import ComplianceMilestone, EvidenceItem, SupplementRequest, TenantEvent
 
 VISA_EXPIRE_SOON_DAYS = 30
 
 
-def _shortfall(ind: dict | None) -> int | None:
-    """denominator − numerator (people still missing the bar), None without data."""
-    if ind is None or ind.get("numerator") is None or ind.get("denominator") is None:
-        return None
-    return max(0, int(ind["denominator"]) - int(ind["numerator"]))
+async def ieqas_counts(session: AsyncSession, tenant: Tenant) -> dict:
+    """The v2.3 calculation's people counts after 소명, for the home cards and the bell.
+
+    lang: students in the 신입 or 재학 population who meet neither the standard nor a 소명 (each student once,
+    though a 신입 is in both). lawedu: the 법령교육 population minus the students who completed it. None = no data.
+    lang_met / illegal_met: the 소명 후 judgments (None = not judged).
+    """
+    outcomes = (await compute(session, tenant)).outcomes
+    lang = [o for o in (outcomes.get(Indicator.LANG_NEW), outcomes.get(Indicator.LANG_ENROLLED)) if o is not None]
+    lang_data = [o for o in lang if o.after.denominator is not None]
+    law = outcomes.get(Indicator.LAW_EDU)
+    illegal = outcomes.get(Indicator.ILLEGAL_STAY)
+    return {
+        "lang": len({r.student_no for o in lang_data for r in o.rows if r.in_after and not r.counted_after})
+        if lang_data else None,
+        "lawedu": max(0, int(law.after.denominator - law.after.numerator))
+        if law is not None and law.after.denominator is not None and law.after.numerator is not None else None,
+        "lang_met": all(o.after.judgment == Judgment.MET for o in lang_data) if lang_data else None,
+        "illegal_met": None if illegal is None or illegal.after.judgment is None
+        else illegal.after.judgment == Judgment.MET,
+    }
 
 
-async def _todo_counts(
-    session: AsyncSession, *, tenant_id, summary: dict
-) -> dict:
+async def _todo_counts(session: AsyncSession, *, tenant: Tenant, eval_year: int) -> dict:
     today = date.today()
+    tenant_id = tenant.id
     visa_soon = int(
         await session.scalar(
             select(func.count())
@@ -56,20 +75,14 @@ async def _todo_counts(
         or 0
     )
 
-    lang = summary["core"]["language"]
-    lang_short_new = _shortfall(lang["new"])
-    lang_short_enr = _shortfall(lang["enrolled"])
-    lang_short = (
-        None
-        if lang_short_new is None and lang_short_enr is None
-        else (lang_short_new or 0) + (lang_short_enr or 0)
-    )
-
+    counts = await ieqas_counts(session, tenant)
+    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=eval_year)
     return {
         "visa": visa_soon,
-        "lang": lang_short,
-        "lawedu": _shortfall(summary["core"]["law_education"]),
+        "lang": counts["lang"],
+        "lawedu": counts["lawedu"],
         "docs": docs_missing,
+        "risk": sum(1 for r in risk.values() if r.score > 0),  # every student with a risk signal
     }
 
 
@@ -78,7 +91,7 @@ def _next_actions(todos: dict) -> list[dict]:
     if todos["lang"]:
         actions.append(
             {
-                "label": f"TOPIK 미충족 {todos['lang']}명 개선 필요",
+                "label": f"언어능력 미충족 {todos['lang']}명 개선 필요",
                 "cta": "대상자 조회",
                 "href": "/dashboard/language/list",
             }
@@ -310,12 +323,10 @@ async def home_calendar(
 async def home_summary(
     session: AsyncSession, *, tenant_id, eval_year: int
 ) -> dict:
-    summary = await certification_summary(
-        session, tenant_id=tenant_id, eval_year=eval_year
-    )
-    todos = await _todo_counts(session, tenant_id=tenant_id, summary=summary)
+    tenant = await session.get(Tenant, tenant_id)
+    todos = await _todo_counts(session, tenant=tenant, eval_year=eval_year)
     return {
-        "eval_year": summary["eval_year"],
+        "eval_year": eval_year,
         "next_actions": _next_actions(todos),
         "todos": todos,
     }

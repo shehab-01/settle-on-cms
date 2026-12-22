@@ -14,6 +14,8 @@ export type HomeTodoCounts = {
   lang: number | null;
   lawedu: number | null;
   docs: number | null;
+  /** Students with any risk signal (the TOP 5 list shows the highest). */
+  risk: number;
 };
 
 export type HomeSummary = {

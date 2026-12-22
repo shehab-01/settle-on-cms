@@ -567,6 +567,8 @@ async def verify(out: Path, made: dict) -> dict:
         await session.flush()
         for track in ("monitoring", "new", "survey"):
             report["tracks"][track] = await compute(session, tenant, track)
+        from api.services.home import home_summary
+        report["home"] = (await home_summary(session, tenant_id=tenant.id, eval_year=2026))["todos"]
         report["dropout_rows"] = [(r.student_no, r.code, r.counted, r.notes)
                                   for r in report["tracks"]["monitoring"].outcomes["dropout"].rows]
         cmp = await ieqas_inputs.compare(session, tenant)
@@ -705,6 +707,8 @@ def guide(out: Path, made: dict, report: dict | None) -> None:
             for no, code, ok, notes in report["dropout_rows"])]
         lines += ["", "- 소명 전에는 핵심 4개 중 등록금만 충족 → 소명(중도탈락 C-1, 언어 재학 ①②③⑤ 등)으로 3개 충족이 되는 흐름입니다.",
                   "- 법령교육은 P3(50분, 최소 60분 미달), P4(필수주제 없음), P5(기간 이후)가 인정되지 않아 미충족으로 남습니다.",
+                  f"- 홈 '오늘 해야 할 업무': 비자 만료 예정 {report['home']['visa']}명, 위험학생 {report['home']['risk']}명, "
+                  f"법령교육 미이수 {report['home']['lawedu']}명, 언어능력 미충족 {report['home']['lang']}명 (소명 후, 학생당 1번)",
                   f"- 공시 대조: {report['compare']}",
                   f"- 서식 자동값 대조: {report['template_check']}",
                   f"- 보완 입력 시연 파일을 올리면: {report['gaps_demo']}",

@@ -23,7 +23,7 @@ const TXT: Record<State, string> = {
 
 /**
  * 인증 Workflow — 학생관리 → 비자관리 → 인증지표 → 보고서 → 교육부 제출. Real counts:
- * enrollment from /tenant/config, the track's count from the v2.3 verdict. Report /
+ * the uploaded student count from /tenant/config, the track's count from the v2.3 verdict. Report /
  * submission steps stay 예정 (Phase 1-C).
  */
 export function CertWorkflow() {
@@ -32,7 +32,7 @@ export function CertWorkflow() {
 
   React.useEffect(() => {
     getTenantConfig()
-      .then((c) => setEnrollment(c.enrollment_count))
+      .then((c) => setEnrollment(c.student_count))
       .catch(() => {});
   }, []);
 

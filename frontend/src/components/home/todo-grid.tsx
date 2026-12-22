@@ -18,7 +18,7 @@ export function TodoGrid() {
   const scenario = useUIStore((s) => s.demoScenario);
   const live = useHomeSummary();
 
-  // live = real counts from /home/summary (visa expiry ≤30d, TOPIK/법령 shortfalls,
+  // live = real counts from /home/summary (visa expiry ≤30d, 언어능력/법령 shortfalls after 소명,
   // 미작성 evidence); demo presets keep the hardcoded scenario numbers.
   const todos: Record<string, string> =
     scenario === "live"

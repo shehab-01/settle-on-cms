@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/common/empty-state";
 
 /**
  * Priority Alert — the actionable readiness gaps from /home/summary.next_actions
- * (TOPIK 미충족 N명, 법령 미이수 N명, 체류만료 N명, 제출자료 N건). Each row carries
+ * (언어능력 미충족 N명, 법령 미이수 N명, 체류만료 N명, 제출자료 N건). Each row carries
  * a real cta + deep link. Demo presets fall back to the sample actions.
  */
 export function PriorityAlerts() {

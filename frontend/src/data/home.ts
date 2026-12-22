@@ -3,7 +3,7 @@ import type { DemoScenario } from "@/stores/ui-store";
 export type NextAction = { label: string; cta: string; href: string };
 
 export const NEXT_ACTIONS: NextAction[] = [
-  { label: "TOPIK 미충족 18명 개선 필요", cta: "대상자 조회", href: "/dashboard/language/list" },
+  { label: "언어능력 미충족 18명 개선 필요", cta: "대상자 조회", href: "/dashboard/language/list" },
   { label: "법령교육 미이수 25명 조치 필요", cta: "명단 보기", href: "/dashboard/law-education/list" },
   { label: "체류만료 예정자 7명 확인 필요", cta: "명단 보기", href: "/dashboard/illegal-stay/risk" },
 ];
@@ -29,7 +29,7 @@ export const TODO_CARDS: TodoCard[] = [
   },
   {
     key: "lang",
-    label: "TOPIK 기준 미달",
+    label: "언어능력 기준 미달",
     tone: "warn",
     actions: [
       { label: "대상자 조회", href: "/dashboard/language/list" },
