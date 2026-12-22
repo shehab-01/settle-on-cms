@@ -87,6 +87,9 @@ export function UploadArea() {
               {loadError}
             </div>
           )}
+          <div className="mb-[10px] text-[11px] font-medium leading-[1.5] text-slate-500">
+            위에서부터 순서대로 올리세요. (1) 학생 기본정보를 먼저 올리고, (9) 운영현황은 (7) 이수보다 먼저 올립니다.
+          </div>
           <div className="flex flex-col gap-[10px]">
             {templates === null && (
               <div className="text-[11.5px] font-medium text-slate-400">양식 목록을 불러오는 중…</div>

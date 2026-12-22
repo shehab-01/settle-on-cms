@@ -79,6 +79,13 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     reset();
   }
 
+  /** A file chosen for one form never carries over to another: picking a new 업로드 유형 starts empty. */
+  function changeType(next: string) {
+    setType(next);
+    pickFile(null);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
   function request(mapping: ColumnMapping | null): UploadRequest {
     const entered = Object.fromEntries(
       Object.entries(aggregate)
@@ -163,13 +170,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   return (
     <SectionCard title="파일 업로드">
       <FormField label="업로드 유형" className="mb-3">
-        <Select
-          value={type}
-          onValueChange={(v) => {
-            setType(v);
-            reset();
-          }}
-        >
+        <Select value={type} onValueChange={changeType} disabled={busy !== null}>
           <SelectTrigger className="w-full text-xs">
             <SelectValue />
           </SelectTrigger>
@@ -226,7 +227,10 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
         type="file"
         accept={ACCEPT}
         className="hidden"
-        onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+        onChange={(e) => {
+          pickFile(e.target.files?.[0] ?? null);
+          e.target.value = ""; // the same file can be picked again (e.g. after switching the form)
+        }}
       />
 
       <div

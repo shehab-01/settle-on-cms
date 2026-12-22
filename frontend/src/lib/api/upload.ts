@@ -17,6 +17,9 @@ import type { AxiosRequestConfig } from "axios";
  *
  * The template dropdown on the screen uses UPLOAD_TYPES (index-ordered). The
  * backend keys on slugs, so index i in UPLOAD_TYPES maps to UPLOAD_SLUGS[i].
+ *
+ * The order is the upload order, so a school can go top to bottom: (1) first (every other form checks its
+ * 학번 against it), and (9) 운영현황 just before (7) 이수 (form (7) rejects a 프로그램ID not in (9)).
  */
 export const UPLOAD_SLUGS = [
   "student-info", // (1) 학생 기본정보
@@ -25,9 +28,9 @@ export const UPLOAD_SLUGS = [
   "attendance", // (4) 출석률
   "illegal-stay", // (5) 불법체류 확인
   "tuition", // (6) 등록금·장학금
+  "law-session", // (9) 한국법령교육 운영현황 (차수·필수주제): before (7)
   "law-education", // (7) 한국법령교육 이수
   "dropout", // (8) 중도탈락 소명자
-  "law-session", // (9) 한국법령교육 운영현황 (차수·필수주제)
 ] as const;
 
 export type UploadSlug = (typeof UPLOAD_SLUGS)[number];
