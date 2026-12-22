@@ -1,13 +1,22 @@
-"""Shared fixtures for the IEQAS calculation-core tests (ported from settleon-NRF).
+"""Shared fixtures for the IEQAS tests.
 
-These tests need no database. Tests marked ``libreoffice`` are skipped when soffice is not installed.
+Most tests need no database. Tests marked ``libreoffice`` are skipped when soffice is not installed;
+tests marked ``db`` run only when IEQAS_TEST_DATABASE_URL names a Postgres migrated to head, and
+every one of them runs in a transaction that is rolled back.
 """
 
+import asyncio
+import os
+import sys
 from pathlib import Path
 
 import pytest
 
-from ieqas.forms import TEMPLATES_DIR as TEMPLATES
+# models → database builds an engine from DATABASE_URL at import. Tests never use that engine, and
+# must not pick up a real database from backend/.env, so give it a harmless default first.
+os.environ.setdefault("DATABASE_URL", "postgresql://pytest:pytest@localhost/pytest")
+
+from ieqas.forms import TEMPLATES_DIR as TEMPLATES  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -26,3 +35,47 @@ def template_path():
         return TEMPLATES / f"{track}_2026.xlsx"
 
     return _path
+
+
+@pytest.fixture(scope="session")
+def db_url() -> str:
+    url = os.environ.get("IEQAS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("IEQAS_TEST_DATABASE_URL not set")
+    return url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+
+@pytest.fixture
+def run_db(db_url):
+    """``run_db(body)`` awaits ``body(session)`` in a transaction that is rolled back afterwards
+    (commits inside become savepoints). The national 2026 rules are seeded inside it first.
+    """
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from seeds.rule_configs import seed as seed_rules
+
+    async def main(body):
+        engine = create_async_engine(db_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as conn:
+                outer = await conn.begin()
+                session = AsyncSession(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
+                try:
+                    await seed_rules(session, 2026)
+                    await session.flush()
+                    return await body(session)
+                finally:
+                    await session.close()
+                    await outer.rollback()
+        finally:
+            await engine.dispose()
+
+    # psycopg's async mode cannot run on Windows' default Proactor loop.
+    factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+
+    def run(body):
+        with asyncio.Runner(loop_factory=factory) as runner:
+            return runner.run(main(body))
+
+    return run

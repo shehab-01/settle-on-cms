@@ -6,7 +6,8 @@ The calculation core for work order v2.3: 등록금 부담률, 법령교육 이�
 
 Ported unchanged from settleon-NRF (commit `f9e0440`, 2026-12-21). The only edits are the package name (`app.` →
 `ieqas.`), `settings.py` instead of NRF's pydantic config, the database half of `rules/loader.py` removed, and
-`uploads/templates.py` split out of NRF's upload service. Decisions behind the rules: `docs/ieqas-decisions.md`.
+`uploads/templates.py` split out of NRF's upload service, and `pipeline.py` taken from the pure half of NRF's recalc
+service. Decisions behind the rules: `docs/ieqas-decisions.md`.
 
 ## Rules for this package
 
@@ -22,6 +23,7 @@ Ported unchanged from settleon-NRF (commit `f9e0440`, 2026-12-21). The only edit
 | Path | What |
 |---|---|
 | `calc/` | One module per indicator plus `verdict.py`; each returns before/after `IndicatorValue`s |
+| `pipeline.py` | `TenantData` (a school's inputs) → `calculate` → every indicator + verdict; JSON helpers for the API. The CMS fills `TenantData` in `api/services/ieqas_recalc.py` |
 | `rules/engine.py`, `rules/loader.py`, `rules/seed/` | `Rule` / `RuleSet` lookup by indicator, track, school type, course type and year; YAML seeds for the rules and the 02-form cell map |
 | `uploads/` | Form specs (1)(2)(4)–(9), header matching, value parsers, blank templates |
 | `disclosure/parser.py` | 대학알리미 4-바-1 / 4-바-2 parser |
@@ -37,4 +39,10 @@ py -3.11 -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # 
 .venv/Scripts/python -m pytest                        # + parity: fills the 02 templates, recalculates in LibreOffice
 ```
 
-The parity tests are skipped when `soffice` is not found (set `SOFFICE_PATH` to point at it).
+The parity tests are skipped when `soffice` is not found (set `SOFFICE_PATH` to point at it). The CMS adapter tests
+(`-m db`) run only when `IEQAS_TEST_DATABASE_URL` names a Postgres migrated to head (never the `.env` database); each
+test runs in a transaction that is rolled back:
+
+```bash
+IEQAS_TEST_DATABASE_URL=postgresql://cms:cms@localhost:55432/cms .venv/Scripts/python -m pytest -m db
+```

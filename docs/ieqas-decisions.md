@@ -35,6 +35,16 @@ unless marked. The engine itself was ported into `backend/ieqas/` (see its READM
 | 50 | Settings backfill | `track` = `survey` for NOT_CERTIFIED schools, else `monitoring` (a 신규인증 school is set by hand). `enrolled_foreign_count` starts as `enrollment_count`. `sido` starts empty; until it is set, 수도권 falls back to the old `region` = METRO (`ieqas_vocab.is_capital`). |
 | 51 | Evidence table name | 소명 증빙 files are `claim_evidence_files`; NRF's `evidence_files` name would collide in meaning with the CMS's `evidence_items` (증빙자료 관리대장 checklist), which is a different feature and stays. |
 
+## Recalculation in the CMS (Phase 2, 2026-12-21)
+
+| # | Topic | Decision |
+|---|---|---|
+| 52 | Where the code sits | The pure half of NRF's recalc service is `ieqas/pipeline.py` (`TenantData`, `calculate`, JSON helpers). `api/services/ieqas_recalc.py` loads the CMS rows into `TenantData`, builds the `CalcContext` from the school's settings and stores the results. Rules are the national rows for the school's 평가연도 and course plus its own overrides; only 2026 is seeded, so another year reports "no rule" instead of guessing. |
+| 53 | Rows stored before v2.3 (WO-15) | Loaded as they are, nothing inferred: a 등록금 row without 고지액 is excluded with the reason "고지액 누락" (납입액 is not 고지액); `admission_ym` is not turned into 입학학기, so without 입학구분/입학학기 nobody counts as 신입 (as NRF #33); rows without a form row number are numbered in stored order. Form (9) sessions: name falls back to 주제, minutes to 교육시간 × 60, and a session without a date is left out (it cannot be placed in the 교육기간). Only confirmed 불법체류 rows count. `topik_scores` is not read by v2.3: form (2) writes `language_scores` from Phase 3. An empty 계열 is filled from the 학과 → 계열 map at calculation time. |
+| 54 | When it runs | After every upload confirm (any form: the roster feeds every indicator), settings save, student-record edit and POST /admin/recalc-all, after the old recalc and in its own savepoint. A v2.3 failure is logged and returned as `"ieqas": {"ok": false, "error": …}`; it never undoes the upload or edit. Each run replaces the school's stage rows and verdict for that year. |
+| 55 | Results API | `GET /ieqas/verdict`, `POST /ieqas/recalculate`, `GET /ieqas/indicators` (stored before/after per indicator), `GET /ieqas/indicators/{key}` (row-level reasons, computed on demand), in NRF's response shape so its screens port directly (Phase 4). A school with no stored verdict is calculated on first read. |
+| 56 | `passed` on v2.3 rows | Set from the judgment (충족·부실 아님 = true, 미충족·부실 = false, none = null), so a reader that only knows `passed` reads a stage row correctly. |
+
 ## User decisions (2026-12-21)
 
 1. **자체평가 cap applies only to 신입 code ⑤** (국내대학 부설 어학연수기관 1년 이상). 재학 ⑤ is 국내학교 졸업 and has

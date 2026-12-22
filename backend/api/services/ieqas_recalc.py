@@ -1,0 +1,238 @@
+"""IEQAS v2.3 recalculation for one school: CMS rows → core inputs → 소명 전/후 results + verdict.
+
+The calculation itself is the pure core (``ieqas.pipeline.calculate``); this module only
+translates. ``load_data`` reads the CMS tables into ``TenantData`` (codes through
+``ieqas_vocab``), ``context_for`` turns the school's settings into a ``CalcContext``, and
+``persist`` replaces the school's stage rows in ``indicator_results`` (stage before/after; the
+old yearly rows with stage NULL are left alone, decision #48) and its ``verdict_results`` row.
+
+Upload confirms, settings saves, record edits and POST /admin/recalc-all call
+``recalculate_quietly`` after the old recalc; GET/POST /ieqas/* read and refresh the results.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from sqlalchemy import delete, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.config import eval_year_for
+from api.services import ieqas_vocab as vocab
+from ieqas.calc.dropout import DropoutClaimIn, DropoutDisclosureIn
+from ieqas.calc.illegal_stay import IllegalStayIn
+from ieqas.calc.language import AttendanceIn, LangClaimIn, LanguageScoreIn
+from ieqas.calc.law_edu import LawAttendanceIn, LawProgramIn
+from ieqas.calc.tuition import DomesticIn, TuitionRecordIn
+from ieqas.calc.types import CalcContext, StudentIn
+from ieqas.domain import Indicator, Judgment
+from ieqas.pipeline import Calculation, TenantData, calculate, jsonable, value_detail
+from ieqas.rules.engine import RuleSet
+from ieqas.rules.loader import rule_from_row
+from models import (
+    AttendanceRecord,
+    ClaimEvidenceFile,
+    DeptFieldMap,
+    DisclosureValue,
+    DomesticTuitionInput,
+    ExemptionRecord,
+    IllegalStayConfirmation,
+    IndicatorResult,
+    LanguageScore,
+    LawEducationCompletion,
+    LawEducationSession,
+    RuleConfig,
+    Student,
+    Tenant,
+    TuitionRecord,
+    VerdictResult,
+)
+
+log = logging.getLogger(__name__)
+
+# indicator_results.passed for a stage row, so a reader that only knows `passed` still reads it right.
+_PASSED = {Judgment.MET: True, Judgment.NOT_POOR: True, Judgment.NOT_MET: False, Judgment.POOR: False}
+
+
+def _core(mapping, code: str | None) -> str | None:
+    value = vocab.to_core(mapping, code)
+    return None if value is None else str(value)
+
+
+async def load_ruleset(session: AsyncSession, tenant: Tenant) -> RuleSet:
+    """The national rules for the school's evaluation year and course, with its own overrides."""
+    year = eval_year_for(tenant)
+    rows = (await session.scalars(select(RuleConfig).where(
+        RuleConfig.year == year,
+        RuleConfig.course_type == tenant.course_type,
+        or_(RuleConfig.tenant_id.is_(None), RuleConfig.tenant_id == tenant.id),
+    ))).all()
+    return RuleSet([rule_from_row(r) for r in rows], track=tenant.track,
+                   school_type=_core(vocab.SCHOOL_TYPE, tenant.school_type),
+                   course_type=tenant.course_type, year=year, tenant_id=tenant.id)
+
+
+def context_for(tenant: Tenant, rules: RuleSet) -> CalcContext:
+    return CalcContext(
+        track=tenant.track, school_type=_core(vocab.SCHOOL_TYPE, tenant.school_type), rules=rules,
+        is_capital=vocab.is_capital(tenant.sido, tenant.region, rules.items("REGION_CAPITAL")),
+        tuition_basis_option=tenant.tuition_basis_option, law_basis_option=tenant.law_basis_option,
+        law_exclude_leavers=tenant.law_exclude_leavers, new_teps_basis=tenant.new_teps_basis,
+        new_foreign_override_degree=tenant.new_foreign_override_degree,
+        new_foreign_override_grad=tenant.new_foreign_override_grad,
+        enrolled_foreign_count=tenant.enrolled_foreign_count, total_foreign_count=tenant.total_foreign_count,
+        illegal_stay_count_official=tenant.illegal_stay_count_official,
+        video30_rule_exists=tenant.video30_rule_exists,
+    )
+
+
+def _row_nos(rows) -> list[int]:
+    """The form row number of each row; rows stored before v2.3 have none and get their order."""
+    return [r.row_no if r.row_no is not None else i for i, r in enumerate(rows, start=1)]
+
+
+async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> TenantData:
+    tid, course = tenant.id, tenant.course_type
+
+    async def rows(model, *where, order=()):
+        return (await session.scalars(select(model).where(model.tenant_id == tid, *where).order_by(*order))).all()
+
+    def by_row(model):  # form tables: row order as uploaded, then a stable tiebreak
+        return (model.row_no.asc().nulls_last(), model.student_no, model.id)
+
+    data = TenantData(video30_text=tenant.video30_rule_text)
+    data.evidence = {(f.indicator, f.student_no) for f in await rows(ClaimEvidenceFile, ClaimEvidenceFile.course_type == course)}
+
+    dept_map = {m.department: m.field_group for m in await rows(DeptFieldMap, DeptFieldMap.course_type == course)}
+    for s in await rows(Student, Student.course_type == course, order=(Student.student_no,)):
+        data.students[s.student_no] = StudentIn(
+            student_no=s.student_no, name=s.name, nationality=s.nationality or "", department=s.department or "",
+            field_group=s.field_group or dept_map.get(s.department or "", ""),
+            program_level=_core(vocab.DEGREE_PROGRAM, s.degree_program),
+            admission_kind=_core(vocab.ADMISSION_KIND, s.admission_kind),
+            admission_term=s.admission_term, admission_date=s.admission_date,
+            entry_track=_core(vocab.ENTRY_TRACK, s.entry_track),
+            enrollment_status=_core(vocab.ACADEMIC_STATUS, s.academic_status),
+            status_changed_on=s.status_changed_on, english_country=s.english_country,
+        )
+
+    tuition = await rows(TuitionRecord, order=by_row(TuitionRecord))
+    data.tuition = [
+        TuitionRecordIn(no, r.student_no, r.semester or "", r.billed_amount, r.paid_date, r.payment_method,
+                        r.refunded_or_leave, int(r.scholarship or 0), r.scholarship_type, r.scholarship_paid_date,
+                        r.note, r.is_claim, (Indicator.TUITION, r.student_no) in data.evidence)
+        for no, r in zip(_row_nos(tuition), tuition)
+    ]
+    data.domestic = [
+        DomesticIn(d.semester, d.student_count, d.tuition_total, d.scholarship_total)
+        for d in await rows(DomesticTuitionInput, DomesticTuitionInput.course_type == course,
+                            order=(DomesticTuitionInput.semester,))
+    ]
+    # Form (9): session_no = 프로그램ID, topic = 주요내용 (#47). A session stored without a date
+    # cannot be placed in the 교육기간, so it is left out (its attendees then match no program).
+    data.law_programs = [
+        LawProgramIn(p.session_no, p.name or p.topic or p.session_no, p.education_date,
+                     p.minutes if p.minutes is not None else (p.hours or 0) * 60, p.mandatory_included)
+        for p in await rows(LawEducationSession, order=(LawEducationSession.session_no,))
+        if p.education_date is not None
+    ]
+    attendance = await rows(LawEducationCompletion, order=by_row(LawEducationCompletion))
+    data.law_attendance = [
+        LawAttendanceIn(no, a.student_no, a.session_no or "", a.completed, a.is_claim,
+                        (Indicator.LAW_EDU, a.student_no) in data.evidence)
+        for no, a in zip(_row_nos(attendance), attendance)
+    ]
+    scores = await rows(LanguageScore, LanguageScore.course_type == course, order=by_row(LanguageScore))
+    data.scores = [LanguageScoreIn(no, s.student_no, s.test_family, s.score, s.grade, s.test_date)
+                   for no, s in zip(_row_nos(scores), scores)]
+
+    for c in await rows(ExemptionRecord, ExemptionRecord.course_type == course,
+                        order=(ExemptionRecord.student_no, ExemptionRecord.code, ExemptionRecord.id)):
+        has_evidence = bool(c.evidence_ref) or (c.indicator, c.student_no) in data.evidence
+        if c.indicator == Indicator.DROPOUT:
+            data.claims_dropout.append(DropoutClaimIn(c.student_no, c.code, c.term, c.other_reason, has_evidence))
+            continue
+        claim = LangClaimIn(c.student_no, c.code, c.status, c.other_reason, has_evidence)
+        (data.claims_new if c.indicator == Indicator.LANG_NEW else data.claims_enrolled).append(claim)
+
+    data.attendance = {
+        a.student_no: AttendanceIn(a.student_no, a.attendance_rate, a.gpa, a.gpa_letter)
+        for a in await rows(AttendanceRecord, order=by_row(AttendanceRecord))
+    }
+    data.illegal = [
+        IllegalStayIn(r.student_no, r.confirmed_date)
+        for r in await rows(IllegalStayConfirmation, IllegalStayConfirmation.confirmed.is_(True),
+                            order=by_row(IllegalStayConfirmation))
+    ]
+    base_year = rules.date("DROPOUT_PERIOD", param="basis_date").year
+    disclosure = (await rows(DisclosureValue, DisclosureValue.course_type == course,
+                             DisclosureValue.indicator == Indicator.DROPOUT,
+                             DisclosureValue.base_year == base_year))
+    if disclosure:
+        d = disclosure[0]
+        data.dropout = DropoutDisclosureIn(d.enrolled, d.dropped, d.claimed_enrolled, d.claimed_dropped)
+    return data
+
+
+async def persist(session: AsyncSession, tenant: Tenant, calc: Calculation) -> None:
+    year = eval_year_for(tenant)
+    await session.execute(delete(IndicatorResult).where(
+        IndicatorResult.tenant_id == tenant.id,
+        IndicatorResult.course_type == tenant.course_type,
+        IndicatorResult.eval_year == year,
+        IndicatorResult.stage.is_not(None),
+    ))
+    values = []
+    for outcome in calc.outcomes.values():
+        if outcome is None:  # the track has no such indicator
+            continue
+        for v in (outcome.before, outcome.after):
+            code, applicant_type = vocab.indicator_code(v.indicator)
+            values.append(dict(
+                tenant_id=tenant.id, course_type=tenant.course_type, eval_year=year, track=tenant.track,
+                indicator_code=code, applicant_type=applicant_type, stage=str(v.stage),
+                numerator=v.numerator, denominator=v.denominator, calculated_value=v.ratio,
+                status=str(v.status), judgment=None if v.judgment is None else str(v.judgment),
+                passed=_PASSED.get(v.judgment), threshold_text=v.threshold, detail=value_detail(v),
+            ))
+    if values:
+        await session.execute(pg_insert(IndicatorResult).values(values))
+
+    detail = jsonable(calc.verdict.as_detail())
+    stmt = pg_insert(VerdictResult).values(tenant_id=tenant.id, course_type=tenant.course_type, eval_year=year,
+                                           track=tenant.track, verdict=calc.verdict.verdict, detail=detail)
+    await session.execute(stmt.on_conflict_do_update(
+        constraint="uq_verdict_result",
+        set_={"track": stmt.excluded.track, "verdict": stmt.excluded.verdict, "detail": stmt.excluded.detail,
+              "computed_at": stmt.excluded.computed_at},
+    ))
+
+
+async def compute(session: AsyncSession, tenant: Tenant) -> Calculation:
+    """Calculate without storing (detail pages show row-level reasons that are not stored)."""
+    rules = await load_ruleset(session, tenant)
+    return calculate(await load_data(session, tenant, rules), context_for(tenant, rules))
+
+
+async def recalculate(session: AsyncSession, tenant: Tenant) -> Calculation:
+    calc = await compute(session, tenant)
+    await persist(session, tenant, calc)
+    await session.flush()
+    return calc
+
+
+async def recalculate_quietly(session: AsyncSession, tenant_id) -> dict:
+    """For the old data-change paths: run v2.3 in a savepoint so a failure here (no rules for the
+    evaluation year, a bad row) never undoes the upload or edit that triggered it.
+    """
+    try:
+        async with session.begin_nested():
+            tenant = await session.get(Tenant, tenant_id)
+            if tenant is None:
+                return {"ok": False, "error": "tenant not found"}
+            calc = await recalculate(session, tenant)
+        return {"ok": True, "verdict": calc.verdict.verdict, "label": calc.verdict.label}
+    except Exception as exc:  # noqa: BLE001
+        log.warning("IEQAS v2.3 recalc failed for tenant %s: %s", tenant_id, exc)
+        return {"ok": False, "error": str(exc)}

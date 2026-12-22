@@ -39,6 +39,7 @@ from models.foundation import AuditLog, User
 router = APIRouter(prefix="/students", tags=["students"])
 
 from api.config import tenant_eval_year
+from api.services.ieqas_recalc import recalculate_quietly
 
 DOMAIN_KR = {
     "visa": "비자", "illegal-stay": "불법체류", "dropout": "중도탈락",
@@ -143,6 +144,8 @@ async def _recalc(session, tenant_id, key: str, user: User):
         return "ok"
     except ValueError as exc:
         return str(exc)
+    finally:
+        await recalculate_quietly(session, tenant_id)  # v2.3; failures are logged, never raised
 
 
 def _audit(session, tenant_id, user, action, sno, key):

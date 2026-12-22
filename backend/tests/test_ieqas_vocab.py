@@ -1,15 +1,11 @@
 """The CMS ↔ core vocabulary (decision #45) covers both sides and matches the DB CHECKs."""
 
-import os
 import re
 
 import pytest
 
-# models → database builds an engine at import; it never connects in these tests.
-os.environ.setdefault("DATABASE_URL", "postgresql://pytest:pytest@localhost/pytest")
-
-from api.services import ieqas_vocab as v  # noqa: E402
-from ieqas.domain import (  # noqa: E402
+from api.services import ieqas_vocab as v
+from ieqas.domain import (
     AdmissionKind,
     EnrollmentStatus,
     EntryTrack,
@@ -17,7 +13,7 @@ from ieqas.domain import (  # noqa: E402
     ProgramLevel,
     SchoolType,
 )
-from models import Student, Tenant  # noqa: E402
+from models import Student, Tenant
 
 MAPS = [
     (v.SCHOOL_TYPE, SchoolType, Tenant, "ck_tenants_school_type"),

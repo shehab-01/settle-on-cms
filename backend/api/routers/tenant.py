@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
+from api.services.ieqas_recalc import recalculate_quietly
 from api.services.summary import certification_summary, recalc_all
 from database import get_db
 from models.domain import Student
@@ -160,4 +161,5 @@ async def put_config(
         "config": _to_config(tenant, await _student_count(session, tenant_id)),
         "recalculated": recalculated,
         "summary": summary,
+        "ieqas": await recalculate_quietly(session, tenant_id),
     }

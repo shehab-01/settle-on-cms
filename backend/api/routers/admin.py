@@ -19,6 +19,7 @@ from models.foundation import User
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 from api.config import tenant_eval_year
+from api.services.ieqas_recalc import recalculate_quietly
 
 
 @router.post("/recalc-all")
@@ -32,7 +33,7 @@ async def post_recalc_all(
         session, tenant_id=tenant_id, eval_year=eval_year, actor_user_id=user.id
     )
     summary = await certification_summary(session, tenant_id=tenant_id, eval_year=eval_year)
-    return {"recalculated": ran, "summary": summary}
+    return {"recalculated": ran, "summary": summary, "ieqas": await recalculate_quietly(session, tenant_id)}
 
 
 @router.post("/reset")

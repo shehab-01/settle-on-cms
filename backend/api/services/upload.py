@@ -41,6 +41,7 @@ from models.domain import (
     VisaRecord,
 )
 from api.config import tenant_eval_year
+from api.services.ieqas_recalc import recalculate_quietly
 from models.foundation import AuditLog
 from models.operations import UploadBatch, UploadMappingProfile
 
@@ -486,4 +487,5 @@ async def commit_records(
         "success": f"{analysis.valid}명",
         "error": f"{analysis.error}명",
         "recalc": recalc,
+        "ieqas": await recalculate_quietly(session, tenant_id),  # every form feeds v2.3
     }
