@@ -25,6 +25,7 @@ from models.ieqas import (
     DomesticTuitionInput,
     ExemptionRecord,
     LanguageScore,
+    ReviewValue,
     RuleConfig,
     SchoolNameMap,
     VerdictResult,
@@ -91,5 +92,6 @@ __all__ = [
     "DisclosureImport",
     "SchoolNameMap",
     "RuleConfig",
+    "ReviewValue",
     "VerdictResult",
 ]

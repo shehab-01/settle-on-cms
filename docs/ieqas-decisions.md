@@ -149,14 +149,34 @@ with the defaults below, to be changed if the CEO disagrees.
 | 67 | Row checks and confirm | 학번 not in form (1): error for forms (2)(4)(5)(6)(7), whose tables reference students; warning for (8). 프로그램ID not in (9): error for (7). Text longer than its column: row error. Confirm is blocked while a row has an error, a required column is unmapped, or 집계 differences have no reason. 집계 입력값 are typed in the upload step for now; filling them from the 02 workbook comes with 서식 검증 (Phase 6). 오류 행 내려받기 gives the error rows as uploaded, with the messages. |
 | 68 | T-14 휴학·자퇴 | A tuition row is excluded when the student's 학적 at the end of that semester (1학기 → 8.31, 2학기 → end of February) is 휴학, 자퇴 or 제적, from form (1) 학적 and 학적변동일. The old combined '휴학·자퇴·환불' column still reads, as before. 환불 is its own column. |
 | 69 | T-15 복학자 | Excluded when 복학일 ≤ the semester end and 납부일 is before that semester's payment window. Window start = 3 months before the semester (2025-2: 2025-06-01, 2026-1: 2025-12-01), seeded as the 임시 rule `TUITION_PAY_WINDOW_START`, to confirm with 재단. |
-| 70 | T-16~18 | A scholarship with 지급확정 N or 결산서 반영 N counts 0, with a warning; blank counts (older files have no such columns). Rows are listed by semester, then form row (T-17). A scholarship larger than 고지액 counts as entered, with a warning (T-18). |
+| 70 | T-16~18 | A scholarship with 지급확정 N or 결산서 반영 N counts 0, with a warning. A blank one is 미입력 (#74, WO §6; this replaces the Phase 3 rule "blank counts"). Rows are listed by semester, then form row (T-17). A scholarship larger than 고지액 counts as entered, with a warning (T-18). |
 | 71 | Keys | Form (6) is one row per (학번, 학기) and form (7) one per (학번, 프로그램ID) (migration 0030). Downgrading keeps each student's first row. |
 | 72 | 학교명 별칭 | Used to find the school in 공시 files. The table is shared by all schools, so a school admin edits only the aliases that point to the school's own name. |
 | 73 | Forms (10), (11), 학과 → 계열 | Available as API under `/ieqas/...` now; screens come in Phase 6. Any active user of the school can edit them, as with the school settings. Every change is audited and recalculates. 학과 → 계열 fills an empty 계열 at calculation time; students are not changed. |
 
+## 미입력, review values and test cases (Phase 4, 2026-12-22)
+
+| # | Topic | Decision |
+|---|---|---|
+| 74 | 미입력 (WO-18, WO §6) | These blanks make a row 미입력: 환불여부; 장학금 구분, 지급확정 or 결산서 반영 when the row has a scholarship; 고지액; 과정구분; 학적상태; and 학적변동일 when the status is not 재학. The row is kept. Its indicator shows 확정 불가: status `missing_input`, no judgment, the provisional value kept and marked 잠정, and the items listed. The upload marks such rows "미입력", which doesn't block confirming. |
+| 75 | Only where it matters | A blank holds an indicator back only if filling it could change the result. 등록금: the row would otherwise be counted, or it is a 소명 row. 언어·법령: the student is not already known to be outside the population (for 신입, by 입학구분 or 입학학기; for 재학, by status on the basis date). Rows already out for another reason (e.g. paid after the basis date) don't hold anything back. 중도탈락 and 불법체류 are judged on 공시 and official values, so they never wait on form (1) blanks. |
+| 76 | 복학일 | Taken from form (6) when given. Otherwise from form (1): a student now 재학 with a 학적변동일 counts as returned on that date. It is never 미입력 on its own. |
+| 77 | Old combined column | If form (6) has only the old '휴학·자퇴·환불' column, N there means 환불여부 N, so older files don't turn 미입력. |
+| 78 | Form (10) | 내국인 집계 for one semester but not the other is 미입력 for the missing semester. No form (10) at all keeps the "upload needed" message. |
+| 79 | 법령교육 운영 | A program without 교육일자 is still left out of the calculation. A program attended by students in the population is 미입력 for 법령교육 if it has no 교육일자, or neither 교육시간 (분) nor 시간. |
+| 80 | Verdict | An open (확정 불가) indicator makes the verdict 'incomplete' only when it could still change the outcome; the rule is unchanged. The label now reads "확정 불가: 미입력 항목이 남은 지표가 있습니다 (보완 입력 후 다시 계산)". |
+| 81 | 보완 입력 (X-03) | `GET /ieqas/missing` lists the 미입력 items with the indicators each one holds back. `POST /ieqas/supplement` fills items from forms (1), (6) and (9). It uses the upload parsers, applies all or nothing, audits each change and recalculates. Form (10) keeps its own input (`PUT /ieqas/domestic`). Uploading the form again later replaces what was filled in (#66). |
+| 82 | 대학 검토 값 (X-05, WO-20) | Stored per school, course, year, indicator and stage in `ieqas_review_values` (migration 0031) and typed on the indicator screen. Reading it from the school's 02 workbook comes with 서식 검증 (Phase 6). It has two decimals, like the form. TRUE 여부 = SettleOn's value rounded to two decimals (ROUND_HALF_UP) equals it. Every indicator takes one for each stage; the 중도탈락 screen shows 정보공시 (before) only. An empty value clears it. Changes are audited and don't recalculate, because the value is not an input. |
+| 83 | Track tabs (X-04) | `GET /ieqas/verdict?track=new|monitoring|survey` returns the verdict and indicators for that track. A track other than the school's own is calculated on the fly and never stored. The school's track setting still decides what is stored. |
+| 84 | TC-12 신규 | If a 신규 area can't reach 2/3 even with every open sub-indicator good, the verdict is 'fail_candidate' (불합격 후보 (예상)). Otherwise it stays '판정 보류'. Qualitative sub-indicators (Phase 1-B) stay open, so today only quantitative failures can trigger it (e.g. area C with 중도탈락 and 언어 both failing). |
+| 85 | Test cases | The WO §9 cases TC-01~21 are tests named `test_tcNN_*`, listed in `docs/ieqas-test-cases.md`. NRF's own TC numbers are gone from test names. A guard test fails when a case has no test. |
+| 86 | TC-13 일반 대학원 column | A school type without the 4-바-1 학위과정(대학원) column (대학원대학, 전문대학) cannot type values into it (422), as file import already refused. 공시 대조 leaves that column out, and an entered 신입 유학생 수 for it is ignored with a warning. |
+
 ## Open items (not blocking)
 
-- TC-01~21 are now defined in WO §9; Phase 4 maps every one to a test.
+- C-1 values typed on the 공시 대조 page (`claimed_dropped`) replace the 소명자 list, so the 불법체류자 check
+  (TC-09) does not run on that path. To confirm with 재단 whether typed C-1 values should be limited.
+- Data reset (`POST /admin/reset`) does not clear the v2.3 tables yet (소명, 증빙, 공시, 대학 검토 값, results); Phase 7.
 - WO-09 parser has no sample 대학알리미 files and no 17-campus name list; it is tested with synthetic files only.
   4-바-2 총계(A) (dropout tier, U-05) is a settings field.
 - WO-16 needs a pilot school's data. Run its uploads, then `template_check --tenant <id> --school-file <their 02>` or

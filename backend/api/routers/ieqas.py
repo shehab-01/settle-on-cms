@@ -1,28 +1,36 @@
 """IEQAS v2.3 results: track verdict and indicators 소명 전/후 (WO-11, WO §7 지표 종합·각 지표 상세).
 
 GET  /ieqas/verdict              — stored verdict (calculated first if the school has none yet)
+GET  /ieqas/verdict?track=…      — X-04 트랙별 종합 판정 tab: the verdict and indicators on that track;
+                                   another track than the school's is calculated on the fly, not stored
 POST /ieqas/recalculate          — recalculate now and return the verdict
 GET  /ieqas/indicators           — stored before/after summary per indicator
 GET  /ieqas/indicators/{key}     — one indicator with row-level reasons (calculated on demand)
+PUT  /ieqas/indicators/{key}/review — 대학 검토 값 for one stage (X-05; empty value clears it)
+
+Each stage carries ``review``: the 대학 검토 값 and whether it matches (TRUE 여부), or None.
 
 Keys are the core's (illegal_stay, dropout, tuition, law_edu, lang_new, lang_enrolled, video30).
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import eval_year_for
-from api.deps import get_current_tenant_id
-from api.services import ieqas_recalc
+from api.deps import get_current_tenant_id, require_active
+from api.services import ieqas_recalc, ieqas_review
 from api.services.ieqas_vocab import VocabError, core_indicator
 from database import get_db
 from ieqas.calc.verdict import LABELS
 from ieqas.domain import Indicator
-from ieqas.pipeline import ORDER, outcome_body
-from models import IndicatorResult, Tenant, VerdictResult
+from ieqas.pipeline import ORDER, jsonable, outcome_body, stage_dict
+from models import IndicatorResult, Tenant, User, VerdictResult
 
 router = APIRouter(prefix="/ieqas", tags=["ieqas"])
 
@@ -33,12 +41,21 @@ def _num(value) -> str | None:
     return format(value.normalize() if value == value.to_integral() else value, "f")
 
 
-def _stage(r: IndicatorResult) -> dict:
+def _stage(r: IndicatorResult, review=None) -> dict:
     d = r.detail or {}
     return {"stage": r.stage, "status": r.status, "ratio": _num(r.calculated_value), "numerator": _num(r.numerator),
             "denominator": _num(r.denominator), "judgment": r.judgment, "threshold": r.threshold_text,
             "margin": d.get("margin"), "unit": d.get("unit"), "cells": d.get("cells", {}),
-            "warnings": d.get("warnings", []), "detail": d.get("detail", {})}
+            "warnings": d.get("warnings", []), "detail": d.get("detail", {}),
+            "review": ieqas_review.body(review, r.calculated_value)}
+
+
+def _with_reviews(body: dict, key: str, reviews: dict) -> dict:
+    """Add ``review`` to the before/after stages of a calculated indicator body."""
+    for stage in ieqas_review.STAGES:
+        if body.get(stage) is not None:
+            body[stage]["review"] = ieqas_review.body(reviews.get((key, stage)), body[stage].get("ratio"))
+    return body
 
 
 def _verdict_body(v: VerdictResult) -> dict:
@@ -70,9 +87,30 @@ async def _ensure_verdict(session: AsyncSession, tenant: Tenant) -> VerdictResul
 
 
 @router.get("/verdict")
-async def get_verdict(session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id)):
+async def get_verdict(
+    track: Literal["new", "monitoring", "survey"] | None = Query(None),
+    session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id),
+):
     tenant = await _tenant(session, tenant_id)
-    return _verdict_body(await _ensure_verdict(session, tenant))
+    if track is None:
+        return _verdict_body(await _ensure_verdict(session, tenant))
+    if track == tenant.track:
+        body = _verdict_body(await _ensure_verdict(session, tenant))
+        return {**body, "preview": False, "indicators": await _stored_indicators(session, tenant)}
+    calc = await ieqas_recalc.compute(session, tenant, track=track)
+    reviews = await ieqas_review.load(session, tenant)
+    indicators = []
+    for key in ORDER:
+        outcome = calc.outcomes.get(key)
+        if outcome is None:
+            continue
+        indicators.append(_with_reviews({
+            "indicator": str(key), "label": LABELS.get(key, str(key)),
+            "before": stage_dict(outcome.before), "after": stage_dict(outcome.after),
+        }, str(key), reviews))
+    return {"eval_year": eval_year_for(tenant), "track": track, "verdict": calc.verdict.verdict,
+            "detail": jsonable(calc.verdict.as_detail()), "computed_at": None, "preview": True,
+            "indicators": indicators}
 
 
 @router.post("/recalculate")
@@ -88,6 +126,11 @@ async def post_recalculate(session: AsyncSession = Depends(get_db), tenant_id=De
 async def list_indicators(session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id)):
     tenant = await _tenant(session, tenant_id)
     await _ensure_verdict(session, tenant)
+    return await _stored_indicators(session, tenant)
+
+
+async def _stored_indicators(session: AsyncSession, tenant: Tenant) -> list[dict]:
+    reviews = await ieqas_review.load(session, tenant)
     rows = (await session.scalars(select(IndicatorResult).where(
         IndicatorResult.tenant_id == tenant.id,
         IndicatorResult.course_type == tenant.course_type,
@@ -106,8 +149,8 @@ async def list_indicators(session: AsyncSession = Depends(get_db), tenant_id=Dep
         stages = grouped[key]
         out.append({
             "indicator": str(key), "label": LABELS.get(key, str(key)),
-            "before": _stage(stages["before"]) if "before" in stages else None,
-            "after": _stage(stages["after"]) if "after" in stages else None,
+            "before": _stage(stages["before"], reviews.get((str(key), "before"))) if "before" in stages else None,
+            "after": _stage(stages["after"], reviews.get((str(key), "after"))) if "after" in stages else None,
             "computed_at": next(iter(stages.values())).calculated_at,
         })
     return out
@@ -124,4 +167,30 @@ async def indicator_detail(
     outcome = calc.outcomes.get(Indicator(indicator))
     if outcome is None:
         raise HTTPException(404, "이 트랙에는 없는 지표입니다")
-    return outcome_body(indicator, outcome)
+    return _with_reviews(outcome_body(indicator, outcome), indicator, await ieqas_review.load(session, tenant, indicator))
+
+
+class ReviewBody(BaseModel):
+    stage: Literal["before", "after"]
+    value: str | int | float | None = None  # empty clears the value
+    note: str | None = Field(None, max_length=2000)
+
+
+@router.put("/indicators/{indicator}/review")
+async def put_review(
+    indicator: str, body: ReviewBody, session: AsyncSession = Depends(get_db),
+    tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active),
+):
+    if indicator not in ieqas_review.INDICATORS:
+        raise HTTPException(404, "대학 검토 값을 입력할 수 없는 지표입니다")
+    tenant = await _tenant(session, tenant_id)
+    calc = await ieqas_recalc.compute(session, tenant)  # a review value is not an input: no recalculation
+    outcome = calc.outcomes.get(Indicator(indicator))
+    if outcome is None:
+        raise HTTPException(404, "이 트랙에는 없는 지표입니다")
+    try:
+        await ieqas_review.put(session, tenant, indicator, body.stage, body.value, body.note, user)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    reviews = await ieqas_review.load(session, tenant, indicator)
+    return _with_reviews(outcome_body(indicator, outcome), indicator, reviews)

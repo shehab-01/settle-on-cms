@@ -1,4 +1,4 @@
-"""IEQAS v2.3 tables (migrations 0028–0029): what the calculation core (backend/ieqas)
+"""IEQAS v2.3 tables (migrations 0028–0031): what the calculation core (backend/ieqas)
 reads besides students and the existing form tables, plus its rules and verdicts.
 
 Values here use the core's own vocabulary (indicator keys such as ``lang_new``, school types
@@ -310,6 +310,36 @@ class RuleConfig(Base, CreatedAtMixin):
         ),
         CheckConstraint("outcome IS NULL OR " + _in("outcome", ("pass", "poor")), name="ck_rule_configs_outcome"),
         Index("ix_rule_configs_lookup", "course_type", "year", "indicator"),
+    )
+
+
+class ReviewValue(Base, TimestampMixin):
+    """대학 검토 값 (X-05, WO-20, migration 0031): the indicator value the school's reviewer writes
+    next to SettleOn's automatic value, per stage (before = 소명 전, after = 소명 후)."""
+
+    __tablename__ = "ieqas_review_values"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    course_type: Mapped[str] = _course_type()
+    eval_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    indicator: Mapped[str] = mapped_column(String(20), nullable=False)
+    stage: Mapped[str] = mapped_column(String(10), nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(9, 2), nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'manual'"))
+    note: Mapped[str | None] = mapped_column(Text)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "course_type", "eval_year", "indicator", "stage", name="uq_review_value"),
+        CheckConstraint(
+            _in("indicator", ("illegal_stay", "dropout", "tuition", "law_edu", "lang_new", "lang_enrolled")),
+            name="ck_review_indicator",
+        ),
+        CheckConstraint(_in("stage", ("before", "after")), name="ck_review_stage"),
+        CheckConstraint(_in("source", ("manual", "workbook")), name="ck_review_source"),
     )
 
 

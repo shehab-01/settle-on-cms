@@ -119,8 +119,9 @@ def tuition_engine_scenarios() -> list[Scenario]:
                     billed_amount=rnd.randint(3_000_000, 5_600_000) + rnd.randint(0, 999),
                     paid_date=paid if rnd.random() > 0.05 else date(2026, 7, 1),
                     payment_method=rnd.choice(["완납"] * 8 + ["분할", "일부"]),
-                    refunded_or_leave=rnd.random() < 0.03,
+                    refunded_or_leave=rnd.random() < 0.03, refunded=False,
                     scholarship_amount=amount, scholarship_type=rnd.choice(types) if amount else None,
+                    scholarship_confirmed=True if amount else None, scholarship_settled=True if amount else None,
                     scholarship_paid_date=paid if amount else None, is_claim=rnd.random() < 0.04,
                 ))
         domestic = [DomesticIn("2025-2", 6_123, 6_123 * 4_321_987 + 777, 3_456_789_123),

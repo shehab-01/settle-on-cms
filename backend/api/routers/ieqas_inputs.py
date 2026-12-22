@@ -12,6 +12,8 @@ GET  /ieqas/disclosures/imports            — imported files
 GET  /ieqas/disclosures/compare            — 공시 대조: SettleOn 소명 전 vs 공시
 GET  /ieqas/school-names                   — this school's names in 공시 files
 PUT  /ieqas/school-names                   — replace them (school admin)
+GET  /ieqas/missing                        — 미입력 items holding indicators at 확정 불가 (WO-18)
+POST /ieqas/supplement                     — 보완 입력: fill items in (all or nothing)
 
 Every change is audited and recalculates the school's v2.3 result (the response carries ``ieqas``).
 """
@@ -24,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active, require_tenant_admin
 from api.services import ieqas_inputs as inputs
+from api.services import ieqas_supplement as supplement
 from api.services.ieqas_recalc import recalculate_quietly
 from database import get_db
 from ieqas.domain import Indicator
@@ -76,6 +79,19 @@ class DropoutDisclosure(BaseModel):
 
 class Reason(BaseModel):
     reason: str | None = None
+
+
+class SupplementItem(BaseModel):
+    source: str  # form: "1" 학생 기본정보, "6" 등록금, "9" 법령교육 운영
+    field: str  # form column key, as GET /ieqas/missing lists it
+    value: str | int | float | bool | None = None
+    student_no: str | None = None
+    semester: str | None = None
+    program_id: str | None = None
+
+
+class SupplementBody(BaseModel):
+    items: list[SupplementItem] = Field(min_length=1, max_length=5000)
 
 
 class SchoolName(BaseModel):
@@ -209,7 +225,10 @@ async def put_disclosure(indicator: str, body: dict, session: AsyncSession = Dep
     except ValidationError as exc:
         raise HTTPException(422, exc.errors(include_url=False, include_context=False)) from exc
     tenant = await _tenant(session, tenant_id)
-    before, after = await inputs.put_disclosure(session, tenant, indicator, data)
+    try:
+        before, after = await inputs.put_disclosure(session, tenant, indicator, data)
+    except inputs.InputError as exc:
+        raise HTTPException(422, str(exc)) from exc
     b, a = _changed(before or {}, after)
     if a:
         _audit(session, tenant, user, "IEQAS_DISCLOSURE_UPDATE", indicator,
@@ -256,3 +275,23 @@ async def put_school_names(body: list[SchoolName], session: AsyncSession = Depen
         _audit(session, tenant, user, "IEQAS_SCHOOL_NAMES_UPDATE", "school_names", "공시 학교명 별칭 변경",
                {"aliases": before["aliases"]}, {"aliases": after["aliases"]})
     return after
+
+
+# ───────────── 보완 입력 (WO-18) ─────────────
+
+
+@router.get("/missing")
+async def get_missing(session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id)) -> dict:
+    return await supplement.missing(session, await _tenant(session, tenant_id))
+
+
+@router.post("/supplement")
+async def post_supplement(body: SupplementBody, session: AsyncSession = Depends(get_db),
+                          tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
+    tenant = await _tenant(session, tenant_id)
+    try:
+        updated = await supplement.apply(session, tenant, [i.model_dump() for i in body.items], user)
+    except supplement.SupplementError as exc:
+        raise HTTPException(422, {"message": str(exc), "problems": exc.problems}) from exc
+    ieqas = await recalculate_quietly(session, tenant.id)
+    return {"updated": updated, "ieqas": ieqas, **await supplement.missing(session, tenant)}

@@ -35,10 +35,13 @@ def sample_data() -> TenantData:
         )
     data.tuition = [
         TuitionRecordIn(i + 1, student_no(i), "2025-2", 4_000_000, date(2025, 8, 20), "완납", False, 500_000, "교내",
-                        date(2025, 9, 15), None, False, False)
+                        date(2025, 9, 15), None, False, False, refunded=False, scholarship_confirmed=True,
+                        scholarship_settled=True)
         for i in range(N)
     ]
-    data.domestic = [DomesticIn("2025-2", 1000, 4_000_000_000, 400_000_000)]
+    # Both form (10) semesters; equal per-student values, so the ratio is that of one semester.
+    data.domestic = [DomesticIn("2025-2", 1000, 4_000_000_000, 400_000_000),
+                     DomesticIn("2026-1", 1000, 4_000_000_000, 400_000_000)]
     data.law_programs = [LawProgramIn("P1", "법령교육", date(2025, 5, 1), 60, True)]
     # S04..S08; S00..S03 were admitted 2026-03 and are not 재학 on 2025-04-01
     data.law_attendance = [LawAttendanceIn(i + 1, student_no(i + 4), "P1", True) for i in range(5)]
@@ -53,7 +56,7 @@ def sample_ctx(track: str = "monitoring", school_type: str = "univ4"):
 
 
 # What NRF's test expected for this school (monitoring, univ4, 서울).
-EXPECTED_TUITION_CELLS = {"b": 10, "c": 40000, "d": 5000, "e": 1000, "f": 4000000, "g": 400000}
+EXPECTED_TUITION_CELLS = {"b": 10, "c": 40000, "d": 5000, "e": 2000, "f": 8000000, "g": 800000}  # ④~⑥: two semesters
 EXPECTED = {
     ("tuition", "before"): Decimal("97.22"),  # ② 40,000 ③ 5,000 over 10 vs ⑤ 4,000,000 ⑥ 400,000 over 1,000 (천원)
     ("law_edu", "before"): Decimal("83.33"),  # 5 / 6

@@ -10,6 +10,10 @@ DOMESTIC = [DomesticIn("2025-2", 2, 20_000_000, 0), DomesticIn("2026-1", 2, 20_0
 
 
 def rec(row: int, no: str, semester: str = "2025-2", paid: date | None = PAID, **kwargs) -> TuitionRecordIn:
+    kwargs.setdefault("refunded", False)  # complete rows: 환불여부 and the scholarship checks entered (WO-18)
+    if kwargs.get("scholarship_amount"):
+        kwargs.setdefault("scholarship_confirmed", True)
+        kwargs.setdefault("scholarship_settled", True)
     return TuitionRecordIn(row_no=row, student_no=no, semester=semester, billed_amount=4_000_000, paid_date=paid,
                            **kwargs)
 

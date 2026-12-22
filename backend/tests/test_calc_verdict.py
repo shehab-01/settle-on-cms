@@ -1,4 +1,7 @@
-"""WO-11 종합 판정 — TC-10 (모니터링·실태조사), TC-11 (신규 판정 보류 + 단순동영상)."""
+"""WO-11 종합 판정 — 모니터링·실태조사, 신규 (판정 보류 / 불합격 후보), 단순동영상.
+
+The WO §9 acceptance cases (TC-10~12) are in test_tc_wo.py; see docs/ieqas-test-cases.md.
+"""
 
 from dataclasses import dataclass
 from decimal import Decimal
@@ -41,7 +44,7 @@ def survey(**overrides) -> dict:
     return {k: o(k, v) for k, v in base.items()}
 
 
-# ───────────── TC-10 모니터링 ─────────────
+# ───────────── 모니터링 ─────────────
 
 
 @pytest.mark.parametrize(
@@ -52,12 +55,12 @@ def survey(**overrides) -> dict:
      ({"dropout": None, "tuition": NOT_MET}, "incomplete"), ({"dropout": None, "tuition": None}, "incomplete"),
      ({"dropout": None, "tuition": NOT_MET, "law_edu": NOT_MET}, "fail")],
 )
-def test_tc10_monitoring(overrides: dict, verdict: str) -> None:
+def test_verdict_monitoring(overrides: dict, verdict: str) -> None:
     out = compute_verdict(monitoring(**overrides), ctx("monitoring"))
     assert out.verdict == verdict
 
 
-def test_tc10_monitoring_language_needs_both_and_uses_after_values() -> None:
+def test_verdict_monitoring_language_needs_both_and_uses_after_values() -> None:
     outcomes = monitoring()
     outcomes["lang_enrolled"] = o("lang_enrolled", MET, before=NOT_MET)  # 충족 (소명 후)
     out = compute_verdict(outcomes, ctx("monitoring"))
@@ -71,13 +74,13 @@ def test_tc10_monitoring_language_needs_both_and_uses_after_values() -> None:
     assert next(i for i in out.items if i.key == "tuition").before_judgment == "met"
 
 
-def test_tc10_missing_input_message() -> None:
+def test_verdict_missing_input_message() -> None:
     out = compute_verdict(monitoring(dropout=None, tuition=None), ctx("monitoring"))
-    assert out.label.startswith("판정 대기")
-    assert "입력 필요: 중도탈락률, 등록금 부담률" in out.warnings
+    assert out.label.startswith("확정 불가")
+    assert "확정 불가 지표: 중도탈락률, 등록금 부담률" in out.warnings
 
 
-# ───────────── TC-10 실태조사 ─────────────
+# ───────────── 실태조사 ─────────────
 
 
 @pytest.mark.parametrize(
@@ -90,18 +93,18 @@ def test_tc10_missing_input_message() -> None:
      ({"video30": None, "tuition": POOR, "law_edu": POOR}, "incomplete"),
      ({"video30": None, "tuition": POOR, "law_edu": POOR, "lang_new": POOR}, "designated")],
 )
-def test_tc10_survey(overrides: dict, verdict: str) -> None:
+def test_verdict_survey(overrides: dict, verdict: str) -> None:
     out = compute_verdict(survey(**overrides), ctx("survey"))
     assert out.verdict == verdict
 
 
-def test_tc10_survey_counts_and_label() -> None:
+def test_verdict_survey_counts_and_label() -> None:
     out = compute_verdict(survey(tuition=POOR, law_edu=POOR, video30=POOR), ctx("survey"))
     assert out.counts == {"poor": 3, "missing": 0, "threshold": 3, "of": 5}
     assert out.label == "비자심사 강화대학 지정 대상 (예상)"
 
 
-# ───────────── TC-11 신규 ─────────────
+# ───────────── 신규 ─────────────
 
 
 def _new(**overrides) -> dict:
@@ -111,7 +114,7 @@ def _new(**overrides) -> dict:
     return {k: o(k, v) for k, v in base.items()}
 
 
-def test_tc11_new_is_on_hold_with_area_status() -> None:
+def test_new_track_is_on_hold_with_area_status() -> None:
     out = compute_verdict(_new(), ctx("new"))
     assert out.verdict == "on_hold"
     assert out.label == "판정 보류: 정성 지표 입력 후 위원회 심의"
@@ -122,15 +125,16 @@ def test_tc11_new_is_on_hold_with_area_status() -> None:
     assert c2["state"] == "pending"  # 신입·재학 met, 졸업요건 규정 awaits qualitative input
 
 
-def test_tc11_language_fails_when_a_quantitative_condition_fails() -> None:
+def test_new_track_language_fails_when_a_quantitative_condition_fails() -> None:
     out = compute_verdict(_new(lang_new=NOT_MET, dropout=NOT_MET), ctx("new"))
     area_c = next(a for a in out.areas if a["code"] == "C")
     assert (area_c["good"], area_c["open"], area_c["status"]) == (0, 1, "not_met")
     assert "정량 지표만으로 이미 2/3를 채울 수 없는 영역이 있습니다" in out.warnings
-    assert out.verdict == "on_hold"
+    assert out.verdict == "fail_candidate"  # TC-12
+    assert out.label.startswith("불합격 후보")
 
 
-def test_tc11_grad_only_univ4_excludes_tuition_from_area_a() -> None:
+def test_new_track_grad_only_univ4_excludes_tuition_from_area_a() -> None:
     outcomes = _new()
     outcomes["tuition"] = o("tuition", None, status="excluded")
     out = compute_verdict(outcomes, ctx("new", "univ4"))
@@ -139,13 +143,13 @@ def test_tc11_grad_only_univ4_excludes_tuition_from_area_a() -> None:
     assert "입력 필요" not in " ".join(out.warnings)
 
 
-def test_tc11_basic_requirement_warning() -> None:
+def test_new_track_basic_requirement_warning() -> None:
     out = compute_verdict(_new(illegal_stay=NOT_MET), ctx("new"))
     assert out.verdict == "on_hold"
     assert any("기본요건" in w for w in out.warnings)
 
 
-def test_tc11_video30_input() -> None:
+def test_video30_input() -> None:
     assert compute_video30(ctx("monitoring")) is None
     missing = compute_video30(ctx("survey"))
     assert missing.after.status == "missing_input" and missing.after.judgment is None

@@ -93,9 +93,9 @@ def test_evidence_required_drops_claims_without_evidence() -> None:
 
 def test_evidence_required_applies_to_tuition_and_law_claims() -> None:
     students = roster(student("S1"), student("S2"))
-    records = [TuitionRecordIn(1, "S1", "2025-2", 4_000_000, date(2025, 8, 1)),
-               TuitionRecordIn(2, "S2", "2025-2", 4_000_000, date(2025, 8, 1), is_claim=True)]
-    domestic = [DomesticIn("2025-2", 10, 30_000_000, 0)]
+    records = [TuitionRecordIn(1, "S1", "2025-2", 4_000_000, date(2025, 8, 1), refunded=False),
+               TuitionRecordIn(2, "S2", "2025-2", 4_000_000, date(2025, 8, 1), is_claim=True, refunded=False)]
+    domestic = [DomesticIn("2025-2", 10, 30_000_000, 0), DomesticIn("2026-1", 10, 30_000_000, 0)]
     loose = compute_tuition(records, students, domestic, ctx())
     strict = compute_tuition(records, students, domestic, evidence_required(ctx()))
     proven = compute_tuition([records[0], replace(records[1], claim_evidence=True)], students, domestic,

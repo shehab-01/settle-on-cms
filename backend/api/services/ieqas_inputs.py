@@ -146,8 +146,17 @@ async def get_disclosures(session: AsyncSession, tenant: Tenant) -> dict:
 
 
 async def put_disclosure(session: AsyncSession, tenant: Tenant, indicator: str, data: dict) -> tuple[dict | None, dict]:
-    """Typed-in 공시값 (source manual). Returns (before, after) for the audit log."""
+    """Typed-in 공시값 (source manual). Returns (before, after) for the audit log.
+
+    A school type without the 일반 대학원 column (전문대학, 대학원대학: TC-13) cannot enter it.
+    """
     fields = DISCLOSURE_FIELDS[indicator]
+    if indicator == str(Indicator.LANG_ENROLLED):
+        unused = [f for f in fields if f.endswith("_grad") and data.get(f) is not None
+                  and "grad" not in _lang_columns(tenant)]
+        if unused:
+            raise InputError("이 학교 유형에는 공시 '학위과정(대학원)' 컬럼이 없습니다. 학위과정 컬럼에 입력하세요: "
+                             + ", ".join(unused))
     row = await session.scalar(select(DisclosureValue).where(
         *_scope(DisclosureValue, tenant), DisclosureValue.indicator == indicator,
         DisclosureValue.base_year == data["base_year"]))
@@ -293,6 +302,11 @@ async def list_imports(session: AsyncSession, tenant: Tenant) -> list[dict]:
     return [import_body(r) for r in rows]
 
 
+def _lang_columns(tenant: Tenant) -> set[str]:
+    """The 4-바-1 columns the school type has: 학위과정 always, 학위과정(대학원) for 4년제 only."""
+    return set(LEVEL_COLUMNS[_school_type(tenant)].values())
+
+
 def _item(field: str, label: str, ours, theirs) -> dict:
     diff = None if ours is None or theirs is None else ours - theirs
     return {"field": field, "label": label, "settleon": ours, "disclosure": theirs, "diff": diff, "match": diff == 0}
@@ -322,6 +336,7 @@ async def compare(session: AsyncSession, tenant: Tenant) -> dict:
             _item(f"{f}_{col}", f"{labels[f]} · {col_label}", before.cells.get(cell), getattr(lang, f"{f}_{col}"))
             for f in LANG_FIELDS
             for col, cell, col_label in zip(("degree", "grad"), cells[f], ("학위과정", "학위과정(대학원)"), strict=True)
+            if col in _lang_columns(tenant)
         ]
         nums = [getattr(lang, f"{f}_{c}") or 0 for f in ("topik", "english_track", "english_country")
                 for c in ("degree", "grad")]

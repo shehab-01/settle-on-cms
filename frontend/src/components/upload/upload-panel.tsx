@@ -521,7 +521,7 @@ function Stat({
 }: {
   label: string;
   value: number;
-  tone?: "green" | "red" | "amber" | "slate";
+  tone?: "green" | "red" | "amber" | "orange" | "slate";
   active?: boolean;
   onClick?: () => void;
 }) {
@@ -542,6 +542,7 @@ function Stat({
           tone === "green" && "text-green",
           tone === "red" && "text-red",
           tone === "amber" && "text-amber-ink",
+          tone === "orange" && "text-orange",
           (!tone || tone === "slate") && "text-slate-700",
         )}
       >
@@ -592,6 +593,7 @@ const RESULT_STYLE: Record<RowResult, string> = {
   정상: "bg-green-lt text-green",
   경고: "bg-amber-lt text-amber-ink",
   오류: "bg-red-lt text-red",
+  미입력: "bg-orange-lt text-orange",
   "집계 제외": "bg-slate-100 text-slate-500",
   소명자: "bg-purple-lt text-purple",
 };
@@ -616,7 +618,7 @@ function RowCheckCard({ result }: { result: ValidateResult }) {
           {p.delete ? ` · ${result.form === "1" ? "삭제" : "교체"} ${p.delete}건` : ""}
         </span>
       </div>
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-5 gap-2">
         <Stat label="전체" value={result.total} active={filter === "all"} onClick={() => setFilter("all")} />
         <Stat
           label="오류"
@@ -631,6 +633,13 @@ function RowCheckCard({ result }: { result: ValidateResult }) {
           tone={result.warning ? "amber" : "slate"}
           active={filter === "경고"}
           onClick={() => toggle("경고")}
+        />
+        <Stat
+          label="미입력"
+          value={result.missing ?? 0}
+          tone={result.missing ? "orange" : "slate"}
+          active={filter === "미입력"}
+          onClick={() => toggle("미입력")}
         />
         <Stat
           label="집계 제외"

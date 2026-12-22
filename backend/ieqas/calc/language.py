@@ -339,12 +339,17 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
     rule = rules.get("LANG_NEW")
 
     roster = {col: sum(1 for c in members.values() if c == col) for col in COLUMNS}
-    override = {DEGREE: ctx.new_foreign_override_degree, GRAD: ctx.new_foreign_override_grad}
+    entered = {DEGREE: ctx.new_foreign_override_degree, GRAD: ctx.new_foreign_override_grad}
+    # a column the school type does not have (일반 대학원 for 대학원대학, TC-13) ignores its entered count
+    override = {col: entered[col] if levels(rules, "LANG_POPULATION", col) else None for col in COLUMNS}
     dens = {col: roster[col] if override[col] is None else override[col] for col in COLUMNS}
     override_warnings = [
         f"신입 유학생 수 직접 입력값({override[col]})이 명단 인원({roster[col]})과 다릅니다"
         f" ({'학위과정' if col == DEGREE else '학위과정(대학원)'})"
         for col in COLUMNS if override[col] is not None and override[col] != roster[col]
+    ] + [
+        f"신입 유학생 수 직접 입력값({entered[col]})은 이 학교 유형에 없는 컬럼이라 쓰지 않습니다 (학위과정(대학원))"
+        for col in COLUMNS if entered[col] is not None and override[col] is None
     ]
 
     chosen, claim_warnings = _claims(claims, members)

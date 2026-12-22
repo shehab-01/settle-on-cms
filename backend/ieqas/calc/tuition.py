@@ -12,6 +12,11 @@ WO-19 (T-14~T-18): a refund (even partial), or 휴학·자퇴·제적 in the sem
 row; so does a 복학 student whose payment was made before the semester's payment window. Only scholarships not
 marked 지급 미확정 or 결산서 미반영 count. A scholarship above the 고지액 is kept as entered and warned about.
 The roster is listed by semester (25-2 → 26-1), then by row.
+
+WO-18 (X-03): a row that would count but has a required item blank (고지액, 환불여부, 장학금 구분·지급확정·
+결산서 반영, or the student's 과정구분 / 학적변동일) is 미입력, and so is a semester missing from form (10); the
+indicator is then 확정 불가 (``ieqas.calc.missing``). 복학일 not given in form (6) is taken from form (1): a
+student now 재학 with a 학적변동일 came back (복학) on that day.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
+from ieqas.calc import missing as gaps_mod
 from ieqas.calc.common import NOTE_NEEDS_EVIDENCE, apply_rule, claims_summary, evidence_required, levels, status_on
 from ieqas.calc.formulas import tuition_ratio
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
@@ -30,6 +36,8 @@ PAYMENT_FULL, PAYMENT_SPLIT, PAYMENT_PARTIAL = "완납", "분할", "일부"
 SCHOLARSHIP_EXTERNAL, SCHOLARSHIP_LIVING = "교외", "생활비성"
 # 학적 at the end of the semester that means the semester was not completed (T-14).
 NOT_COMPLETED = {EnrollmentStatus.LEAVE: "휴학", EnrollmentStatus.WITHDRAWN: "자퇴", EnrollmentStatus.EXPELLED: "제적"}
+REASON_NO_BILLED, REASON_NO_LEVEL = "고지액 누락", "과정구분 미입력"
+STUDENT_FIELDS = frozenset({"program_level", "enrollment_status", "status_changed_on"})  # form (1) items
 
 
 @dataclass(frozen=True)
@@ -74,6 +82,7 @@ class TuitionRow:
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     is_claim: bool = False
+    missing: list[str] = field(default_factory=list)  # 미입력 items (form column keys) of a row that would count
 
 
 @dataclass
@@ -100,15 +109,22 @@ def classify_records(
         hard: list[str] = []  # data or population problems: never counted, not even by 소명
         soft: list[str] = []  # payment / date rules: waived by 소명
         warnings: list[str] = []
+        gaps: list[str] = []  # 미입력: blank required items (they block the judgment, not just this row)
+        gap_reasons: list[str] = []  # hard reasons that only come from a blank item
         student = students.get(rec.student_no)
+        student_gaps = gaps_mod.student_gaps(student) & STUDENT_FIELDS if student is not None else set()
         if student is None:
             hard.append("학생 기본정보 없음")
+        elif not student.program_level:
+            gaps.append("program_level")
+            gap_reasons.append(REASON_NO_LEVEL)
         elif student.program_level not in population:
-            hard.append(f"산출 대상 과정 아님 ({student.program_level or '과정구분 없음'})")
+            hard.append(f"산출 대상 과정 아님 ({student.program_level})")
         if rec.semester not in basis:
             hard.append("산출 대상 학기 아님")
         if not rec.billed_amount or rec.billed_amount <= 0:
-            hard.append("고지액 누락 (납부액만 있음: 고지액 필요)" if rec.paid_amount else "고지액 누락")
+            gaps.append("billed_amount")
+            gap_reasons.append(f"{REASON_NO_BILLED} (납부액만 있음: 고지액 필요)" if rec.paid_amount else REASON_NO_BILLED)
         key = (rec.student_no, rec.semester)
         if key in seen:
             hard.append("중복 행 (같은 학생·학기)")
@@ -119,8 +135,12 @@ def classify_records(
             soft.append("환불")
         if rec.refunded_or_leave:
             soft.append("휴학·자퇴·환불")
+        elif rec.refunded is None:
+            gaps.append("refunded")
         end = term_end(rec.semester) if rec.semester in basis else None
-        if student is not None and end is not None:
+        if student_gaps & {"enrollment_status", "status_changed_on"}:
+            gaps += sorted(student_gaps & {"enrollment_status", "status_changed_on"})  # 학적 on the day unknown
+        elif student is not None and end is not None:
             status = status_on(student, end)
             if status in NOT_COMPLETED:
                 soft.append(f"{NOT_COMPLETED[status]} (학적: 해당 학기 미이수)")
@@ -131,7 +151,8 @@ def classify_records(
         elif cutoff is not None and rec.paid_date > cutoff:
             soft.append("분할납부 미완료" if rec.payment_method == PAYMENT_SPLIT else "기준일 이후 납부")
         window = pay_window.get(rec.semester)
-        if rec.returned_on is not None and end is not None and rec.returned_on <= end and rec.paid_date is not None:
+        returned_on = rec.returned_on or _returned_on(student)
+        if returned_on is not None and end is not None and returned_on <= end and rec.paid_date is not None:
             if window is not None and rec.paid_date < window:
                 soft.append("기준학기 이전 납부 후 복학")
 
@@ -140,6 +161,10 @@ def classify_records(
         if amount > 0 and rec.billed_amount and amount > rec.billed_amount:
             warnings.append("장학금이 고지액보다 많음: 보정하지 않고 입력값대로 반영")
         if amount > 0:
+            if rec.scholarship_type is None:
+                gaps.append("scholarship_type")
+            elif rec.scholarship_type in accepted:
+                gaps += [k for k in ("scholarship_confirmed", "scholarship_settled") if getattr(rec, k) is None]
             if rec.scholarship_type in accepted and rec.scholarship_confirmed is False:
                 warnings.append("지급 미확정 장학금 제외")
             elif rec.scholarship_type in accepted and rec.scholarship_settled is False:
@@ -157,6 +182,8 @@ def classify_records(
             else:
                 warnings.append(f"장학금 구분 미인정 ({rec.scholarship_type or '구분 없음'})")
 
+        would_count = not hard and (not soft or rec.is_claim)
+        hard += gap_reasons
         eligible = not hard and not soft
         blocked = rec.is_claim and required and not rec.claim_evidence
         included_before = eligible and not rec.is_claim
@@ -180,9 +207,37 @@ def classify_records(
                 reasons=reasons,
                 warnings=warnings,
                 is_claim=rec.is_claim,
+                missing=gaps if would_count else [],
             )
         )
     return rows
+
+
+def _returned_on(student: StudentIn | None):
+    """복학일 from form (1): a student now 재학 with a 학적변동일 came back on that day (T-15)."""
+    if student is not None and student.enrollment_status == EnrollmentStatus.ENROLLED:
+        return student.status_changed_on
+    return None
+
+
+def missing_items(rows: list[TuitionRow], domestic: list[DomesticIn], ctx: CalcContext) -> list[gaps_mod.MissingItem]:
+    """미입력 of the tuition indicator: row items, the students' form (1) items, and form (10) semesters."""
+    items: dict[tuple, gaps_mod.MissingItem] = {}
+    for row in rows:
+        for f in row.missing:
+            if f in STUDENT_FIELDS:
+                item = gaps_mod.MissingItem(gaps_mod.FORM_STUDENTS, f, student_no=row.student_no)
+            else:
+                item = gaps_mod.MissingItem(gaps_mod.FORM_TUITION, f, student_no=row.student_no,
+                                            semester=row.semester, row_no=row.row_no)
+            items.setdefault((item.source, item.field, item.student_no, item.semester), item)
+    if domestic:
+        entered = {d.semester for d in domestic}
+        for sem in ctx.rules.items("TUITION_SEMESTERS"):
+            if sem not in entered:
+                item = gaps_mod.MissingItem(gaps_mod.FORM_DOMESTIC, "semester", semester=sem)
+                items[(item.source, item.field, None, sem)] = item
+    return list(items.values())
 
 
 def roster_order(rows: list[TuitionRow], ctx: CalcContext) -> list[TuitionRow]:
@@ -236,6 +291,9 @@ def compute_tuition(
             status_override = ResultStatus.MISSING_INPUT
     before = _value(Stage.BEFORE, rows, domestic, ctx, status_override)
     after = _value(Stage.AFTER, rows, domestic, ctx, status_override)
+    if status_override is None:
+        for v in (before, after):
+            gaps_mod.mark_missing(v, missing_items(rows, domestic, ctx))
     claimed = {r.student_no: r for r in records if r.is_claim}
     counted = {row.student_no for row in rows if row.is_claim and row.included_after}
     after.detail["claims"] = claims_summary(len(claimed), len(counted),

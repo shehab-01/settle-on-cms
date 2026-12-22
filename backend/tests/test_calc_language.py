@@ -1,4 +1,7 @@
-"""WO-06 공인 언어능력 — TC-06 (신입), TC-07 (재학)."""
+"""WO-06 공인 언어능력 — 신입, 재학.
+
+The WO §9 acceptance cases (TC-06~07) are in test_tc_wo.py; see docs/ieqas-test-cases.md.
+"""
 
 from datetime import date
 from decimal import Decimal
@@ -41,10 +44,10 @@ def test_cell_names_follow_the_form_order() -> None:
         f"n{i}" for i in range(1, 9)]
 
 
-# ───────────── TC-06 신입 ─────────────
+# ───────────── 신입 ─────────────
 
 
-def test_tc06_new_population() -> None:
+def test_lang_new_new_population() -> None:
     s = roster(
         fresh("a"), fresh("b", admission_term="2025-2", admission_date=date(2025, 9, 1)),
         fresh("c", admission_kind="편입"), fresh("d", admission_kind="재입학"),
@@ -65,13 +68,13 @@ def test_tc06_new_population() -> None:
      ("univ4", "학부", ARTS, 2, True), ("college", "전문학사", "한국어 비예체능", 2, True),
      ("college", "전문학사", "한국어 비예체능", 1, False)],
 )
-def test_tc06_topik_minimum(school_type: str, level: str, entry: str, grade: int, met: bool) -> None:
+def test_lang_new_topik_minimum(school_type: str, level: str, entry: str, grade: int, met: bool) -> None:
     out = compute_lang_new(roster(fresh("a", program_level=level, entry_track=entry)), [topik("a", grade)], [],
                            ctx("monitoring", school_type))
     assert out.before.cells["n1"] == int(met)
 
 
-def test_tc06_score_must_be_taken_by_admission() -> None:
+def test_lang_new_score_must_be_taken_by_admission() -> None:
     s = roster(fresh("a"), fresh("b"))
     out = compute_lang_new(s, [topik("a", 4, date(2026, 3, 1)), topik("b", 4, date(2026, 3, 2))], [], ctx())
     assert out.before.cells["n1"] == 1
@@ -88,26 +91,26 @@ def test_tc06_score_must_be_taken_by_admission() -> None:
      ("NEW_TEPS", "325", None, date(2025, 12, 1), False), ("CEFR", None, "B2", date(2025, 12, 1), True),
      ("CEFR", None, "c1", date(2025, 12, 1), True), ("CEFR", None, "B1", date(2025, 12, 1), False)],
 )
-def test_tc06_english_track_scores(family: str, score: str | None, grade: str | None, on: date, met: bool) -> None:
+def test_lang_new_english_track_scores(family: str, score: str | None, grade: str | None, on: date, met: bool) -> None:
     out = compute_lang_new(roster(fresh("a", entry_track=EN)), [sc("a", family, score, grade, on)], [], ctx())
     assert out.before.cells["n3"] == int(met)
 
 
-def test_tc06_ibt_old_scale_score_on_new_scale_date_is_flagged() -> None:
+def test_lang_new_ibt_old_scale_score_on_new_scale_date_is_flagged() -> None:
     out = compute_lang_new(roster(fresh("a", entry_track=EN)), [sc("a", "TOEFL_IBT", "59", on=date(2026, 2, 1))], [],
                            ctx())
     assert out.before.cells["n3"] == 0
     assert out.rows[0].notes == ["TOEFL_IBT 59: 응시일 기준 척도(6점 이하) 밖의 점수: 척도 확인 필요"]
 
 
-def test_tc06_new_teps_basis_option() -> None:
+def test_lang_new_new_teps_basis_option() -> None:
     s = roster(fresh("a", entry_track=EN))
     scores = [sc("a", "NEW_TEPS", "250")]
     assert compute_lang_new(s, scores, [], ctx()).before.cells["n3"] == 0
     assert compute_lang_new(s, scores, [], ctx(new_teps_basis="table_202")).before.cells["n3"] == 1
 
 
-def test_tc06_track_priority_and_korean_track_ignores_english() -> None:
+def test_lang_new_track_priority_and_korean_track_ignores_english() -> None:
     s = roster(fresh("en", entry_track=EN), fresh("en_topik", entry_track=EN), fresh("ko"))
     scores = [sc("en", "TOEFL_PBT", "550"), topik("en", 5), topik("en_topik", 3), sc("ko", "IELTS", "7")]
     out = compute_lang_new(s, scores, [], ctx())
@@ -116,7 +119,7 @@ def test_tc06_track_priority_and_korean_track_ignores_english() -> None:
     assert "IELTS 7: 한국어트랙은 TOPIK만 인정" in out.rows[2].notes
 
 
-def test_tc06_claims_columns_and_cap() -> None:
+def test_lang_new_claims_columns_and_cap() -> None:
     # 20 students (18 degree, 2 grad); none meets by test. Cap 10% of 20 = 2 students with code ⑤.
     s = roster(*(fresh(f"s{i:02d}", program_level="석사" if i >= 18 else "학부", english_country=i == 0)
                  for i in range(20)))
@@ -135,21 +138,21 @@ def test_tc06_claims_columns_and_cap() -> None:
     assert any("대상 명단에 없는 소명 1명" in w for w in out.after.warnings)
 
 
-def test_tc06_survey_cap_is_five_percent() -> None:
+def test_lang_new_survey_cap_is_five_percent() -> None:
     s = roster(*(fresh(f"s{i:02d}") for i in range(40)))
     out = compute_lang_new(s, [], [LangClaimIn(f"s{i:02d}", 5) for i in range(5)], ctx("survey"))
     assert out.after.detail["cap"]["limit"] == 2
     assert out.after.cells["n7"] == 2
 
 
-def test_tc06_claim_for_met_student_is_not_double_counted() -> None:
+def test_lang_new_claim_for_met_student_is_not_double_counted() -> None:
     s = roster(fresh("a"), fresh("b"))
     out = compute_lang_new(s, [topik("a", 3)], [LangClaimIn("a", 1)], ctx())
     assert out.after.cells["n1"] == 1 and out.after.cells["n7"] == 0
     assert "이미 충족: 소명 코드 1 미반영" in out.rows[0].notes
 
 
-def test_tc06_denominator_override() -> None:
+def test_lang_new_denominator_override() -> None:
     s = roster(*(fresh(f"s{i}") for i in range(4)))
     out = compute_lang_new(s, [topik("s0", 3), topik("s1", 3)], [], ctx(new_foreign_override_degree=5))
     assert out.before.cells["d1"] == 5
@@ -157,7 +160,7 @@ def test_tc06_denominator_override() -> None:
     assert any("직접 입력값(5)이 명단 인원(4)" in w for w in out.before.warnings)
 
 
-def test_tc06_ratio_tie_and_judgments() -> None:
+def test_lang_new_ratio_tie_and_judgments() -> None:
     s = roster(*(fresh(f"s{i:03d}") for i in range(800)))
     scores = [topik(f"s{i:03d}", 3) for i in range(337)]
     out = compute_lang_new(s, scores, [], ctx("monitoring"))
@@ -167,13 +170,13 @@ def test_tc06_ratio_tie_and_judgments() -> None:
     assert compute_lang_new(s, scores[:120], [], ctx("survey")).before.judgment == "not_poor"  # 15.00
 
 
-def test_tc06_empty_population() -> None:
+def test_lang_new_empty_population() -> None:
     # Roster uploaded but nobody is a 2025-2/2026-1 신입: 산출 불가 counts as not met (default 12).
     out = compute_lang_new(roster(student("old")), [topik("old", 4)], [], ctx("monitoring"))
     assert out.before.status == "not_computable" and out.before.judgment == "not_met"
 
 
-def test_tc06_missing_uploads_wait_for_input() -> None:
+def test_lang_new_missing_uploads_wait_for_input() -> None:
     no_roster = compute_lang_new({}, [], [], ctx("monitoring"))
     assert (no_roster.after.status, no_roster.after.judgment) == ("missing_input", None)
     assert no_roster.after.warnings == ["학생 기본정보(양식 1) 업로드 필요"]
@@ -182,10 +185,10 @@ def test_tc06_missing_uploads_wait_for_input() -> None:
     assert no_scores.before.threshold == "15% 미만 부실"
 
 
-# ───────────── TC-07 재학 ─────────────
+# ───────────── 재학 ─────────────
 
 
-def test_tc07_enrolled_population_on_basis_date() -> None:
+def test_lang_enrolled_enrolled_population_on_basis_date() -> None:
     s = roster(
         student("a"), student("leave", enrollment_status="휴학", status_changed_on=date(2026, 3, 2)),
         student("left_later", enrollment_status="자퇴", status_changed_on=date(2026, 5, 1)),
@@ -197,7 +200,7 @@ def test_tc07_enrolled_population_on_basis_date() -> None:
                                                                   "new": "degree", "phd": "grad"}
 
 
-def test_tc07_topik_and_country_columns() -> None:
+def test_lang_enrolled_topik_and_country_columns() -> None:
     s = roster(student("ko4"), student("ko3"), student("arts3", entry_track=ARTS),
                student("en_country", entry_track=EN, english_country=True),
                student("ko_country", english_country=True), student("grad4", program_level="석사"))
@@ -207,12 +210,12 @@ def test_tc07_topik_and_country_columns() -> None:
     assert out.before.ratio == Decimal("66.67")
 
 
-def test_tc07_score_after_basis_date_not_counted() -> None:
+def test_lang_enrolled_score_after_basis_date_not_counted() -> None:
     out = compute_lang_enrolled(roster(student("a")), [topik("a", 5, date(2026, 4, 2))], [], ctx())
     assert out.before.cells["n1"] == 0
 
 
-def test_tc07_claims_go_to_other_without_cap() -> None:
+def test_lang_enrolled_claims_go_to_other_without_cap() -> None:
     s = roster(*(student(f"s{i:02d}") for i in range(10)))
     claims = [LangClaimIn(f"s{i:02d}", 5) for i in range(6)]  # 재학 ⑤ = 국내학교 졸업, no cap
     out = compute_lang_enrolled(s, [], claims, ctx("monitoring"))
@@ -221,7 +224,7 @@ def test_tc07_claims_go_to_other_without_cap() -> None:
     assert "cap" not in out.after.detail
 
 
-def test_tc07_code2_excludes_new_students_only() -> None:
+def test_lang_enrolled_code2_excludes_new_students_only() -> None:
     s = roster(student("old1"), student("old2"), fresh("new1"), fresh("new2"))
     out = compute_lang_enrolled(s, [topik("old1", 4)], [LangClaimIn("new1", 2), LangClaimIn("new2", 2),
                                                         LangClaimIn("old2", 2)], ctx())
@@ -235,7 +238,7 @@ def test_tc07_code2_excludes_new_students_only() -> None:
 @pytest.mark.parametrize(("met", "track", "judgment"),
                          [(40, "new", "met"), (39, "monitoring", "not_met"), (15, "survey", "not_poor"),
                           (14, "survey", "poor")])
-def test_tc07_thresholds(met: int, track: str, judgment: str) -> None:
+def test_lang_enrolled_thresholds(met: int, track: str, judgment: str) -> None:
     s = roster(*(student(f"s{i:03d}") for i in range(100)))
     out = compute_lang_enrolled(s, [topik(f"s{i:03d}", 4) for i in range(met)], [], ctx(track))
     assert out.after.judgment == judgment

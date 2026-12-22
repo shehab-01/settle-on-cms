@@ -1,4 +1,7 @@
-"""WO-04 등록금 부담률 — TC-01 (산출 대상 판정), TC-02 (천원 절사·산식), TC-03 (기준 판정·상태)."""
+"""WO-04 등록금 부담률 — 산출 대상 판정, 천원 절사·산식, 기준 판정·상태.
+
+The WO §9 acceptance cases (TC-01~03) are in test_tc_wo.py; see docs/ieqas-test-cases.md.
+"""
 
 from datetime import date
 from decimal import Decimal
@@ -14,6 +17,10 @@ DOMESTIC = [DomesticIn("2025-2", 2, 20_000_000, 0), DomesticIn("2026-1", 2, 20_0
 
 def rec(row: int, no: str, semester: str = "2025-2", billed: int | None = 4_000_000, paid: date | None = D25,
         **kwargs) -> TuitionRecordIn:
+    kwargs.setdefault("refunded", False)  # complete rows: 환불여부 and the scholarship checks entered (WO-18)
+    if kwargs.get("scholarship_amount"):
+        kwargs.setdefault("scholarship_confirmed", True)
+        kwargs.setdefault("scholarship_settled", True)
     return TuitionRecordIn(row_no=row, student_no=no, semester=semester, billed_amount=billed, paid_date=paid, **kwargs)
 
 
@@ -21,10 +28,10 @@ def by_row(rows):
     return {r.row_no: r for r in rows}
 
 
-# ───────────── TC-01 산출 대상 판정 ─────────────
+# ───────────── 산출 대상 판정 ─────────────
 
 
-def test_tc01_population_by_school_type() -> None:
+def test_tuition_population_by_school_type() -> None:
     students = roster(student("u1"), student("g1", program_level="석사"), student("p1", program_level="전문기술석사"),
                       student("a1", program_level="전문학사"))
     records = [rec(1, "u1"), rec(2, "g1"), rec(3, "p1"), rec(4, "a1")]
@@ -37,7 +44,7 @@ def test_tc01_population_by_school_type() -> None:
     assert [college[i].included_before for i in (1, 2, 3, 4)] == [False, False, False, True]
 
 
-def test_tc01_payment_and_date_rules_option1() -> None:
+def test_tuition_payment_and_date_rules_option1() -> None:
     s = roster(*(student(f"s{i}") for i in range(1, 9)))
     records = [
         rec(1, "s1", paid=date(2025, 10, 1)),  # on the basis date → in
@@ -59,14 +66,14 @@ def test_tc01_payment_and_date_rules_option1() -> None:
     assert rows[8].reasons == ["기준일 이후 납부"]
 
 
-def test_tc01_option2_moves_the_cutoff() -> None:
+def test_tuition_option2_moves_the_cutoff() -> None:
     s = roster(student("s1"), student("s2"))
     records = [rec(1, "s1", "2026-1", paid=date(2026, 4, 20)), rec(2, "s2", "2025-2", paid=date(2025, 12, 31))]
     rows = classify_records(records, s, ctx("monitoring", "univ4", tuition_basis_option="option2"))
     assert all(r.included_before for r in rows)
 
 
-def test_tc01_two_semesters_count_twice_and_duplicates_once() -> None:
+def test_tuition_two_semesters_count_twice_and_duplicates_once() -> None:
     s = roster(student("s1"))
     rows = classify_records([rec(1, "s1", "2025-2"), rec(2, "s1", "2026-1", paid=D26), rec(3, "s1", "2026-1", paid=D26)],
                             s, ctx())
@@ -74,7 +81,7 @@ def test_tc01_two_semesters_count_twice_and_duplicates_once() -> None:
     assert rows[2].reasons == ["중복 행 (같은 학생·학기)"]
 
 
-def test_tc01_scholarship_types() -> None:
+def test_tuition_scholarship_types() -> None:
     s = roster(*(student(f"s{i}") for i in range(1, 6)))
     records = [
         rec(1, "s1", scholarship_amount=1_000_000, scholarship_type="성적우수", scholarship_paid_date=D25),
@@ -94,7 +101,7 @@ def test_tc01_scholarship_types() -> None:
     assert rows[5].warnings == ["장학금이 고지액보다 많음: 보정하지 않고 입력값대로 반영"]  # 지연사유 given
 
 
-def test_tc01_unknown_student_and_claims() -> None:
+def test_tuition_unknown_student_and_claims() -> None:
     s = roster(student("s1"), student("s2"), student("g1", program_level="박사"))
     records = [
         rec(1, "nobody"),
@@ -109,17 +116,17 @@ def test_tc01_unknown_student_and_claims() -> None:
     assert (rows[4].included_before, rows[4].included_after) == (False, False)
 
 
-# ───────────── TC-02 천원 절사 후 산식 ─────────────
+# ───────────── 천원 절사 후 산식 ─────────────
 
 
-def test_tc02_totals_are_summed_in_won_then_truncated() -> None:
+def test_tuition_totals_are_summed_in_won_then_truncated() -> None:
     s = roster(student("s1"), student("s2"))
     records = [rec(1, "s1", billed=10_000_600), rec(2, "s2", billed=10_000_600)]
     out = compute_tuition(records, s, DOMESTIC, ctx())
     assert out.before.cells["c"] == 20_001  # 20,001,200 won → 20,001 천원 (per-row truncation would give 20,000)
 
 
-def test_tc02_tie_rounds_half_up() -> None:
+def test_tuition_tie_rounds_half_up() -> None:
     # ((20,000 − 3,067) / 2) / ((40,000 − 0) / 4) × 100 = 84.665 → 84.67
     s = roster(student("s1"), student("s2"))
     records = [
@@ -132,17 +139,18 @@ def test_tc02_tie_rounds_half_up() -> None:
     assert out.before.ratio == Decimal("84.67")
 
 
-def test_tc02_after_adds_claims() -> None:
+def test_tuition_after_adds_claims() -> None:
     s = roster(student("s1"), student("s2"))
     records = [rec(1, "s1", billed=4_000_000), rec(2, "s2", billed=6_000_000, is_claim=True)]
-    out = compute_tuition(records, s, [DomesticIn("2025-2", 1, 5_000_000, 0)], ctx())
+    out = compute_tuition(records, s, [DomesticIn("2025-2", 1, 5_000_000, 0), DomesticIn("2026-1", 1, 5_000_000, 0)],
+                          ctx())
     assert (out.before.cells["b"], out.before.cells["c"]) == (1, 4_000)
     assert (out.after.cells["b"], out.after.cells["c"]) == (2, 10_000)
     assert out.before.ratio == Decimal("80.00")
     assert out.after.ratio == Decimal("100.00")
 
 
-# ───────────── TC-03 기준 판정과 상태 ─────────────
+# ───────────── 기준 판정과 상태 ─────────────
 
 
 LEVEL = {"univ4": "학부", "college": "전문학사", "grad_univ": "석사"}
@@ -151,7 +159,7 @@ LEVEL = {"univ4": "학부", "college": "전문학사", "grad_univ": "석사"}
 def _ratio_case(foreign_net_per_capita_won: int, school_type: str):
     s = roster(student("s1", program_level=LEVEL[school_type]))
     records = [rec(1, "s1", billed=foreign_net_per_capita_won)]
-    return records, s, [DomesticIn("2025-2", 1, 10_000_000, 0)]
+    return records, s, [DomesticIn("2025-2", 1, 10_000_000, 0), DomesticIn("2026-1", 1, 10_000_000, 0)]
 
 
 @pytest.mark.parametrize(
@@ -167,14 +175,14 @@ def _ratio_case(foreign_net_per_capita_won: int, school_type: str):
         ("survey", "college", False, 5_000_000, "not_poor", "50% 미만 부실"),
     ],
 )
-def test_tc03_threshold_by_track(track, school_type, capital, foreign, judgment, threshold) -> None:
+def test_tuition_threshold_by_track(track, school_type, capital, foreign, judgment, threshold) -> None:
     records, s, dom = _ratio_case(foreign, school_type)
     out = compute_tuition(records, s, dom, ctx(track, school_type, is_capital=capital))
     assert out.after.judgment == judgment
     assert out.after.threshold == threshold
 
 
-def test_tc03_no_eligible_records_is_not_computable() -> None:
+def test_tuition_no_eligible_records_is_not_computable() -> None:
     s = roster(student("s1"))
     for track, expected in (("monitoring", "not_met"), ("survey", "poor")):
         out = compute_tuition([rec(1, "s1", paid=None)], s, DOMESTIC, ctx(track))
@@ -183,7 +191,7 @@ def test_tc03_no_eligible_records_is_not_computable() -> None:
         assert out.before.judgment == expected
 
 
-def test_tc03_missing_domestic_input() -> None:
+def test_tuition_missing_domestic_input() -> None:
     out = compute_tuition([rec(1, "s1")], roster(student("s1")), [], ctx())
     assert out.before.status == "missing_input"
     assert out.before.judgment is None  # the verdict waits for the input instead of failing
@@ -192,7 +200,7 @@ def test_tc03_missing_domestic_input() -> None:
     assert none.after.warnings == ["등록금·장학금 내역(양식 6) 업로드 필요", "내국인 집계(양식 10) 입력 필요"]
 
 
-def test_tc03_new_univ4_with_graduate_students_only_is_excluded() -> None:
+def test_tuition_new_univ4_with_graduate_students_only_is_excluded() -> None:
     s = roster(student("g1", program_level="석사"), student("g2", program_level="박사"))
     out = compute_tuition([rec(1, "g1")], s, DOMESTIC, ctx("new", "univ4"))
     assert out.before.status == out.after.status == "excluded"

@@ -1,4 +1,7 @@
-"""WO-05 법령교육 이수율 — TC-04 (모수: 기준일 재학생), TC-05 (이수 인정·중복 제거·산식)."""
+"""WO-05 법령교육 이수율 — 모수 (기준일 재학생), 이수 인정·중복 제거·산식.
+
+The WO §9 acceptance cases (TC-04~05) are in test_tc_wo.py; see docs/ieqas-test-cases.md.
+"""
 
 from datetime import date
 from decimal import Decimal
@@ -19,7 +22,7 @@ def att(row: int, no: str, pid: str, completed: bool = True, claim: bool = False
     return LawAttendanceIn(row, no, pid, completed, claim)
 
 
-# ───────────── TC-04 모수 ─────────────
+# ───────────── 모수 ─────────────
 
 
 def _students():
@@ -35,14 +38,14 @@ def _students():
     )
 
 
-def test_tc04_option1_population_univ4() -> None:
+def test_law_option1_population_univ4() -> None:
     members, leavers, basis, *_ = population(_students(), ctx("monitoring", "univ4", law_basis_option="option1"))
     assert basis == date(2025, 4, 1)
     assert members == ["a", "grad", "leave_new", "ms"]
     assert leavers == []
 
 
-def test_tc04_leaver_exclusion_option() -> None:
+def test_law_leaver_exclusion_option() -> None:
     members, leavers, *_ = population(
         _students(), ctx("monitoring", "univ4", law_basis_option="option1", law_exclude_leavers=True)
     )
@@ -50,7 +53,7 @@ def test_tc04_leaver_exclusion_option() -> None:
     assert leavers == ["leave_new"]
 
 
-def test_tc04_option2_moves_basis_to_2026_04_01() -> None:
+def test_law_option2_moves_basis_to_2026_04_01() -> None:
     members, *_ = population(_students(), ctx("monitoring", "univ4", law_basis_option="option2"))
     assert members == ["a", "back", "late", "ms"]
 
@@ -59,17 +62,17 @@ def test_tc04_option2_moves_basis_to_2026_04_01() -> None:
     ("school_type", "expected"),
     [("univ4", {"u", "m"}), ("college", {"c"}), ("grad_univ", {"m"})],
 )
-def test_tc04_population_by_school_type(school_type: str, expected: set[str]) -> None:
+def test_law_population_by_school_type(school_type: str, expected: set[str]) -> None:
     s = roster(student("u"), student("m", program_level="박사"), student("c", program_level="전문학사"),
                student("p", program_level="전문기술석사"))
     members, *_ = population(s, ctx("monitoring", school_type))
     assert set(members) == expected
 
 
-# ───────────── TC-05 이수 인정·중복 제거·산식 ─────────────
+# ───────────── 이수 인정·중복 제거·산식 ─────────────
 
 
-def test_tc05_dedup_and_qualifying_programs() -> None:
+def test_law_dedup_and_qualifying_programs() -> None:
     s = roster(*(student(n) for n in "abcdefg"))
     programs = [P_LATER, P_OK, P_SHORT, P_NO_TOPIC, P_OUTSIDE]
     attendance = [
@@ -93,14 +96,14 @@ def test_tc05_dedup_and_qualifying_programs() -> None:
     assert "기준일 재학생이 아닌 이수자 1명은 산입하지 않았습니다" in out.before.warnings
 
 
-def test_tc05_rate_tie_rounds_half_up() -> None:
+def test_law_rate_tie_rounds_half_up() -> None:
     s = roster(*(student(f"s{i:03d}") for i in range(800)))
     attendance = [att(i, f"s{i:03d}", "P1") for i in range(337)]
     out = compute_law_edu(s, [P_OK], attendance, ctx("monitoring", "univ4"))
     assert out.before.ratio == Decimal("42.13")  # 42.125
 
 
-def test_tc05_claims_only_after() -> None:
+def test_law_claims_only_after() -> None:
     s = roster(*(student(n) for n in "abcde"))
     attendance = [att(1, "a", "P1"), att(2, "b", "P1"), att(3, "c", "P1", claim=True)]
     out = compute_law_edu(s, [P_OK], attendance, ctx("monitoring", "univ4"))
@@ -108,7 +111,7 @@ def test_tc05_claims_only_after() -> None:
     assert (out.before.judgment, out.after.judgment) == ("not_met", "met")
 
 
-def test_tc05_no_qualifying_session_fails_monitoring() -> None:
+def test_law_no_qualifying_session_fails_monitoring() -> None:
     s = roster(*(student(n) for n in "ab"))
     out = compute_law_edu(s, [P_SHORT], [att(1, "a", "P3"), att(2, "b", "P3")], ctx("monitoring", "univ4"))
     assert out.before.ratio == Decimal("0.00")
@@ -119,20 +122,20 @@ def test_tc05_no_qualifying_session_fails_monitoring() -> None:
 @pytest.mark.parametrize(("attended", "track", "judgment"),
                          [(60, "monitoring", "met"), (59, "new", "not_met"), (40, "survey", "not_poor"),
                           (39, "survey", "poor")])
-def test_tc05_thresholds(attended: int, track: str, judgment: str) -> None:
+def test_law_thresholds(attended: int, track: str, judgment: str) -> None:
     s = roster(*(student(f"s{i:03d}") for i in range(100)))
     out = compute_law_edu(s, [P_OK], [att(i, f"s{i:03d}", "P1") for i in range(attended)], ctx(track, "univ4"))
     assert out.after.judgment == judgment
 
 
-def test_tc05_empty_population_is_not_computable() -> None:
+def test_law_empty_population_is_not_computable() -> None:
     s = roster(student("late", admission_date=date(2025, 9, 1), admission_term="2025-2"))  # not 재학 on 2025-04-01
     out = compute_law_edu(s, [P_OK], [], ctx("survey", "univ4"))
     assert out.before.status == "not_computable"
     assert out.before.judgment == "poor"
 
 
-def test_tc05_missing_uploads_wait_for_input() -> None:
+def test_law_missing_uploads_wait_for_input() -> None:
     no_roster = compute_law_edu({}, [P_OK], [], ctx("monitoring"))
     assert (no_roster.after.status, no_roster.after.judgment) == ("missing_input", None)
     no_forms = compute_law_edu(roster(student("a")), [], [], ctx("monitoring"))

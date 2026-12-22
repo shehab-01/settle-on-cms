@@ -60,22 +60,25 @@ def _core(mapping, code: str | None) -> str | None:
     return None if value is None else str(value)
 
 
-async def load_ruleset(session: AsyncSession, tenant: Tenant) -> RuleSet:
-    """The national rules for the school's evaluation year and course, with its own overrides."""
+async def load_ruleset(session: AsyncSession, tenant: Tenant, track: str | None = None) -> RuleSet:
+    """The national rules for the school's evaluation year and course, with its own overrides.
+
+    ``track`` previews another track (X-04 tabs); by default the school's own.
+    """
     year = eval_year_for(tenant)
     rows = (await session.scalars(select(RuleConfig).where(
         RuleConfig.year == year,
         RuleConfig.course_type == tenant.course_type,
         or_(RuleConfig.tenant_id.is_(None), RuleConfig.tenant_id == tenant.id),
     ))).all()
-    return RuleSet([rule_from_row(r) for r in rows], track=tenant.track,
+    return RuleSet([rule_from_row(r) for r in rows], track=track or tenant.track,
                    school_type=_core(vocab.SCHOOL_TYPE, tenant.school_type),
                    course_type=tenant.course_type, year=year, tenant_id=tenant.id)
 
 
-def context_for(tenant: Tenant, rules: RuleSet) -> CalcContext:
+def context_for(tenant: Tenant, rules: RuleSet, track: str | None = None) -> CalcContext:
     return CalcContext(
-        track=tenant.track, school_type=_core(vocab.SCHOOL_TYPE, tenant.school_type), rules=rules,
+        track=track or tenant.track, school_type=_core(vocab.SCHOOL_TYPE, tenant.school_type), rules=rules,
         is_capital=vocab.is_capital(tenant.sido, tenant.region, rules.items("REGION_CAPITAL")),
         tuition_basis_option=tenant.tuition_basis_option, law_basis_option=tenant.law_basis_option,
         law_exclude_leavers=tenant.law_exclude_leavers, new_teps_basis=tenant.new_teps_basis,
@@ -147,14 +150,16 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
         for d in await rows(DomesticTuitionInput, DomesticTuitionInput.course_type == course,
                             order=(DomesticTuitionInput.semester,))
     ]
-    # Form (9): session_no = 프로그램ID, topic = 주요내용 (#47). A session stored without a date
-    # cannot be placed in the 교육기간, so it is left out (its attendees then match no program).
-    data.law_programs = [
-        LawProgramIn(p.session_no, p.name or p.topic or p.session_no, p.education_date,
-                     p.minutes if p.minutes is not None else (p.hours or 0) * 60, p.mandatory_included)
-        for p in await rows(LawEducationSession, order=(LawEducationSession.session_no,))
-        if p.education_date is not None
-    ]
+    # Form (9): session_no = 프로그램ID, topic = 주요내용 (#47). A session stored without a date cannot be
+    # placed in the 교육기간, so it is left out; without 교육시간 it counts as 0 minutes. Both are 미입력 (WO-18).
+    for p in await rows(LawEducationSession, order=(LawEducationSession.session_no,)):
+        minutes = p.minutes if p.minutes is not None else (p.hours * 60 if p.hours is not None else None)
+        gaps = {f for f, blank in (("edu_date", p.education_date is None), ("minutes", minutes is None)) if blank}
+        if gaps:
+            data.law_program_gaps[p.session_no] = gaps
+        if p.education_date is not None:
+            data.law_programs.append(LawProgramIn(p.session_no, p.name or p.topic or p.session_no, p.education_date,
+                                                  int(minutes or 0), p.mandatory_included))
     attendance = await rows(LawEducationCompletion, order=by_row(LawEducationCompletion))
     data.law_attendance = [
         LawAttendanceIn(no, a.student_no, a.session_no or "", a.completed, a.is_claim,
@@ -227,10 +232,13 @@ async def persist(session: AsyncSession, tenant: Tenant, calc: Calculation) -> N
     ))
 
 
-async def compute(session: AsyncSession, tenant: Tenant) -> Calculation:
-    """Calculate without storing (detail pages show row-level reasons that are not stored)."""
-    rules = await load_ruleset(session, tenant)
-    return calculate(await load_data(session, tenant, rules), context_for(tenant, rules))
+async def compute(session: AsyncSession, tenant: Tenant, track: str | None = None) -> Calculation:
+    """Calculate without storing (detail pages show row-level reasons that are not stored).
+
+    ``track`` calculates as if the school were on another track (a preview; never stored).
+    """
+    rules = await load_ruleset(session, tenant, track)
+    return calculate(await load_data(session, tenant, rules), context_for(tenant, rules, track))
 
 
 async def recalculate(session: AsyncSession, tenant: Tenant) -> Calculation:

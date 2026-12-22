@@ -4,6 +4,8 @@
 실태조사: 불법체류 부실, or VERDICT_POOR_MIN of 5 (등록금·법령·단순동영상·언어 신입·언어 재학) 부실 → 비자심사 강화.
 신규: "판정 보류" until qualitative inputs exist; each area shows its quantitative status against VERDICT_AREA_MIN
 (A without tuition when only graduate students: grad_only_a), and C-2 needs VERDICT_LANG_CONDITIONS conditions.
+An area that can no longer reach VERDICT_AREA_MIN even if every open sub-indicator turns out good makes the
+school a "불합격 후보" (TC-12: 영역 2/3 미달).
 
 Missing inputs give "incomplete" only when they could still change the outcome.
 """
@@ -20,8 +22,8 @@ from ieqas.domain import Indicator, ResultStatus, Track
 from ieqas.rules.engine import Rule
 
 GOOD, BAD, MISSING, EXCLUDED, PENDING = "good", "bad", "missing", "excluded", "pending"
-PASS, FAIL, DESIGNATED, NOT_DESIGNATED, ON_HOLD, INCOMPLETE = (
-    "pass", "fail", "designated", "not_designated", "on_hold", "incomplete")
+PASS, FAIL, DESIGNATED, NOT_DESIGNATED, ON_HOLD, FAIL_CANDIDATE, INCOMPLETE = (
+    "pass", "fail", "designated", "not_designated", "on_hold", "fail_candidate", "incomplete")
 
 LABELS = {
     Indicator.ILLEGAL_STAY: "불법체류율", Indicator.DROPOUT: "중도탈락률", Indicator.TUITION: "등록금 부담률",
@@ -34,8 +36,9 @@ VERDICT_LABELS = {
     (Track.SURVEY, DESIGNATED): "비자심사 강화대학 지정 대상 (예상)",
     (Track.SURVEY, NOT_DESIGNATED): "비자심사 강화 기준 미해당 (예상)",
     (Track.NEW, ON_HOLD): "판정 보류: 정성 지표 입력 후 위원회 심의",
+    (Track.NEW, FAIL_CANDIDATE): "불합격 후보: 하위 지표 2/3를 채울 수 없는 평가영역이 있습니다 (예상)",
 }
-INCOMPLETE_LABEL = "판정 대기: 입력이 끝나지 않은 지표가 있습니다"
+INCOMPLETE_LABEL = "확정 불가: 미입력 항목이 남은 지표가 있습니다 (보완 입력 후 다시 계산)"  # WO-18
 
 # 신규 평가영역 (01 보고서 목차). None = qualitative sub-indicator (Phase 1-B).
 NEW_AREAS = (
@@ -204,11 +207,12 @@ def _compute(outcomes: dict[str, Staged | None], ctx: CalcContext) -> VerdictOut
             "subs": [{"code": c, "name": n, **asdict(i)} for c, n, i in sub_items],
         })
     items = [*singles, *lang_parts, quantitative["language"]]
-    out = _out(ctx.track, ON_HOLD, basic, items, {"areas_not_met": sum(1 for a in areas if a["status"] == "not_met")})
+    not_met = sum(1 for a in areas if a["status"] == "not_met")
+    out = _out(ctx.track, FAIL_CANDIDATE if not_met else ON_HOLD, basic, items, {"areas_not_met": not_met})
     out.areas = areas
     if basic.state == BAD:
         out.warnings.append("기본요건(불법체류율, 참고용)을 충족하지 못한 것으로 보입니다")
-    if any(a["status"] == "not_met" for a in areas):
+    if not_met:
         out.warnings.append("정량 지표만으로 이미 2/3를 채울 수 없는 영역이 있습니다")
     return out
 
@@ -218,5 +222,5 @@ def _out(track: str, verdict: str, basic: VerdictItem, items: list[VerdictItem],
     out = VerdictOut(track, verdict, label, basic, items, counts)
     missing = [i.label for i in [basic, *items] if i.state == MISSING]
     if missing:
-        out.warnings.append(f"입력 필요: {', '.join(missing)}")
+        out.warnings.append(f"확정 불가 지표: {', '.join(missing)}")
     return out

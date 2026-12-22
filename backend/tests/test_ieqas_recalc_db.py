@@ -83,6 +83,8 @@ async def write(session, tenant: Tenant, data: TenantData) -> None:
             paid_date=r.paid_date, payment_method=r.payment_method, refunded_or_leave=r.refunded_or_leave,
             scholarship=r.scholarship_amount, scholarship_type=r.scholarship_type,
             scholarship_paid_date=r.scholarship_paid_date, note=r.note, is_claim=r.is_claim,
+            refunded=r.refunded, returned_on=r.returned_on, scholarship_confirmed=r.scholarship_confirmed,
+            scholarship_settled=r.scholarship_settled,
         ))
     for d in data.domestic:
         session.add(DomesticTuitionInput(**t, semester=d.semester, student_count=d.student_count,

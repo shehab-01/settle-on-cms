@@ -92,7 +92,8 @@ export type MappingBlock = {
 /** field -> column index (null = explicitly unmapped). */
 export type ColumnMapping = Record<string, number | null>;
 
-export type RowResult = "정상" | "경고" | "오류" | "집계 제외" | "소명자";
+/** 미입력 (WO-18): a blank required item; the row is kept and its indicator shows 확정 불가 until filled in. */
+export type RowResult = "정상" | "경고" | "오류" | "미입력" | "집계 제외" | "소명자";
 
 export type ValidatedRow = {
   row: number;
@@ -134,6 +135,7 @@ export type ValidateResult = {
   form?: string;
   title?: string;
   warning?: number;
+  missing?: number;
   excluded?: number;
   columns?: { key: string; header: string }[];
   rows?: ValidatedRow[];

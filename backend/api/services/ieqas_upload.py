@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import context_for, load_ruleset, load_students, recalculate_quietly
 from api.services.upload import header_fingerprint
+from ieqas.calc.missing import FIELD_LABELS
 from ieqas.calc.tuition import PAYMENT_FULL, TuitionRecordIn, classify_records
 from ieqas.core.decimal_utils import won_to_thousand
 from ieqas.core.terms import term_label
@@ -196,6 +197,7 @@ class RowCheck:
     included_after: bool | None = None
     billed: int = 0  # tuition: 고지액 and the scholarship the classifier counted (won)
     scholarship: int = 0
+    missing: list[str] = field(default_factory=list)  # 미입력 items (WO-18): fill in after confirming
 
     @property
     def values(self) -> dict:
@@ -374,7 +376,7 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
                                           context_for(tenant, rules))
             for r, c in zip(valid, classified, strict=True):
                 r.included_before, r.included_after, r.reasons = c.included_before, c.included_after, c.reasons
-                r.billed, r.scholarship = c.billed_amount, c.counted_scholarship
+                r.billed, r.scholarship, r.missing = c.billed_amount, c.counted_scholarship, c.missing
                 r.parsed.warnings.extend(w for w in c.warnings if w not in r.parsed.warnings)
 
     if code in CLAIM_INDICATORS:
@@ -396,6 +398,8 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
 def _result(r: RowCheck) -> str:
     if r.parsed.errors:
         return "오류"
+    if r.missing:
+        return "미입력"
     if r.included_after is False:
         return "집계 제외"
     if r.included_before is False and r.included_after:
@@ -463,6 +467,10 @@ async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, con
     parsed = parse_table(located.table, located.header_idx, effective, spec, UPLOAD_ROW_LIMIT, located.sheet,
                          located.ignored)
     a.rows = [RowCheck(p) for p in parsed.rows]
+    if form.code == "6" and "refunded_or_leave" in effective and "refunded" not in effective:
+        for r in a.rows:  # the old combined 휴학·자퇴·환불 column: N there means not refunded
+            if r.values.get("refunded_or_leave") is False and r.values.get("refunded") is None:
+                r.values["refunded"] = False
     for r in a.rows:
         r.parsed.errors.extend(_length_errors(form, tenant, r))
     await _enrich(session, tenant, a)
@@ -491,6 +499,13 @@ def _display(key: str, value) -> str | None:
     return str(value)
 
 
+def _missing_message(r: RowCheck) -> list[str]:
+    if not r.missing:
+        return []
+    labels = ", ".join(FIELD_LABELS.get(f, f) for f in r.missing)
+    return [f"미입력: {labels} (확정 후 보완 입력하면 다시 계산됩니다)"]
+
+
 def analysis_body(a: Analysis) -> dict:
     """The 검증 response. Keeps the old wizard's keys (total, valid, error, preview, errors, mapping)."""
     spec = a.form.spec
@@ -500,7 +515,8 @@ def analysis_body(a: Analysis) -> dict:
         errors = [{"row": 0, "field": "", "message": m} for m in a.blockers]
     counts = {"total": len(a.rows), "valid": len(a.valid_rows), "error": len(a.error_rows),
               "warning": sum(1 for r in a.rows if r.result == "경고"),
-              "excluded": sum(1 for r in a.rows if r.result == "집계 제외")}
+              "excluded": sum(1 for r in a.rows if r.result == "집계 제외"),
+              "missing": sum(1 for r in a.rows if r.result == "미입력")}
     return {
         "template": a.form.template_code, "form": a.form.code, "title": spec.title, **counts,
         "preview": a.preview or {"insert": 0, "update": 0, "delete": 0},
@@ -509,7 +525,7 @@ def analysis_body(a: Analysis) -> dict:
         "rows": [
             {"row": r.parsed.row_no, "label": r.parsed.label, "result": r.result,
              "cells": {k: _display(k, r.values.get(k)) for k in a.form.display},
-             "messages": [*r.parsed.errors, *r.reasons, *r.parsed.warnings]}
+             "messages": [*r.parsed.errors, *_missing_message(r), *r.reasons, *r.parsed.warnings]}
             for r in a.rows[:MAX_ROWS_RETURNED]
         ],
         "notices": a.notices, "aggregate": a.aggregate, "options": a.options,
@@ -694,7 +710,8 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
     now = datetime.utcnow()
     meta = {"form": code, "file_rows": len(a.located.table) - a.located.header_idx - 1, "options": a.options,
             "warning": sum(1 for r in a.rows if r.result == "경고"),
-            "excluded": sum(1 for r in a.rows if r.result == "집계 제외"), "replaced": replaced,
+            "excluded": sum(1 for r in a.rows if r.result == "집계 제외"),
+            "missing": sum(1 for r in a.rows if r.result == "미입력"), "replaced": replaced,
             "aggregate": a.aggregate, "wide": any(k.endswith(WIDE_SUFFIX) for k in a.mapping)}
     batch = UploadBatch(tenant_id=tenant.id, template_code=a.form.template_code, uploader=uploader,
                         total_count=len(a.rows), success_count=len(a.valid_rows), error_count=len(a.error_rows),

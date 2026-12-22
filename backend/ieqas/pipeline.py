@@ -12,16 +12,18 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 
+from ieqas.calc import missing
 from ieqas.calc.dropout import DropoutClaimIn, DropoutDisclosureIn, compute_dropout
 from ieqas.calc.illegal_stay import IllegalStayIn, compute_illegal_stay
 from ieqas.calc.language import AttendanceIn, LangClaimIn, LanguageScoreIn, compute_lang_enrolled, compute_lang_new
 from ieqas.calc.law_edu import LawAttendanceIn, LawProgramIn, compute_law_edu
 from ieqas.calc.tuition import DomesticIn, TuitionRecordIn, compute_tuition
+from ieqas.calc.tuition import missing_items as tuition_missing_items
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
 from ieqas.calc.verdict import LABELS, VerdictOut, compute_verdict
 from ieqas.calc.video30 import compute_video30
 from ieqas.core.decimal_utils import format_decimal
-from ieqas.domain import Indicator, Judgment
+from ieqas.domain import Indicator, Judgment, ResultStatus
 
 # Display order of the indicators (지표 종합).
 ORDER = (
@@ -46,6 +48,8 @@ class TenantData:
     dropout: DropoutDisclosureIn | None = None
     illegal: list[IllegalStayIn] = field(default_factory=list)
     video30_text: str | None = None
+    # form (9) items the loader found blank, by 프로그램ID (a program without 교육일자 is not in law_programs)
+    law_program_gaps: dict[str, set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -68,7 +72,49 @@ def calculate(data: TenantData, ctx: CalcContext) -> Calculation:
         Indicator.ILLEGAL_STAY: compute_illegal_stay(data.illegal, s, ctx, dropout_passed=dropout_passed),
         Indicator.VIDEO30: compute_video30(ctx, data.video30_text),
     }
+    # 미입력 → 확정 불가 (WO-18). 등록금 marks its own rows (compute_tuition).
+    for key, items in student_gaps(data, ctx).items():
+        missing.apply(outcomes[key], items)
     return Calculation(outcomes, compute_verdict(outcomes, ctx))
+
+
+def student_gaps(data: TenantData, ctx: CalcContext) -> dict[str, list[missing.MissingItem]]:
+    """미입력 of the indicators judged on form (1) and the 법령교육 forms (all of them, not truncated)."""
+    attended = {a.program_id for a in data.law_attendance}
+    law_programs = [missing.MissingItem(missing.FORM_LAW_PROGRAMS, f, program_id=pid)
+                    for pid, fields in sorted(data.law_program_gaps.items()) if pid in attended
+                    for f in sorted(fields)]
+    s = data.students
+    return {
+        Indicator.LAW_EDU: missing.law_missing(s, ctx) + law_programs,
+        Indicator.LANG_NEW: missing.lang_new_missing(s, ctx),
+        Indicator.LANG_ENROLLED: missing.lang_enrolled_missing(s, ctx),
+    }
+
+
+def missing_list(data: TenantData, calc: Calculation, ctx: CalcContext) -> list[dict]:
+    """Every 미입력 item with the indicators it holds back (보완 입력 screen). Indicators the track does
+    not use, or that are excluded, are left out."""
+    def used(key) -> bool:
+        o = calc.outcomes.get(key)
+        return o is not None and o.after.status != ResultStatus.EXCLUDED
+
+    by_indicator = dict(student_gaps(data, ctx))
+    tuition = calc.outcomes.get(Indicator.TUITION)
+    if tuition is not None and data.tuition and data.domestic:
+        by_indicator[Indicator.TUITION] = tuition_missing_items(tuition.rows, data.domestic, ctx)
+    grouped: dict[missing.MissingItem, list[str]] = {}
+    for key in ORDER:
+        if key in by_indicator and used(key):
+            for item in by_indicator[key]:
+                grouped.setdefault(item, []).append(str(key))
+    out = []
+    for item, indicators in grouped.items():
+        student = s.name if item.student_no and (s := data.students.get(item.student_no)) else None
+        out.append({**item.as_dict(), "name": student, "indicators": indicators,
+                    "indicator_labels": [LABELS.get(k, k) for k in indicators]})
+    return sorted(out, key=lambda i: (i["source"], i["field"], i["student_no"] or "", i["semester"] or "",
+                                      i["program_id"] or ""))
 
 
 def jsonable(value):
