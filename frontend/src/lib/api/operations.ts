@@ -19,10 +19,16 @@ export type CounselRow = {
 };
 
 export type AuditRow = {
+  id: string;
   datetime: string;
   actor: string;
   action: string;
+  /** the stored action, e.g. IEQAS_CLAIMS_UPDATE */
+  code: string;
   target: string;
+  /** WO-14: 변경 전·후 값 (null when the entry has none) */
+  before: unknown;
+  after: unknown;
 };
 
 export async function getCounsel(): Promise<CounselRow[]> {

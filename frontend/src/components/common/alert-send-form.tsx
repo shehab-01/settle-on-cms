@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Notice } from "@/components/common/notice";
 import { SectionCard } from "@/components/common/section-card";
 import { FormField } from "@/components/common/form-field";
 import {
@@ -97,6 +98,10 @@ export function AlertSendForm({
 
   return (
     <>
+      <Notice tone="warn" className="mb-3">
+        <b>예시 화면.</b> 알림 발송은 아직 연결되지 않았습니다. 대상 인원과 발송 이력은 설명용 예시이며 실제 데이터가
+        아닙니다.
+      </Notice>
       <SectionCard title={cardTitle} className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="발송 대상">
@@ -149,8 +154,10 @@ export function AlertSendForm({
             미리보기
           </button>
           <button
+            disabled
+            title="알림 발송은 아직 연결되지 않았습니다"
             className={cn(
-              "rounded-lg px-[14px] py-[6px] text-[11.5px] font-bold text-white transition hover:opacity-90",
+              "cursor-not-allowed rounded-lg px-[14px] py-[6px] text-[11.5px] font-bold text-white opacity-50",
               sendVariant === "emergency" ? "bg-red" : "bg-blue",
             )}
           >

@@ -7,11 +7,11 @@ export default function Page() {
     <>
       <PageHeader
         title="전체 학생 명단"
-        subtitle="전체 재적 외국인학생 847명 · 위험점수를 클릭하면 산정 근거를 확인할 수 있습니다"
+        subtitle="업로드된 재적 외국인학생 · 위험점수를 클릭하면 산정 근거를 확인할 수 있습니다"
       />
       <StudentsTable />
       <Notice tone="info">
-        전체 847명 중 일부만 표시됩니다. 정확한 학생을 찾으려면 위 검색·필터를 이용하세요.
+        목록은 나눠서 표시됩니다 (전체 인원은 표 아래). 특정 학생은 위 검색·필터로 찾으세요.
       </Notice>
     </>
   );

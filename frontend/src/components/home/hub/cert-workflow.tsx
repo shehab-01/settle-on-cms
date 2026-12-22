@@ -4,8 +4,9 @@ import * as React from "react";
 import { Check } from "lucide-react";
 
 import { getTenantConfig } from "@/lib/api/tenant";
-import { useHomeSummary } from "@/lib/api/home";
 import { TenantLink as Link } from "@/components/common/tenant-link";
+import { trackProgress } from "@/components/ieqas/format";
+import { useOwnVerdict } from "@/components/ieqas/use-verdict";
 import { cn } from "@/lib/utils";
 
 type State = "done" | "current" | "pending";
@@ -22,11 +23,11 @@ const TXT: Record<State, string> = {
 
 /**
  * 인증 Workflow — 학생관리 → 비자관리 → 인증지표 → 보고서 → 교육부 제출. Real counts:
- * enrollment from /tenant/config, 충족 지표 수 from /home/summary bars. Report /
+ * enrollment from /tenant/config, the track's count from the v2.3 verdict. Report /
  * submission steps stay 예정 (Phase 1-C).
  */
 export function CertWorkflow() {
-  const live = useHomeSummary();
+  const { verdict } = useOwnVerdict();
   const [enrollment, setEnrollment] = React.useState<number | null>(null);
 
   React.useEffect(() => {
@@ -35,13 +36,10 @@ export function CertWorkflow() {
       .catch(() => {});
   }, []);
 
-  const passed = (live?.bars ?? []).filter((b) => b.passed === true).length;
-  const total = live?.bars?.length ?? 5;
-
   const steps: { label: string; sub: string; href: string; state: State }[] = [
     { label: "학생관리", sub: enrollment != null ? `${enrollment}명 등록` : "—", href: "/dashboard/students", state: "done" },
     { label: "비자관리", sub: "체류 모니터링", href: "/dashboard/visa", state: "done" },
-    { label: "인증지표", sub: live ? `${passed}/${total}개 충족` : "—", href: "/dashboard/indicators", state: "current" },
+    { label: "인증지표", sub: verdict ? trackProgress(verdict).short : "—", href: "/dashboard/indicators", state: "current" },
     { label: "보고서 생성", sub: "예정", href: "/dashboard/history/docs", state: "pending" },
     { label: "교육부 제출", sub: "예정", href: "/dashboard/history", state: "pending" },
   ];

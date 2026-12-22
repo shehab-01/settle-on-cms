@@ -7,12 +7,12 @@ export default function Page() {
     <>
       <PageHeader
         title="비자유형별 학생 명단"
-        subtitle="전체 847명 · 검색 결과 우선 표시"
+        subtitle="업로드된 비자정보 기준 · 체류만료일 순"
         breadcrumb={["비자 관리", "명단 조회"]}
       />
       <VisaListTable />
       <Notice tone="info">
-        전체 847명 중 일부만 표시됩니다. 정확한 학생을 찾으려면 위 검색·필터를 이용하세요.
+        목록은 나눠서 표시됩니다 (전체 인원은 표 아래). 특정 학생은 위 검색·필터로 찾으세요.
       </Notice>
     </>
   );

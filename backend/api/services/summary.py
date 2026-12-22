@@ -6,7 +6,7 @@
   prerequisite + 3-of-4 core, applying language's NEW & ENROLLED. Includes the
   편람 완화 기준: 중도탈락률 통과 시 불법체류율 3% 미만(재적 200명 미만 시 4%)이면
   기본요건 통과 (RELAXED threshold rows).
-- reset_tenant_data: wipe uploaded + computed data for a tenant (dev/demo tool),
+- reset_tenant_data: wipe uploaded + computed data for a tenant without a backup (dev scripts),
   keeping the tenant baseline and the rulebook (indicators/thresholds/rules).
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services.recalc import (
@@ -25,9 +25,7 @@ from api.services.recalc import (
     recalc_tuition,
 )
 from api.services.rule_engine import compare, ratio_pct, resolve_threshold
-from models.domain import Student
-from models.foundation import AuditLog, Tenant
-from models.operations import UploadBatch
+from models.foundation import Tenant
 from models.rule_engine import IndicatorResult, IndicatorThreshold
 
 ILLEGAL_STAY = "ILLEGAL_STAY"
@@ -253,31 +251,9 @@ async def certification_summary(
 
 
 async def reset_tenant_data(session: AsyncSession, *, tenant_id) -> dict:
-    """Delete uploaded + computed data for a tenant. Deleting students cascades
-    (ON DELETE CASCADE) to visa/topik/tuition/law-ed/dropout/illegal-stay rows.
-    Keeps the tenant baseline and the rulebook. Dev/demo tool.
+    """Delete uploaded + computed data for a tenant without a backup (dev scripts only; the API's
+    /admin/reset backs up first). Same tables as the reset; audit logs are kept.
     """
-    students = (
-        await session.execute(delete(Student).where(Student.tenant_id == tenant_id))
-    ).rowcount
-    results = (
-        await session.execute(
-            delete(IndicatorResult).where(IndicatorResult.tenant_id == tenant_id)
-        )
-    ).rowcount
-    batches = (
-        await session.execute(
-            delete(UploadBatch).where(UploadBatch.tenant_id == tenant_id)
-        )
-    ).rowcount
-    audits = (
-        await session.execute(
-            delete(AuditLog).where(AuditLog.tenant_id == tenant_id)
-        )
-    ).rowcount
-    return {
-        "students": students,          # child domain rows cascade-deleted with these
-        "indicator_results": results,
-        "upload_batches": batches,
-        "audit_logs": audits,
-    }
+    from api.services import tenant_reset
+
+    return await tenant_reset.clear(session, await session.get(Tenant, tenant_id))

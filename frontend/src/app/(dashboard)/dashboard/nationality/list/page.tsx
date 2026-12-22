@@ -6,7 +6,7 @@ export default function Page() {
     <>
       <PageHeader
         title="국적별 학생 명단"
-        subtitle="전체 847명 · 검색 결과 우선 표시"
+        subtitle="업로드된 학생 명단 기준 · 전체 인원은 표 아래에 표시"
         breadcrumb={["국적별 현황", "명단 조회"]}
       />
       <NationListTable />

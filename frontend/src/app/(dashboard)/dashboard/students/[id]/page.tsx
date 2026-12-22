@@ -116,7 +116,7 @@ const CFG: Record<string, Cfg> = {
     title: "등록금 입력", dataKey: "tuition",
     fields: [
       { key: "registered", label: "등록여부", type: "bool", boolLabels: ["등록", "미납"] },
-      { key: "tuition_paid", label: "납입액", type: "number", required: true },
+      { key: "tuition_paid", label: "납부액", type: "number", required: true },
       { key: "scholarship", label: "장학금", type: "number" },
       { key: "semester", label: "학기", type: "text" },
     ],
@@ -210,7 +210,7 @@ export default function Page() {
     { slug: "visa", clearable: true, columns: ["비자유형", "만료일", "발급일", "연장상태", "출입국 예약일"], rows: data.visa.map((v) => [v.visa_type, v.expiry_date, v.issue_date, EXT_LABEL[v.extension_status ?? "NONE"] ?? v.extension_status, v.appointment_at]) },
     { slug: "illegal-stay", clearable: true, columns: ["확정여부", "통보여부", "확정일", "사유", "출처"], rows: data.illegal_stay.map((i) => [yn(i.confirmed, "확정", "미확정"), yn(i.notified, "통보", "미통보"), i.confirmed_date, i.reason, i.source]) },
     { slug: "dropout", clearable: true, columns: ["탈락일", "유형", "사유"], rows: data.dropout.map((d) => [d.dropout_date, d.dropout_type, d.reason]) },
-    { slug: "tuition", clearable: true, columns: ["등록여부", "납입액", "장학금", "학기"], rows: data.tuition.map((t) => [yn(t.registered, "등록", "미납"), t.tuition_paid?.toLocaleString() ?? "-", t.scholarship?.toLocaleString() ?? "-", t.semester]) },
+    { slug: "tuition", clearable: true, columns: ["등록여부", "납부액", "장학금", "학기"], rows: data.tuition.map((t) => [yn(t.registered, "등록", "미납"), t.tuition_paid?.toLocaleString() ?? "-", t.scholarship?.toLocaleString() ?? "-", t.semester]) },
     { slug: "law-education", clearable: true, columns: ["이수여부", "차수", "이수일", "시간"], rows: data.law_education.map((l) => [yn(l.completed, "이수", "미이수"), l.session_no, l.education_date, l.education_hours ?? "-"]) },
     { slug: "topik", clearable: true, columns: ["구분", "인정유형", "TOPIK등급", "인정등급", "취득일"], rows: data.topik.map((t) => [t.applicant_type === "NEW" ? "신입" : "재학", t.competency_type, t.topik_level ?? "-", t.recognized_level, t.test_date]) },
     { slug: "attendance", clearable: true, columns: ["출석률", "학기"], rows: data.attendance.map((a) => [a.attendance_rate != null ? `${a.attendance_rate}%` : "-", a.semester]) },

@@ -2,29 +2,21 @@
 
 import * as React from "react";
 
-import { TRACK_LABEL } from "@/components/ieqas/format";
-import { getMissing, getVerdict, type Verdict } from "@/lib/api/ieqas";
+import { TRACK_LABEL, trackProgress } from "@/components/ieqas/format";
+import { useOwnVerdict } from "@/components/ieqas/use-verdict";
+import { getMissing } from "@/lib/api/ieqas";
 import { getTenantConfig } from "@/lib/api/tenant";
-
-function coreCount(v: Verdict): { value: string; sub: string } {
-  const c = v.detail.counts;
-  if (v.track === "monitoring") return { value: `${c.good}/${c.of}`, sub: `핵심 지표 충족 (${c.required}개 이상 필요)` };
-  if (v.track === "survey") return { value: `${c.poor}/${c.of}`, sub: `핵심 지표 부실 (${c.threshold}개 이상이면 지정)` };
-  const areas = v.detail.areas ?? [];
-  return { value: `${areas.filter((a) => a.status === "met").length}/${areas.length}`, sub: "평가영역 2/3 충족" };
-}
 
 /**
  * 인증지표 KPI from the v2.3 results: 재적 유학생 (settings, else the roster), 핵심 지표 for the school's
  * track, 소명 증빙 대기 and 미입력 items. No scores (removed by WO v2.3).
  */
 export function KpiCards() {
-  const [verdict, setVerdict] = React.useState<Verdict | null>(null);
+  const { verdict } = useOwnVerdict();
   const [enrolled, setEnrolled] = React.useState<number | null>(null);
   const [missing, setMissing] = React.useState<number | null>(null);
 
   React.useEffect(() => {
-    getVerdict().then(setVerdict).catch(() => undefined);
     getTenantConfig()
       .then((c) => setEnrolled(c.enrolled_foreign_count ?? c.student_count))
       .catch(() => undefined);
@@ -33,7 +25,7 @@ export function KpiCards() {
       .catch(() => undefined);
   }, []);
 
-  const core = verdict ? coreCount(verdict) : null;
+  const core = verdict ? trackProgress(verdict) : null;
   const kpis = [
     { label: "재적 유학생", value: enrolled != null ? enrolled.toLocaleString("ko-KR") : "—", sub: "명" },
     {

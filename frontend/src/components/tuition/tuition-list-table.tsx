@@ -10,7 +10,7 @@ const COLUMNS: Column[] = [
   { header: "학번" },
   { header: "이름" },
   { header: "국적" },
-  { header: "등록금 납입액" },
+  { header: "등록금 고지액" },
   { header: "장학금 수혜액" },
   { header: "실부담률" },
 ];

@@ -35,6 +35,8 @@ dummy data before testing real uploads?"). No schema change, no migration.
 - `POST /admin/recalc-all` — re-runs all 5 indicators (each in its own savepoint),
   then returns the summary. Use after editing thresholds so results reflect the
   change without re-uploading.
+- (Superseded in IEQAS v2.3 Phase 7: the reset now needs a school admin, the password again and the word
+  초기화, backs up first and keeps audit logs — see docs/ieqas-decisions.md #109–111.)
 - `POST /admin/reset?confirm=yes` — deletes uploaded + computed data for the
   tenant (students cascade to all domain tables; plus indicator_results,
   upload_batches, audit_logs). KEEPS the tenant baseline and the rulebook.

@@ -3,24 +3,10 @@ import * as React from "react";
 import { axiosInstance } from "@/lib/api/client";
 
 /**
- * Home dashboard aggregate — mirrors the backend /home/summary 1:1.
- *
- * The readiness score is a derived gauge: each indicator maps to a 0–20 bar
- * from its margin vs. the rule-engine threshold (pass ≥ 13, fail ≤ 12), summed
- * to /100. `score` is null until all 5 indicators have data ("데이터 입력 중").
- * The status label always comes from the real certification verdict.
+ * Home dashboard aggregate — mirrors the backend /home/summary 1:1: the 오늘 해야 할 일 counts and the
+ * 다음 조치 list. The 0–100 readiness score and its bars were removed by WO v2.3; the home verdict, tiers and
+ * indicator values come from the v2.3 track verdict (components/ieqas/use-verdict.ts).
  */
-export type HomeReadinessBar = {
-  key: string;
-  name: string;
-  score: number | null;
-  max: number;
-  pct: number;
-  value_label: string | null;
-  passed: boolean | null;
-  has_data: boolean;
-};
-
 export type HomeNextAction = { label: string; cta: string; href: string };
 
 export type HomeTodoCounts = {
@@ -32,19 +18,11 @@ export type HomeTodoCounts = {
 
 export type HomeSummary = {
   eval_year: number;
-  certified: boolean;
-  score: number | null;
-  capped: boolean;
-  status: "stable" | "watch" | "warning" | "risk";
-  status_label: string;
-  data_complete: boolean;
-  data_count: number;
-  bars: HomeReadinessBar[];
   next_actions: HomeNextAction[];
   todos: HomeTodoCounts;
 };
 
-/** LIVE — one call powering the score card, todo grid, and status row. */
+/** LIVE — one call powering the todo grid, today's tasks and the 다음 조치 list. */
 export async function getHomeSummary(): Promise<HomeSummary> {
   return axiosInstance.get<HomeSummary>("/home/summary").then((r) => r.data);
 }
@@ -103,8 +81,8 @@ export async function deleteTimelineEvent(id: string): Promise<void> {
   await axiosInstance.delete(`/home/events/${id}`);
 }
 
-// One in-flight promise shared by the home components (score card, todo grid,
-// status row all mount together — fetch once, not three times).
+// One in-flight promise shared by the home components (todo grid, today's tasks,
+// 다음 조치 all mount together — fetch once, not three times).
 let shared: Promise<HomeSummary> | null = null;
 
 export function useHomeSummary(): HomeSummary | null {

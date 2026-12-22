@@ -28,7 +28,7 @@ class TuitionRow(BaseModel):
     id: str
     name: str
     nation: str
-    paid: int          # 만원
+    paid: int          # 고지액 (없으면 납입액), 만원
     scholarship: int   # 만원
     burden: int        # 실부담률 %
 
@@ -52,7 +52,8 @@ async def get_tuition_list(
     )
     rows: list[TuitionRow] = []
     for student, t in (await session.execute(stmt)).all():
-        paid = Decimal(t.tuition_paid or 0)
+        # 고지액 (v2.3 form 6, WO-13 '납입액→고지액'); rows uploaded before v2.3 only have 납입액
+        paid = Decimal(t.billed_amount if t.billed_amount is not None else (t.tuition_paid or 0))
         schol = Decimal(t.scholarship or 0)
         net = paid - schol
         burden = int((net / paid * 100).to_integral_value()) if paid else 0

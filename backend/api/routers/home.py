@@ -1,9 +1,9 @@
 """Home dashboard.
 
-GET  /home/summary  — readiness score (0–100 from the 5 indicator margins — see
-                      api/services/home.py for the rubric), 4-tier status, the
-                      오늘 해야 할 일 counts, and the 다음 조치 list. Pure
+GET  /home/summary  — the 오늘 해야 할 일 counts and the 다음 조치 list. Pure
                       read-model; recalc happens on upload commit, not here.
+                      (The 0–100 readiness score was removed by WO v2.3; the
+                      home verdict and tiers come from GET /ieqas/verdict.)
 GET  /home/timeline — 업무 타임라인, rolling window merging derived dates
                       (law sessions, appointments, visa changes, 보완요청
                       deadlines, expiry clusters), the GLOBAL annual IEQAS
@@ -39,17 +39,6 @@ from api.services.home import (
 router = APIRouter(prefix="/home", tags=["home"])
 
 
-class ReadinessBar(BaseModel):
-    key: str
-    name: str
-    score: int | None
-    max: int
-    pct: int
-    value_label: str | None
-    passed: bool | None
-    has_data: bool
-
-
 class NextAction(BaseModel):
     label: str
     cta: str
@@ -65,14 +54,6 @@ class TodoCounts(BaseModel):
 
 class HomeSummary(BaseModel):
     eval_year: int
-    certified: bool
-    score: int | None
-    capped: bool
-    status: str  # stable | watch | warning | risk
-    status_label: str
-    data_complete: bool
-    data_count: int
-    bars: list[ReadinessBar]
     next_actions: list[NextAction]
     todos: TodoCounts
 

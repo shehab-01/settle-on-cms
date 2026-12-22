@@ -9,6 +9,7 @@ import { splitTenantPath } from "@/lib/tenant-path";
 import { getMe } from "@/lib/api/auth";
 import { useAuthStore } from "@/stores/auth-store";
 import { AppHeader } from "./app-header";
+import { DemoBanner } from "./demo-banner";
 import { PrimarySidebar } from "./primary-sidebar";
 import { SecondarySidebar } from "./secondary-sidebar";
 import { QuickActionFab } from "./quick-action-fab";
@@ -80,6 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onOpenMobileNav={() => setMobileNavOpen(true)}
         onOpenHelp={() => setOnboardingOpen(true)}
       />
+      <DemoBanner />
 
       <div className="flex flex-1 overflow-hidden">
         {/* desktop rails */}

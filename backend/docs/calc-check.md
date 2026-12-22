@@ -36,8 +36,9 @@ docker compose ... exec backend python seeds/tuition.py        # 12
 docker compose ... exec backend python seeds/law_education.py  # 6
 docker compose ... exec backend python seeds/language.py       # 21
 
-# 1. CLEAR uploaded + computed data (keeps tenant baseline + rulebook)
-curl -X POST "http://localhost:3030/admin/reset?confirm=yes"
+# 1. CLEAR uploaded + computed data (keeps tenant baseline + rulebook):
+#    대학 기준 설정 → 위험 구역 → 데이터 초기화 (school admin, password + "초기화"; backs up first).
+#    The API call is POST /admin/reset with {"password": "...", "confirm": "초기화"} as that admin.
 
 # 2. set the baseline in the Settings screen (table above) and 저장
 

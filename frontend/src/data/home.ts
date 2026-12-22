@@ -94,10 +94,11 @@ export const DEMO_BUTTONS: { id: DemoScenario; label: string }[] = [
 
 /** 4-tier status row definition. */
 export const STATUS_SEGMENTS = [
-  { key: "stable", label: "안정", sub: "전 지표 충분한 여유", color: "var(--c-safe)" },
-  { key: "watch", label: "주의", sub: "근접관리 필요", color: "var(--c-watch)" },
-  { key: "warning", label: "경고", sub: "기준 임박 초과", color: "var(--c-warning)" },
-  { key: "risk", label: "위험", sub: "실태조사 대상", color: "var(--c-risk)" },
+  // v2.3 track verdict tiers (components/home/status-row.tsx)
+  { key: "stable", label: "안정", sub: "요건 충족 · 미해당 (예상)", color: "var(--c-safe)" },
+  { key: "watch", label: "주의", sub: "판정 보류 · 확정 불가", color: "var(--c-watch)" },
+  { key: "warning", label: "경고", sub: "불합격 후보", color: "var(--c-warning)" },
+  { key: "risk", label: "위험", sub: "요건 미충족 · 지정 대상", color: "var(--c-risk)" },
 ] as const;
 
 /** Home charts (ported from the Chart.js calls). */

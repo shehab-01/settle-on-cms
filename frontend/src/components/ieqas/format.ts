@@ -27,6 +27,25 @@ export const DETAIL_HREF: Partial<Record<IndicatorKey, string>> = {
   lang_enrolled: "/dashboard/language?tab=enrolled",
 };
 
+/** The track's count against its rule: 모니터링 핵심 충족, 실태조사 핵심 부실, 신규 평가영역 충족. */
+export function trackProgress(v: Verdict): { value: string; sub: string; short: string } {
+  const c = v.detail.counts;
+  if (v.track === "monitoring")
+    return { value: `${c.good}/${c.of}`, sub: `핵심 지표 충족 (${c.required}개 이상 필요)`, short: `핵심 ${c.good}/${c.of} 충족` };
+  if (v.track === "survey")
+    return { value: `${c.poor}/${c.of}`, sub: `핵심 지표 부실 (${c.threshold}개 이상이면 지정)`, short: `부실 ${c.poor}/${c.of}` };
+  const areas = v.detail.areas ?? [];
+  const met = areas.filter((a) => a.status === "met").length;
+  return { value: `${met}/${areas.length}`, sub: "평가영역 2/3 충족", short: `영역 ${met}/${areas.length} 충족` };
+}
+
+/** The header pill for the school's track. */
+export const TRACK_PILL: Record<Track, { text: string; tone: PillTone }> = {
+  monitoring: { text: "인증유지대학 · 모니터링", tone: "green" },
+  new: { text: "신규 인증 신청", tone: "blue" },
+  survey: { text: "실태조사 대상", tone: "amber" },
+};
+
 /** One line under a track verdict: what was counted against what the track needs. */
 export function verdictSummary(verdict: Verdict): string {
   const d = verdict.detail;

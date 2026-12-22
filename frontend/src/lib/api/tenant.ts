@@ -73,14 +73,40 @@ export async function updateTenantConfig(
 }
 
 /** Destructive — wipe this tenant's uploaded + computed data (keeps baseline). */
-export async function resetTenantData(): Promise<{
+export type TenantBackup = {
+  id: string;
+  reason: string;
+  created_at: string | null;
+  size_bytes: number;
+  sha256: string;
+  table_counts: Record<string, number>;
+  rows: number;
+};
+
+/** 데이터 초기화 미리보기: rows a reset would delete per table, and the backups already taken (school admin). */
+export async function getResetPreview(): Promise<{ counts: Record<string, number>; backups: TenantBackup[] }> {
+  return (await axiosInstance.get("/admin/reset/preview")).data;
+}
+
+/** 데이터 초기화: the admin's password again and the word 초기화; the server backs up first, then deletes. */
+export async function resetTenantData(password: string, confirm: string): Promise<{
   reset: boolean;
   deleted: Record<string, number>;
+  backup: TenantBackup;
 }> {
-  const res = await axiosInstance.post("/admin/reset", null, {
-    params: { confirm: "yes" },
-  });
-  return res.data;
+  return (await axiosInstance.post("/admin/reset", { password, confirm })).data;
+}
+
+export async function downloadTenantBackup(b: TenantBackup): Promise<void> {
+  const res = await axiosInstance.get<Blob>(`/admin/backups/${b.id}`, { responseType: "blob" });
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `settleon-backup-${(b.created_at ?? "").slice(0, 19).replace(/[-:T]/g, "")}.json.gz`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 // ── Korean label <-> enum maps (the select options are Korean) ────────────────

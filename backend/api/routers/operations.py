@@ -11,6 +11,7 @@ seeds/counseling.py (and would be written by the counseling UI in a later slice)
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -34,6 +35,22 @@ ACTION_KR = {
     "RECALC_TUITION": "등록금부담률 재계산",
     "RECALC_LANGUAGE": "공인언어능력 재계산",
     "TENANT_CONFIG_UPDATE": "대학 기준 설정 변경",
+    "TENANT_DATA_RESET": "데이터 초기화",
+    "TENANT_BACKUP_DOWNLOAD": "초기화 백업 내려받기",
+    "IEQAS_CLAIMS_UPDATE": "소명 입력",
+    "IEQAS_EVIDENCE_CREATE": "소명 증빙 첨부",
+    "IEQAS_EVIDENCE_DELETE": "소명 증빙 삭제",
+    "IEQAS_DISCLOSURE_IMPORT": "공시 파일 가져오기",
+    "IEQAS_DISCLOSURE_UPDATE": "공시값 입력",
+    "IEQAS_DISCLOSURE_REASON": "공시 불일치 사유",
+    "IEQAS_DISCLOSURE_EVIDENCE_CREATE": "공시 불일치 증빙 첨부",
+    "IEQAS_DISCLOSURE_EVIDENCE_DELETE": "공시 불일치 증빙 삭제",
+    "IEQAS_DOMESTIC_UPDATE": "내국인 집계 (양식 10) 변경",
+    "IEQAS_DEPT_MAP_UPDATE": "학과→계열 매핑 변경",
+    "IEQAS_SCHOOL_NAMES_UPDATE": "공시 학교명 변경",
+    "IEQAS_SUPPLEMENT": "보완 입력",
+    "IEQAS_REVIEW_VALUE": "대학 검토 값 입력",
+    "IEQAS_FORM_CHECK": "서식 검증",
     "COUNSEL_CREATE": "상담 이력 등록",
     "EVIDENCE_UPDATE": "증빙자료 상태 변경",
     "HISTORY_IMPORT": "지표 이력 가져오기",
@@ -175,10 +192,15 @@ async def create_counsel(
 
 # ── 감사로그 ────────────────────────────────────────────────────────────────
 class AuditRow(BaseModel):
+    id: str
     datetime: str
     actor: str
     action: str
+    code: str  # the stored action, e.g. IEQAS_CLAIMS_UPDATE
     target: str
+    # WO-14: 변경 전·후 값, as stored in meta (None when the entry has none)
+    before: Any = None
+    after: Any = None
 
 
 def _audit_target(a: AuditLog) -> str:
@@ -217,6 +239,8 @@ def _audit_target(a: AuditLog) -> str:
         return f"{sno} · {frm or '?'}→{to}" if to else sno
     if a.action == "HISTORY_IMPORT":
         return f"과거연도 {meta.get('imported', '')}건"
+    if meta.get("summary"):  # IEQAS v2.3 and reset entries carry their own one-line summary
+        return str(meta["summary"])
     if a.target_type and a.target_id:
         return f"{a.target_type} · {a.target_id}"
     return a.target_type or "-"
@@ -240,10 +264,14 @@ async def list_audit(
 
     return [
         AuditRow(
+            id=str(a.id),
             datetime=_fmt_dt(a.created_at),
             actor=actor or "시스템",
             action=ACTION_KR.get(a.action, a.action),
+            code=a.action,
             target=_audit_target(a),
+            before=(a.meta or {}).get("before"),
+            after=(a.meta or {}).get("after"),
         )
         for a, actor in rows
     ]

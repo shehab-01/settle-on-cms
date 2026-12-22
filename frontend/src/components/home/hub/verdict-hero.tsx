@@ -4,7 +4,8 @@ import * as React from "react";
 
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { DETAIL_HREF, fmtRatio, judgmentLook, marginText, TRACK_LABEL, verdictSummary } from "@/components/ieqas/format";
-import { getVerdict, type IndicatorKey, type Verdict, type VerdictItem } from "@/lib/api/ieqas";
+import { useOwnVerdict } from "@/components/ieqas/use-verdict";
+import type { IndicatorKey, Verdict, VerdictItem } from "@/lib/api/ieqas";
 
 // 교육부 모니터링 제출 마감 — CEO 디자인 기준값(7/31). Client-side countdown only.
 function ddayToSubmission(evalYear?: number | null): { days: number; label: string } {
@@ -58,14 +59,7 @@ function ItemCell({ item }: { item: VerdictItem }) {
  * 소명 후 value, judgment and 여유폭. Replaces the /100 인증 준비도 score, which the WO removed.
  */
 export function VerdictHero() {
-  const [verdict, setVerdict] = React.useState<Verdict | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    getVerdict()
-      .then(setVerdict)
-      .catch((e) => setError(e instanceof Error ? e.message : "판정을 불러오지 못했습니다."));
-  }, []);
+  const { verdict, error } = useOwnVerdict();
 
   const dday = ddayToSubmission(verdict?.eval_year);
   const items = verdict ? verdict.detail.items.filter((i) => i.key !== "language") : [];

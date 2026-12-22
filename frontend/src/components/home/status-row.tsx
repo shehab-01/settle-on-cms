@@ -4,17 +4,28 @@ import { ChevronRight } from "lucide-react";
 
 import { useUIStore } from "@/stores/ui-store";
 import { DEMO_SCENARIOS, STATUS_SEGMENTS } from "@/data/home";
-import { useHomeSummary } from "@/lib/api/home";
+import { useOwnVerdict } from "@/components/ieqas/use-verdict";
+import type { VerdictValue } from "@/lib/api/ieqas";
 import { cn } from "@/lib/utils";
+
+// The v2.3 track verdict → the four tiers (WO §4; the old v2.2 status is gone).
+const TIER: Record<VerdictValue, (typeof STATUS_SEGMENTS)[number]["key"]> = {
+  pass: "stable",
+  not_designated: "stable",
+  on_hold: "watch",
+  incomplete: "watch",
+  fail_candidate: "warning",
+  fail: "risk",
+  designated: "risk",
+};
 
 export function StatusRow() {
   const scenario = useUIStore((s) => s.demoScenario);
-  const live = useHomeSummary();
+  const { verdict } = useOwnVerdict();
 
-  // live tier comes from the real verdict (stable/watch/warning/risk); while
-  // loading, highlight nothing rather than a wrong tier.
+  // live tier comes from the school's track verdict; while loading, highlight nothing rather than a wrong tier.
   const current =
-    scenario === "live" ? (live ? live.status : null) : DEMO_SCENARIOS[scenario].status;
+    scenario === "live" ? (verdict ? TIER[verdict.verdict] : null) : DEMO_SCENARIOS[scenario].status;
 
   return (
     <div className="mb-[18px] flex items-stretch gap-2">

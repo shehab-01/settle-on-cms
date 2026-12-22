@@ -204,13 +204,25 @@ with the defaults below, to be changed if the CEO disagrees.
 | 107 | 보완 입력 screen (X-03) | The 미입력 items are grouped by 양식 1 / 6 / 9, with filter chips per indicator and a yellow input cell typed per field. A group can fill one value into all its empty cells. Only filled cells are sent. When the server refuses the batch (all or nothing), the cells it names turn red with their messages. Form (10) items link to 대학 기준 설정. |
 | 108 | 불일치 사유 base year | The 사유 is saved on the 공시 row of the base year that 공시 대조 shows (from the rules). Before, it went on the latest stored base year, which could be a different row. |
 
+## Data reset, audit and demo separation (Phase 7, 2026-12-22)
+
+| # | Topic | Decision |
+|---|---|---|
+| 109 | Data reset (WO §7 위험 구역, WO-13) | `POST /admin/reset` now needs a school admin, the admin's password again (재인증) and the word 초기화. Before, it needed only `?confirm=yes` from any signed-in user, and it deleted the school's audit logs. The danger zone shows the rows it will delete before confirming. |
+| 110 | What a reset deletes | Deleted: students and their rows, 법령교육 운영, 내국인 집계, 소명 and 증빙 files, 공시 values, imports and their 증빙, 대학 검토 값, upload history, and this 평가연도's results. Kept: 대학 기준 설정, users, rules and school overrides, 학과 → 계열, saved column mappings, 운영센터 records, earlier years' results (인증이력, e.g. imported history) and every audit log. After the reset the school is recalculated, so screens show 확정 불가 rather than old results. |
+| 111 | Automatic backup | In the same transaction, before deleting, every row about to go is written to `tenant_backups` (migration 0033) as gzip JSON, with files as base64. The school admin can list and download the backups in the danger zone. Each download is audited, because the file holds students' personal data. Backups are kept until the school is deleted. There is no restore button; restoring is a manual task from the file. |
+| 112 | Audit log screen (WO-14) | Every v2.3 action has a Korean label. Entries that store a summary show it as the target. A row opens to show 변경 전 / 변경 후 by field, from the stored meta. The screen states that logs are kept through a data reset. |
+| 113 | WO-15 | Rows stored before v2.3 load and recalculate without the new fields (`test_rows_from_before_v23_still_calculate`). 인증이력 keeps reading the per-year rows (stage empty), so imported years still show. |
+| 114 | Demo vs real (WO §7 홈, §10) | While a demo scenario is chosen on home, an amber banner on every dashboard page reads "예시 화면입니다. 숫자는 설명용이며 실제 데이터가 아닙니다", with a button back to 실데이터; a reload returns to 실데이터. The fixed counts on the 명단 pages (847, 249, 237) are removed, and the live total shows in the table footer. The 알림 발송 screens are not connected yet: they are marked 예시 화면 and their send buttons are disabled. |
+| 115 | Home without the score | `/home/summary` now returns only `eval_year`, `todos` and `next_actions`; the v2.2 score, bars, status and `certified` are removed. The status row tiers come from the v2.3 verdict: pass / not_designated → 안정, on_hold / incomplete → 주의, fail_candidate → 경고, fail / designated → 위험. The header pill shows the track. Home components share one `/ieqas/verdict` request. |
+| 116 | Labels (WO-13) | The tab title is "SettleOn CMS · 교육국제화 인증관리". The 등록금 명단 shows 고지액 (`billed_amount`), falling back to 납입액 for rows uploaded before v2.3. The student detail field that really is the paid amount is labelled 납부액. |
+
 ## Open items (not blocking)
 
 - C-1 values typed on the 공시 대조 page (`claimed_dropped`) replace the 소명자 list, so the 불법체류자 check
   (TC-09) does not run on that path. To confirm with 재단 whether typed C-1 values should be limited.
-- Data reset (`POST /admin/reset`) does not clear the v2.3 tables yet (소명, 증빙, 공시, 대학 검토 값, results); Phase 7.
-- `/home/summary` still computes the v2.2 score (no screen shows it) and the 4-tier status row on /dashboard/home
-  still reads the v2.2 certification summary. Both are to be moved to the v2.3 verdict or removed (Phase 7).
+- The home 할 일 counts (`todos`) still come from the v2.2 certification summary; the 알림 발송 screens are examples
+  until sending is built.
 - WO-09 parser has no sample 대학알리미 files and no 17-campus name list; it is tested with synthetic files only.
   4-바-2 총계(A) (dropout tier, U-05) is a settings field.
 - WO-16 needs a pilot school's data. Run its uploads, then the 서식 검증 screen with their 02 workbook.

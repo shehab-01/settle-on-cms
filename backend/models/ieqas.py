@@ -391,3 +391,25 @@ class VerdictResult(Base):
         UniqueConstraint("tenant_id", "course_type", "eval_year", name="uq_verdict_result"),
         CheckConstraint(_in("track", ("new", "monitoring", "survey")), name="ck_verdict_track"),
     )
+
+
+class TenantBackup(Base, CreatedAtMixin):
+    """A gzip JSON snapshot of the rows a data reset deletes, taken before it (WO §7 위험 구역: 자동 백업)."""
+
+    __tablename__ = "tenant_backups"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    reason: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'reset'"))
+    table_counts: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        CheckConstraint(_in("reason", ("reset",)), name="ck_tenant_backup_reason"),
+        Index("ix_tenant_backups_tenant", "tenant_id", "created_at"),
+    )

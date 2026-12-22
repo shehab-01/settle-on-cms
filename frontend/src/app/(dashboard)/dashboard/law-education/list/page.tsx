@@ -6,7 +6,7 @@ export default function Page() {
     <>
       <PageHeader
         title="미이수 학생 명단"
-        subtitle="총 237명"
+        subtitle="전체 인원은 표 아래에 표시"
         breadcrumb={["한국법령이수율", "명단 조회"]}
       />
       <LaweduListTable />

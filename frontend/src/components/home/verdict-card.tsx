@@ -4,7 +4,8 @@ import * as React from "react";
 
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { DETAIL_HREF, fmtRatio, judgmentLook, marginText, TRACK_LABEL, verdictSummary } from "@/components/ieqas/format";
-import { getVerdict, type IndicatorKey, type Verdict } from "@/lib/api/ieqas";
+import { useOwnVerdict } from "@/components/ieqas/use-verdict";
+import type { IndicatorKey } from "@/lib/api/ieqas";
 import { useHomeSummary } from "@/lib/api/home";
 
 /**
@@ -12,15 +13,8 @@ import { useHomeSummary } from "@/lib/api/home";
  * then the 다음 조치 links from /home/summary. Replaces the /100 인증 준비도 card (WO v2.3 removed the score).
  */
 export function VerdictCard() {
-  const [verdict, setVerdict] = React.useState<Verdict | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const { verdict, error } = useOwnVerdict();
   const live = useHomeSummary();
-
-  React.useEffect(() => {
-    getVerdict()
-      .then(setVerdict)
-      .catch((e) => setError(e instanceof Error ? e.message : "판정을 불러오지 못했습니다."));
-  }, []);
 
   const items = verdict ? verdict.detail.items.filter((i) => i.key !== "language") : [];
   const actions = live?.next_actions ?? [];

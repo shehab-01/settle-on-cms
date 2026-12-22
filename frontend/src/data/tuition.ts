@@ -5,7 +5,7 @@ export type TuitionRow = {
   id: string;
   name: string;
   nation: string;
-  paid: number;        // 만원
+  paid: number;        // 고지액 (없으면 납입액), 만원
   scholarship: number; // 만원
   burden: number;      // 실부담률 %
 };

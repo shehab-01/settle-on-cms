@@ -3,20 +3,21 @@
 import { PageHeader } from "@/components/common/page-header";
 import { Pill } from "@/components/common/pill";
 import { useAuthStore } from "@/stores/auth-store";
-import { useHomeSummary } from "@/lib/api/home";
+import { TRACK_PILL } from "@/components/ieqas/format";
+import { useOwnVerdict } from "@/components/ieqas/use-verdict";
 
 /**
- * Tenant-aware home header — replaces the previously hardcoded "강서대학교 …"
- * subtitle with the signed-in tenant (from /auth/me via the auth store) and the
- * real eval year from /home/summary.
+ * Tenant-aware home header: the signed-in tenant (from /auth/me via the auth store), the evaluation year and
+ * the school's track (v2.3 verdict).
  */
 export function HomeHeader({ title = "홈" }: { title?: string }) {
   const tenantName = useAuthStore((s) => s.tenantName);
-  const live = useHomeSummary();
+  const { verdict } = useOwnVerdict();
+  const pill = verdict ? TRACK_PILL[verdict.track] : null;
 
   const subtitle = [
     tenantName ?? "대학",
-    live?.eval_year ? `${live.eval_year}년 평가 기준` : null,
+    verdict?.eval_year ? `${verdict.eval_year}년 평가 기준` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -26,9 +27,7 @@ export function HomeHeader({ title = "홈" }: { title?: string }) {
       title={title}
       subtitle={subtitle}
       right={
-        <Pill tone={live?.certified ? "green" : "amber"}>
-          {live?.certified ? "인증유지대학" : "인증관리 중"}
-        </Pill>
+        pill ? <Pill tone={pill.tone}>{pill.text}</Pill> : null
       }
     />
   );
