@@ -126,8 +126,8 @@ export function judgmentLook(judgment: Judgment, status?: Stage["status"]): Judg
   }
 }
 
-/** One line of the "SettleOn 확인" box. */
-export type Check = { tone: "ok" | "check" | "error"; text: string };
+/** One line of the "SettleOn 확인" box; "excluded" = a row the rules leave out (not a data error). */
+export type Check = { tone: "ok" | "check" | "error" | "excluded"; text: string };
 
 /** Stage warnings as checks: data problems are 오류, the rest 확인. */
 export function warningChecks(stage: Stage | null | undefined): Check[] {

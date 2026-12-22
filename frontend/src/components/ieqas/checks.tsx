@@ -9,6 +9,7 @@ const TAG: Record<Check["tone"], { text: string; className: string }> = {
   ok: { text: "일치", className: "bg-green-lt text-green" },
   check: { text: "확인", className: "bg-amber-lt text-amber-ink" },
   error: { text: "오류", className: "bg-red-lt text-red" },
+  excluded: { text: "제외", className: "bg-slate-100 text-slate-500" },
 };
 
 /** "SettleOn 확인" (wireframe v2): what SettleOn checked, then the 판정 기준 and the result. */

@@ -44,11 +44,12 @@ async def get_visa_summary(
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
 ) -> VisaSummary:
-    """비자유형 분포 — student counts grouped by visa type (from the roster)."""
+    """비자유형 분포 — 재적 (재학·휴학) student counts grouped by visa type (from the roster); students who
+    graduated, withdrew or were expelled no longer hold the school's visa."""
     rows = (
         await session.execute(
             select(Student.visa_type, func.count())
-            .where(Student.tenant_id == tenant_id)
+            .where(Student.tenant_id == tenant_id, Student.academic_status.in_(("ENROLLED", "LEAVE")))
             .group_by(Student.visa_type)
         )
     ).all()

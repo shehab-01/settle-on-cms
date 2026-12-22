@@ -17,6 +17,12 @@ const unit = (n: number) => (
 
 const KNOWN = ["D-2", "D-10", "E-7"];
 
+/** The card a visa type counts in: its family (D-2-2 → D-2, D-10-1 → D-10), else 기타. */
+function family(type: string): string {
+  const known = KNOWN.find((k) => type === k || type.startsWith(`${k}-`));
+  return known ?? "other";
+}
+
 export default function Page() {
   const [counts, setCounts] = React.useState<Record<string, number>>({});
   const [flow, setFlow] = React.useState<{ label: string; value: number }[]>([]);
@@ -25,17 +31,17 @@ export default function Page() {
     getVisaSummary()
       .then((s) => {
         const map: Record<string, number> = {};
-        for (const t of s.by_type) map[t.type] = t.count;
+        for (const t of s.by_type) {
+          const f = family(t.type);
+          map[f] = (map[f] ?? 0) + t.count;
+        }
         setCounts(map);
       })
       .catch(() => {});
     getVisaFlow().then(setFlow).catch(() => {});
   }, []);
 
-  const other = Object.entries(counts).reduce(
-    (a, [k, v]) => (KNOWN.includes(k) ? a : a + v),
-    0,
-  );
+  const other = counts.other ?? 0;
 
   return (
     <>

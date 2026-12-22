@@ -18,7 +18,7 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from openpyxl import load_workbook
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +26,9 @@ from api.deps import get_current_tenant_id, require_active
 from api.services.summary import certification_summary
 from api.services.upload_schemas import normalize_header
 from database import get_db
-from models.foundation import AuditLog, User
+from ieqas.domain import Stage
+from models.foundation import AuditLog, Tenant, User
+from models.ieqas import VerdictResult
 from models.rule_engine import IndicatorResult
 
 router = APIRouter(prefix="/indicators", tags=["indicators"])
@@ -84,22 +86,37 @@ async def indicator_history_years(
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
 ) -> list[HistYearRow]:
-    """연도별 인증 결과 — derived per-year from indicator_results (past years
-    imported via /history/import, current year from recalc). Newest first."""
-    years = (
+    """연도별 인증 결과, newest first. A year with a v2.3 track verdict shows that verdict; other years (past
+    years imported via /history/import) are judged from their yearly indicator_results rows."""
+    tenant = await session.get(Tenant, tenant_id)
+    verdicts = {
+        v.eval_year: v
+        for v in (
+            await session.execute(
+                select(VerdictResult).where(
+                    VerdictResult.tenant_id == tenant_id,
+                    VerdictResult.course_type == tenant.course_type,
+                )
+            )
+        ).scalars()
+    }
+    legacy_years = (
         await session.execute(
             select(IndicatorResult.eval_year)
-            .where(IndicatorResult.tenant_id == tenant_id)
+            .where(IndicatorResult.tenant_id == tenant_id, IndicatorResult.stage.is_(None))
             .distinct()
-            .order_by(IndicatorResult.eval_year.desc())
         )
     ).scalars().all()
+    years = sorted(set(verdicts) | set(legacy_years), reverse=True)
 
     def _st(ind) -> str:
         return "충족" if (ind and ind.get("passed")) else "미달"
 
     out: list[HistYearRow] = []
     for y in years:
+        if y in verdicts:
+            out.append(_verdict_row(verdicts[y]))
+            continue
         s = await certification_summary(session, tenant_id=tenant_id, eval_year=y)
         mandatory = s["mandatory"]["passed"]
         core_passed = s["core"]["passed_count"]
@@ -133,6 +150,44 @@ async def indicator_history_years(
     return out
 
 
+_TRACK_LABEL = {"new": "신규 인증", "monitoring": "모니터링", "survey": "실태조사"}
+_VERDICT_BADGE = {
+    "pass": ("충족 (예상)", "green"),
+    "fail": ("미충족 (예상)", "red"),
+    "designated": ("지정 대상 (예상)", "red"),
+    "not_designated": ("미해당 (예상)", "green"),
+    "on_hold": ("판정 보류", "slate"),
+    "fail_candidate": ("불합격 후보 (예상)", "red"),
+    "incomplete": ("확정 불가", "amber"),
+}
+_ITEM_STATE = {"good": "충족", "bad": "미충족", "missing": "미입력", "excluded": "해당 없음", "pending": "입력 대기"}
+_ITEM_SHORT = {
+    "illegal_stay": "불법체류", "dropout": "중도탈락", "tuition": "등록금", "law_edu": "법령",
+    "lang_new": "언어 신입", "lang_enrolled": "언어 재학", "video30": "단순동영상",
+}
+
+
+def _verdict_row(v: VerdictResult) -> HistYearRow:
+    """One 인증이력 row from the stored v2.3 track verdict: its label, and each indicator's 소명 후 value."""
+    d = v.detail or {}
+    counts = d.get("counts") or {}
+    if v.track == "monitoring":
+        head = f"핵심 {counts.get('good', 0)}/{counts.get('of', 4)} 충족"
+    elif v.track == "survey":
+        head = f"부실 {counts.get('poor', 0)}/{counts.get('of', 5)}"
+    else:
+        head = None
+    title = " · ".join(x for x in (_TRACK_LABEL.get(v.track, v.track), head, d.get("label")) if x)
+    parts = []
+    for item in [d.get("basic"), *(d.get("items") or [])]:
+        if not item or item.get("key") not in _ITEM_SHORT:  # skips the combined 언어 rows
+            continue
+        value = f" {item['after']}%" if item.get("after") is not None else ""
+        parts.append(f"{_ITEM_SHORT[item['key']]}{value} {_ITEM_STATE.get(item.get('state'), item.get('state'))}")
+    label, tone = _VERDICT_BADGE.get(v.verdict, (v.verdict, "slate"))
+    return HistYearRow(year=str(v.eval_year), title=title, sub=" · ".join(parts), badge_label=label, badge_tone=tone)
+
+
 @router.get("/trends")
 async def indicator_trends(
     session: AsyncSession = Depends(get_db),
@@ -140,7 +195,8 @@ async def indicator_trends(
 ) -> dict[str, list[dict]]:
     """{ "DROPOUT_RATE": [{label,value,passed}, ...], "LANGUAGE_NEW": [...], ... }
     keyed by indicator_code (language split into LANGUAGE_NEW / LANGUAGE_ENROLLED),
-    ordered by year."""
+    ordered by year. A year's v2.3 소명 후 row wins over its yearly row (stage NULL: imported past
+    years, and the v2.2 recalc that the old visa upload still runs)."""
     rows = (
         await session.execute(
             select(
@@ -149,15 +205,25 @@ async def indicator_trends(
                 IndicatorResult.eval_year,
                 IndicatorResult.calculated_value,
                 IndicatorResult.passed,
+                IndicatorResult.stage,
             )
-            .where(IndicatorResult.tenant_id == tenant_id, IndicatorResult.stage.is_(None))
+            .where(
+                IndicatorResult.tenant_id == tenant_id,
+                or_(IndicatorResult.stage.is_(None), IndicatorResult.stage == str(Stage.AFTER)),
+            )
             .order_by(IndicatorResult.eval_year)
         )
     ).all()
 
-    series: dict[str, list[dict]] = {}
-    for code, applicant_type, year, value, passed in rows:
+    picked: dict[tuple[str, int], tuple] = {}
+    for code, applicant_type, year, value, passed, stage in rows:
         key = code if not applicant_type else f"{code}_{applicant_type}"
+        if stage is None and (key, year) in picked:
+            continue
+        picked[(key, year)] = (value, passed)
+
+    series: dict[str, list[dict]] = {}
+    for (key, year), (value, passed) in sorted(picked.items(), key=lambda kv: kv[0][1]):
         series.setdefault(key, []).append(
             {
                 "label": str(year),

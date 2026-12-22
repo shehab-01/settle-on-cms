@@ -229,12 +229,13 @@ with the defaults below, to be changed if the CEO disagrees.
 | 122 | Upload page order | The template list and the upload dropdown are in upload order: (1)–(6), (9), (7), (8). Going top to bottom then works: every form checks its 학번 against (1), and (7) still rejects a 프로그램ID not in (9) (#67). The form numbers are not changed. Choosing another form clears the chosen file. |
 | 123 | Demo data | `backend/scripts/make_ieqas_demo.py OUT [--verify]` makes a fictional 4년제 university in Seoul with 100 degree students: the 9 upload files (named like the upload page), a guide with every value to type (settings, form 10, 공시), the 서식 검증 workbooks and a 보완 입력 file. Before 소명 only 등록금 passes; after 소명 3 of 4 do. `--verify` loads it into a rolled-back school and writes the results into the guide. Output goes to the gitignored `demo-files/`. |
 | 124 | Home counts from v2.3 | The home cards and the bell no longer read the v2.2 summary. 법령교육 미이수 = the 법령 population minus the students who completed it (소명 후). 언어능력 미충족 (was "TOPIK 미충족") = students in the 신입 or 재학 population who neither meet the standard nor have a 소명, each counted once (a 신입 is in both). 위험학생 = every student with a risk signal (the TOP 5 list shows the highest), not the length of that list. 학생관리 shows the uploaded student count. The bell's language and 불법체류 alerts follow the 소명 후 judgments. |
+| 125 | Results by year from v2.3 | The 추이 charts (home 중도탈락률 추이, 불법체류율 page) take a year's v2.3 소명 후 value when it has one, else its yearly row (stage NULL: imported past years and the v2.2 recalc the old visa upload still runs). 인증이력 shows a year with a stored track verdict from that verdict (track, 핵심 n/4 or 부실 n/5, the verdict label, each indicator's 소명 후 value); imported years keep the old summary. The 비자 summary counts 재적 students (재학·휴학) only, and the 비자 대시보드 cards group visa families (D-2-2 → D-2). On 한국법령이수율, a participation the rules leave out (under 60 min, no required topic, outside the window) is tagged 제외, not 오류; a program missing from (9) stays 오류. |
 
 ## Open items (not blocking)
 
 - C-1 values typed on the 공시 대조 page (`claimed_dropped`) replace the 소명자 list, so the 불법체류자 check
   (TC-09) does not run on that path. To confirm with 재단 whether typed C-1 values should be limited.
-- The home 할 일 counts (`todos`) still come from the v2.2 certification summary; the 알림 발송 screens are examples
+- `/indicators/summary`, the admin school list and the tenant route still read the v2.2 certification summary; the 알림 발송 screens are examples
   until sending is built.
 - WO-09 parser has no sample 대학알리미 files and no 17-campus name list; it is tested with synthetic files only.
   4-바-2 총계(A) (dropout tier, U-05) is a settings field.
