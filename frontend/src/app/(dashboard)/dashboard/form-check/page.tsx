@@ -8,7 +8,16 @@ import { Pill, type PillTone } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
 import { downloadCsv } from "@/components/ieqas/format";
 import { schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
-import { checkForm, type CellCheck, type CellCheckStatus, type FormCheck } from "@/lib/api/ieqas-checks";
+import {
+  checkForm,
+  downloadFilledForms,
+  runTemplateCheck,
+  type AutoCheckStatus,
+  type CellCheck,
+  type CellCheckStatus,
+  type FormCheck,
+  type TemplateCheck,
+} from "@/lib/api/ieqas-checks";
 import { cn } from "@/lib/utils";
 
 const STATUS: Record<CellCheckStatus, { text: string; tone: PillTone }> = {
@@ -247,7 +256,178 @@ function Result({ report }: { report: FormCheck }) {
   );
 }
 
-/** 서식 검증 (WO-10, X-05): the school's own 02 workbook against SettleOn, cell by cell. */
+const AUTO_STATUS: Record<AutoCheckStatus, { text: string; tone: PillTone }> = {
+  match: { text: "일치", tone: "green" },
+  diff: { text: "불일치", tone: "red" },
+  no_input: { text: "입력 없음", tone: "slate" },
+};
+
+/** 서식 자동값 대조 (WO-16): SettleOn fills the blank 02 templates, the 재단's formulas recalculate them. */
+function TemplateCheckCard() {
+  const [report, setReport] = React.useState<TemplateCheck | null>(null);
+  const [busy, setBusy] = React.useState<"check" | "download" | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [onlyOpen, setOnlyOpen] = React.useState(true);
+
+  async function run(kind: "check" | "download") {
+    setBusy(kind);
+    setError(null);
+    try {
+      if (kind === "check") setReport(await runTemplateCheck());
+      else await downloadFilledForms(report?.eval_year ?? new Date().getFullYear());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "대조하지 못했습니다");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const button =
+    "rounded-lg px-[14px] py-[6px] text-[11.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50";
+  return (
+    <SectionCard
+      title="서식 자동값 대조 (3트랙)"
+      className="mb-4"
+      action={
+        report && (
+          <Pill tone={report.passed ? "green" : "red"} className="px-3 py-1 text-[12px]">
+            {report.passed ? "3트랙 모두 일치" : `불일치 ${report.diff}건`}
+          </Pill>
+        )
+      }
+    >
+      <div className="mb-3 text-[12px] font-medium leading-[1.6] text-slate-500">
+        SettleOn이 학교 데이터로 트랙별 빈 02 서식을 채우고, 재단 서식의 수식으로 다시 계산한 값(재단 양식 값)을
+        SettleOn 값과 비교합니다. 파일을 올리지 않아도 되며, 서식 재계산에 10~30초 걸립니다.
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => run("check")}
+          className={cn(button, "bg-blue text-white hover:opacity-90")}
+        >
+          {busy === "check" ? "대조하는 중…" : "대조 실행"}
+        </button>
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => run("download")}
+          className={cn(button, "bg-slate-100 text-slate-700 hover:bg-slate-200")}
+        >
+          {busy === "download" ? "만드는 중…" : "채운 02 서식 내려받기"}
+        </button>
+      </div>
+      {error && (
+        <Notice tone="danger" className="mt-3">
+          {error}
+        </Notice>
+      )}
+
+      {report && (
+        <>
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {report.tracks.map((t) => (
+              <div key={t.track} className="rounded-lg border border-slate-200 px-3 py-2">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-bold text-slate-800">
+                    {t.track_label}
+                    {t.own && <span className="ml-1 text-[11px] font-semibold text-blue">· 이 학교</span>}
+                  </span>
+                  <Pill tone={t.passed ? "green" : "red"}>{t.passed ? "일치" : `불일치 ${t.counts.diff}`}</Pill>
+                </div>
+                <div className="text-[11.5px] font-medium text-slate-500">
+                  일치 {t.counts.match} · 입력 없음 {t.counts.no_input}
+                </div>
+              </div>
+            ))}
+          </div>
+          {report.tracks.some((t) => t.warnings.length > 0) && (
+            <Notice tone="warn" className="mt-3">
+              {report.tracks.flatMap((t) =>
+                t.warnings.map((w) => (
+                  <div key={`${t.track}-${w}`}>
+                    {t.track_label}: {w}
+                  </div>
+                )),
+              )}
+            </Notice>
+          )}
+          <label className="mb-2 mt-4 flex items-center gap-1.5 text-[12px] font-semibold text-slate-600">
+            <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} />
+            불일치만 보기
+          </label>
+          <div className="max-h-[480px] overflow-auto rounded-md border border-slate-100">
+            <table className="w-full min-w-max border-collapse text-[11.5px]">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500">
+                <tr>
+                  {["트랙", "지표", "단계", "셀", "SettleOn", "재단 양식 값", "결과", "비고"].map((h, i) => (
+                    <th
+                      key={h}
+                      className={cn("px-2.5 py-1.5 font-bold", i === 4 || i === 5 ? "text-right" : "text-left")}
+                    >
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {report.tracks.flatMap((t) =>
+                  t.rows
+                    .filter((r) => !onlyOpen || r.status === "diff")
+                    .map((r) => (
+                      <tr
+                        key={`${t.track}-${r.cell}-${r.stage}`}
+                        className={cn("border-t border-slate-100", r.status === "diff" && "bg-red-lt/60")}
+                      >
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-slate-600">{t.track_label}</td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 font-semibold text-slate-700">
+                          {r.indicator_label}
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-slate-600">
+                          {r.stage === "before" ? "소명 전" : "소명 후"}
+                        </td>
+                        <td
+                          className="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] text-slate-500"
+                          title={r.cell}
+                        >
+                          {r.cell}
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-semibold tabular-nums">
+                          {r.settleon ?? "—"}
+                        </td>
+                        <td
+                          className={cn(
+                            "whitespace-nowrap px-2.5 py-1.5 text-right font-semibold tabular-nums",
+                            r.status === "diff" && "text-red",
+                          )}
+                        >
+                          {r.workbook ?? "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5">
+                          <Pill tone={AUTO_STATUS[r.status].tone}>{AUTO_STATUS[r.status].text}</Pill>
+                        </td>
+                        <td className="px-2.5 py-1.5 text-slate-500">{r.note}</td>
+                      </tr>
+                    )),
+                )}
+                {onlyOpen && report.diff === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-6 text-center font-semibold text-slate-400">
+                      불일치가 없습니다. 모든 칸을 보려면 체크를 해제하세요.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </SectionCard>
+  );
+}
+
+/** 서식 검증 (WO-10, X-05): the school's own 02 workbook against SettleOn, cell by cell; 서식 자동값 대조 (WO-16). */
 export default function FormCheckPage() {
   const [config] = useSchool();
   const [report, setReport] = React.useState<FormCheck | null>(null);
@@ -256,10 +436,12 @@ export default function FormCheckPage() {
     <>
       <PageHeader title="서식 검증" subtitle={schoolLine(config)} />
       <div className="-mt-2 mb-4 text-[12px] font-medium leading-[1.6] text-slate-500">
-        학교가 작성한 02 서식을 SettleOn 값과 칸별로 대조합니다.
+        학교가 작성한 02 서식을 SettleOn 값과 칸별로 대조하고, SettleOn 값이 재단 서식의 수식 결과와 같은지
+        확인합니다.
       </div>
       <Upload onDone={setReport} />
       {report && <Result key={`${report.file_name}-${report.rows.length}-${report.counts.diff}`} report={report} />}
+      <TemplateCheckCard />
     </>
   );
 }

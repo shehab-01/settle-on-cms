@@ -217,6 +217,16 @@ with the defaults below, to be changed if the CEO disagrees.
 | 115 | Home without the score | `/home/summary` now returns only `eval_year`, `todos` and `next_actions`; the v2.2 score, bars, status and `certified` are removed. The status row tiers come from the v2.3 verdict: pass / not_designated → 안정, on_hold / incomplete → 주의, fail_candidate → 경고, fail / designated → 위험. The header pill shows the track. Home components share one `/ieqas/verdict` request. |
 | 116 | Labels (WO-13) | The tab title is "SettleOn CMS · 교육국제화 인증관리". The 등록금 명단 shows 고지액 (`billed_amount`), falling back to 납입액 for rows uploaded before v2.3. The student detail field that really is the paid amount is labelled 납부액. |
 
+## Completion checks and the WO-16 tool (Phase 8, 2026-12-22)
+
+| # | Topic | Decision |
+|---|---|---|
+| 117 | 서식 자동값 대조 (WO-16) | Ported from NRF's `template_check`. For each of the three tracks, SettleOn calculates the school's data as that track, fills the track's blank 02 template, LibreOffice recalculates it, and every 재단 양식 값 is compared with SettleOn's value to 2 decimal places; a TRUE 여부 cell must read TRUE. Rows where SettleOn has no input are listed as 입력 없음, not compared. It is on the 서식 검증 page (대조 실행, 채운 02 서식 내려받기), at `POST /ieqas/template-check` (audited) and in `scripts/ieqas_template_check.py <slug>` (exit code 1 on a difference). Nothing is stored. With the sample school all three tracks match. WO-16 passes when a pilot school's real data also shows 불일치 0 on all three tracks. LibreOffice runs now take turns in the backend process, because they share one profile folder. |
+| 118 | Confirmed 미확정 values (WO §9) | A confirmed value takes effect by replacing its rule row; no code change. Tested with U-01: updating the one national row `LANG_EN_SCORE.*.*.NEW_TEPS.form_326` changes the next calculation. |
+| 119 | Threshold literals (WO §9) | Search result: the calculation (`ieqas/calc`) has none (guard test). Elsewhere in `ieqas/` and the v2.3 services and routers, the numbers are HTTP codes, size limits, hours×60, claim code numbers, rule-priority weights and default years. |
+| 120 | Upload size (WO §10 확인 항목) | The limit is 50,000 rows per file (`IEQAS_UPLOAD_ROW_LIMIT`), not 10,000. Timed in the server image with 1 GB of memory: 20,000 students (form 1) took 3 s to check and 8 s to save; 40,000 tuition rows (form 6, two semesters) took 8 s and 19 s; peak memory was 312 MB. Enough for the largest schools. |
+| 121 | Server reset script | `scripts/reset_tenant.py` now resets the same way as the settings page: a backup first, audit logs kept, the reset audited, then a recalculation. Before, it deleted the audit logs. |
+
 ## Open items (not blocking)
 
 - C-1 values typed on the 공시 대조 page (`claimed_dropped`) replace the 소명자 list, so the 불법체류자 check
@@ -225,11 +235,10 @@ with the defaults below, to be changed if the CEO disagrees.
   until sending is built.
 - WO-09 parser has no sample 대학알리미 files and no 17-campus name list; it is tested with synthetic files only.
   4-바-2 총계(A) (dropout tier, U-05) is a settings field.
-- WO-16 needs a pilot school's data. Run its uploads, then the 서식 검증 screen with their 02 workbook.
+- WO-16 needs a pilot school's data: run its uploads, then 서식 검증 > 서식 자동값 대조 (all three tracks must show
+  불일치 0) and the school's own 02 workbook check.
 - Login is email + password (#34). No email sending yet, so there is no "forgot password" link; an admin resets it.
 - 보완 입력 copies the choice lists of the 양식 1 / 6 columns from `ieqas/uploads/forms.py` (`/ieqas/missing` gives
   labels only). The server still parses every value, so a drifted list is refused with a message, not stored.
-- NRF's `template_check` command (WO-16 pilot: fill the blank 02 template, recalculate in LibreOffice and compare
-  every 재단 양식 값) is not ported yet; the 서식 검증 screen covers a school's own filled workbook. Phase 8.
 - 재학 enrolled = status 재학 on the basis date (휴학 excluded). 4-바-1 재적 scope is unconfirmed (U-16); a
   mismatch with 공시 raises a warning.

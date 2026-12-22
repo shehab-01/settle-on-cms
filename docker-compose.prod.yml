@@ -39,10 +39,12 @@ services:
       timeout: 5s
       retries: 10
 
-  # One-shot: apply Alembic migrations, then exit. Backend waits for it.
+  # One-shot: apply Alembic migrations and the national rules, then exit. Backend waits for it.
   migrate:
     <<: *backend-image
-    command: alembic upgrade head
+    # The national v2.3 rules (seeds/rule_configs.py) are re-applied after every migration: idempotent, keeps school
+    # overrides, and a rule-table edit ships with the deploy instead of needing a manual step.
+    command: sh -c "alembic upgrade head && python seeds/rule_configs.py"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     depends_on:

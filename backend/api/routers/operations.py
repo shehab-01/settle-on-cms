@@ -51,6 +51,7 @@ ACTION_KR = {
     "IEQAS_SUPPLEMENT": "보완 입력",
     "IEQAS_REVIEW_VALUE": "대학 검토 값 입력",
     "IEQAS_FORM_CHECK": "서식 검증",
+    "IEQAS_TEMPLATE_CHECK": "서식 자동값 대조",
     "COUNSEL_CREATE": "상담 이력 등록",
     "EVIDENCE_UPDATE": "증빙자료 상태 변경",
     "HISTORY_IMPORT": "지표 이력 가져오기",

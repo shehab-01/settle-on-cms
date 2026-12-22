@@ -9,11 +9,15 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 from ieqas.settings import SOFFICE_PATH
 
 PROFILE_DIR = Path(__file__).resolve().parents[2] / ".lo_profile"
+# Every run shares PROFILE_DIR, and two soffice processes on one profile collide (the second hands its files to the
+# first or fails), so runs in this process take turns.
+_RUN_LOCK = threading.Lock()
 WINDOWS_DEFAULTS = (
     r"C:\Program Files\LibreOffice\program\soffice.exe",
     r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
@@ -67,7 +71,8 @@ def convert(files: list[Path], out_dir: Path, target: str, timeout: int = 180) -
         str(out_dir),
         *[str(f) for f in files],
     ]
-    subprocess.run(cmd, check=True, capture_output=True, timeout=timeout)
+    with _RUN_LOCK:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=timeout)
     extension = target.split(":", 1)[0]
     outputs = [out_dir / f"{Path(f).stem}.{extension}" for f in files]
     missing = [p for p in outputs if not p.exists()]

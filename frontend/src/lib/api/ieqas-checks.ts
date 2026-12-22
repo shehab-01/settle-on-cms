@@ -53,3 +53,58 @@ export async function checkForm(file: File, saveReview = false): Promise<FormChe
   fd.append("save_review", saveReview ? "true" : "false");
   return (await axiosInstance.post<FormCheck>("/ieqas/form-check", fd, multipartConfig())).data;
 }
+
+/**
+ * 서식 자동값 대조 (WO-16, backend POST /ieqas/template-check): SettleOn fills each track's blank 02 template with
+ * the school's data, LibreOffice recalculates it, and every 재단 양식 값 is compared with SettleOn's.
+ */
+
+export type AutoCheckStatus = "match" | "diff" | "no_input";
+
+export type AutoCheck = {
+  indicator: string;
+  indicator_label: string;
+  stage: "before" | "after";
+  /** "시트명!F11" */
+  cell: string;
+  settleon: string | null;
+  workbook: string | null;
+  status: AutoCheckStatus;
+  note: string;
+};
+
+export type TemplateCheckTrack = {
+  track: "new" | "monitoring" | "survey";
+  track_label: string;
+  /** the school's own track (the others are previews) */
+  own: boolean;
+  counts: Record<AutoCheckStatus, number>;
+  passed: boolean;
+  warnings: string[];
+  rows: AutoCheck[];
+};
+
+export type TemplateCheck = {
+  eval_year: number;
+  own_track: string;
+  tracks: TemplateCheckTrack[];
+  diff: number;
+  passed: boolean;
+};
+
+export async function runTemplateCheck(): Promise<TemplateCheck> {
+  return (await axiosInstance.post<TemplateCheck>("/ieqas/template-check", {})).data;
+}
+
+/** The three recalculated 02 workbooks, filled with SettleOn's data (zip). */
+export async function downloadFilledForms(evalYear: number): Promise<void> {
+  const res = await axiosInstance.post<Blob>("/ieqas/template-check?download=true", {}, { responseType: "blob" });
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `SettleOn_02_${evalYear}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
