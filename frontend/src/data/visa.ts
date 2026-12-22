@@ -144,7 +144,8 @@ export type VisaExtensionRow = {
 export type VisaExtensionSummary = {
   applied: number;
   reviewing: number;
-  notApplied: number;
+  notApplied: number; // 미신청, 90일 이내 만료 (not yet expired)
+  expired: number; // 미신청, 체류기간 경과
   rows: VisaExtensionRow[];
 };
 

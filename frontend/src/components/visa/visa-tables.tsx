@@ -106,7 +106,7 @@ export function VisaExpireTable() {
           <td>{r.visa}</td>
           <td>{r.expDate}</td>
           <td>
-            <Pill tone={r.tone}>D-{r.dday}</Pill>
+            <Pill tone={r.tone}>{r.dday < 0 ? `${-r.dday}일 경과` : `D-${r.dday}`}</Pill>
           </td>
         </>
       )}

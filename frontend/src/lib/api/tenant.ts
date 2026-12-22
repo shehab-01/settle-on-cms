@@ -55,8 +55,6 @@ export type TenantConfigUpdate = Partial<Omit<TenantConfig, "slug" | "is_capital
 
 export type UpdateConfigResult = {
   config: TenantConfig;
-  recalculated: { indicator: string; ok: boolean; error?: string }[];
-  summary: unknown;
   ieqas?: { ok: boolean; verdict?: string; label?: string; error?: string };
 };
 

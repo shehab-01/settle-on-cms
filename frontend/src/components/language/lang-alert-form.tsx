@@ -21,18 +21,14 @@ import {
 import { fillUniversity } from "@/lib/university-text";
 import { useAuthStore } from "@/stores/auth-store";
 
-const TARGETS = [
-  "미달자 전체 (327명)",
-  "미응시 (193명)",
-  "2급 (54명)",
-  "3급 (80명)",
-];
 const SCHEDULE = ["즉시 발송", "예약 발송"];
 const TIMES = ["즉시 발송", "09:00", "14:00"];
 const LANGS = ["한국어", "영어", "한국어+영어"];
 
-export function LangAlertForm() {
-  const [target, setTarget] = React.useState(TARGETS[0]);
+/** ``targets``: labels with live counts (they may arrive after the first render, so the choice is by position). */
+export function LangAlertForm({ targets }: { targets: string[] }) {
+  const [targetIndex, setTargetIndex] = React.useState(0);
+  const target = targets[targetIndex] ?? targets[0] ?? "";
   const [schedule, setSchedule] = React.useState(SCHEDULE[0]);
   const [time, setTime] = React.useState(TIMES[0]);
   const [lang, setLang] = React.useState(LANGS[0]);
@@ -78,17 +74,16 @@ www.topik.go.kr / 문의: 국제처`,
   return (
     <>
       <Notice tone="warn" className="mb-3">
-        <b>예시 화면.</b> 알림 발송은 아직 연결되지 않았습니다. 대상 인원과 발송 이력은 설명용 예시이며 실제 데이터가
-        아닙니다.
+        <b>미리보기만 가능.</b> 알림 발송은 아직 연결되지 않았습니다. 대상 인원은 업로드한 데이터로 센 실제 인원입니다.
       </Notice>
       <SectionCard title="TOPIK 취득 촉구 알림" className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <FormField label="발송 대상">
-            <Select value={target} onValueChange={setTarget}>
+            <Select value={String(targetIndex)} onValueChange={(v) => setTargetIndex(Number(v))}>
               <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {TARGETS.map((t) => (
-                  <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>
+                {targets.map((t, i) => (
+                  <SelectItem key={i} value={String(i)} className="text-xs">{t}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

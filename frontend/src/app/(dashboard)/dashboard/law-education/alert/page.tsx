@@ -1,14 +1,19 @@
+"use client";
+
 import { PageHeader } from "@/components/common/page-header";
 import { AlertSendForm } from "@/components/common/alert-send-form";
+import { SendHistory } from "@/components/common/send-history";
+import { headcount, useAlertTargets } from "@/lib/api/targets";
 
 export default function Page() {
+  const unfinished = useAlertTargets()?.law_unfinished;
   return (
     <>
       <PageHeader title="한국법령교육 미이수 알림" breadcrumb={["한국법령이수율", "알림 발송"]} />
 
       <AlertSendForm
         cardTitle="법령교육 이수 촉구 안내"
-        targets={["미이수 전체 (237명)"]}
+        targets={[`미이수 전체 ${headcount(unfinished)}`]}
         secondaryLabel="발송 채널"
         secondaryOptions={[
           { label: "이메일", value: "email" },
@@ -21,6 +26,8 @@ export default function Page() {
 참여 방법: 국제처 홈페이지 공지사항 참조`}
         sendLabel="발송하기"
       />
+
+      <SendHistory />
     </>
   );
 }

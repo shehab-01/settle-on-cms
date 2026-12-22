@@ -12,8 +12,9 @@ const LIST_COLUMNS: Column[] = [
   { header: "이름" },
   { header: "국적" },
   { header: "학과" },
-  { header: "탈락일" },
-  { header: "사유" },
+  { header: "학적변동일" },
+  { header: "구분" },
+  { header: "소명 (C-1)" },
 ];
 
 export function DropoutListTable() {
@@ -36,6 +37,7 @@ export function DropoutListTable() {
           <td>
             <Pill tone={r.tone}>{r.reason}</Pill>
           </td>
+          <td>{r.claim ? <Pill tone={r.claimTone}>{r.claim}</Pill> : <span className="text-slate-400">-</span>}</td>
         </>
       )}
     />

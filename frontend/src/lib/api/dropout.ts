@@ -16,3 +16,10 @@ export async function getDropoutList(): Promise<DropoutRow[]> {
 export async function getDropoutRiskList(): Promise<DropoutRiskRow[]> {
   return axiosInstance.get<DropoutRiskRow[]>("/dropout/risk").then((r) => r.data);
 }
+
+/** 재학 students per attendance band; 정상 = 재학 students in no band. */
+export type DropoutRiskSummary = { high: number; mid: number; watch: number; normal: number };
+
+export async function getDropoutRiskSummary(): Promise<DropoutRiskSummary> {
+  return axiosInstance.get<DropoutRiskSummary>("/dropout/risk/summary").then((r) => r.data);
+}

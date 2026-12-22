@@ -19,7 +19,7 @@ export default function Page() {
     <>
       <PageHeader
         title="국적별 심층 분석"
-        subtitle="국적 × 불법체류율 / 중도탈락률 / 언어능력 교차분석"
+        subtitle="국적 × 불법체류율 / 중도탈락률 / 언어능력 교차분석 · 중도탈락률과 언어능력은 인증지표와 같은 기준 (언어는 소명 후)"
         breadcrumb={["국적별 현황", "심층 분석"]}
       />
       <SimpleTable

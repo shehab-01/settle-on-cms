@@ -21,13 +21,6 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.services.recalc import (
-    recalc_dropout,
-    recalc_illegal_stay,
-    recalc_language,
-    recalc_law_education,
-    recalc_tuition,
-)
 from api.services.upload_schemas import COERCERS, TemplateSpec, normalize_header
 from models.domain import (
     AttendanceRecord,
@@ -40,7 +33,6 @@ from models.domain import (
     TuitionRecord,
     VisaRecord,
 )
-from api.config import tenant_eval_year
 from api.services.ieqas_recalc import recalculate_quietly
 from models.foundation import AuditLog
 from models.operations import UploadBatch, UploadMappingProfile
@@ -59,15 +51,6 @@ _TARGET_MODEL = {
     "visa_records": VisaRecord,
     "attendance_records": AttendanceRecord,
 }
-
-_RECALC_FN = {
-    "illegal_stay": recalc_illegal_stay,
-    "dropout": recalc_dropout,
-    "law_education": recalc_law_education,
-    "tuition": recalc_tuition,
-    "language": recalc_language,
-}
-
 
 @dataclass
 class RowError:
@@ -437,46 +420,7 @@ async def commit_records(
         )
     )
 
-    recalc = None
-    recalc_fn = _RECALC_FN.get(spec.recalc) if spec.recalc else None
-    if recalc_fn is not None:
-        eval_year = await tenant_eval_year(session, tenant_id)
-        try:
-            result = await recalc_fn(
-                session, tenant_id=tenant_id, eval_year=eval_year, actor_user_id=actor_user_id
-            )
-        except ValueError as exc:
-            # Missing prerequisite (e.g. tuition needs the domestic-tuition baseline).
-            # The uploaded rows still commit; recalc runs later (Settings save or
-            # POST /admin/recalc-all) once the baseline is set.
-            result = None
-            recalc = {"ok": False, "error": str(exc)}
-        if isinstance(result, list):  # multi sub-rate indicator (language)
-            recalc = {
-                "indicator": result[0].indicator_code,
-                "eval_year": eval_year,
-                "sub_results": [
-                    {
-                        "applicant_type": r.applicant_type,
-                        "numerator": int(r.numerator),
-                        "denominator": int(r.denominator),
-                        "calculated_value": str(r.calculated_value),
-                        "passed": r.passed,
-                    }
-                    for r in result
-                ],
-                "passed": all(r.passed for r in result),
-            }
-        elif result is not None:
-            recalc = {
-                "indicator": result.indicator_code,
-                "eval_year": eval_year,
-                "numerator": int(result.numerator),
-                "denominator": int(result.denominator),
-                "calculated_value": str(result.calculated_value),
-                "passed": result.passed,
-                "risk_status": result.risk_status,
-            }
+    recalc = None  # the v2.2 per-indicator recalc is retired (decision #126); v2.3 runs below
 
     return {
         "batch_id": str(batch.id),

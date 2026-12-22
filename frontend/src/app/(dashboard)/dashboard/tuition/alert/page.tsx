@@ -1,14 +1,21 @@
+"use client";
+
 import { PageHeader } from "@/components/common/page-header";
 import { AlertSendForm } from "@/components/common/alert-send-form";
+import { headcount, useAlertTargets } from "@/lib/api/targets";
 
 export default function Page() {
+  const tuition = useAlertTargets()?.tuition;
   return (
     <>
       <PageHeader title="장학금 수혜 한도 안내 알림" breadcrumb={["등록금부담률", "알림 발송"]} />
 
       <AlertSendForm
         cardTitle="장학금 과다수혜자 안내"
-        targets={["실부담률 30% 미만 (18명)", "실부담률 50% 미만"]}
+        targets={[
+          `실부담률 30% 미만 ${headcount(tuition?.["30"])}`,
+          `실부담률 50% 미만 ${headcount(tuition?.["50"])}`,
+        ]}
         secondaryLabel="발송 채널"
         secondaryOptions={[
           { label: "이메일", value: "email" },

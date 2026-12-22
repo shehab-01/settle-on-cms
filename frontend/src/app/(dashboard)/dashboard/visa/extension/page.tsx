@@ -50,10 +50,11 @@ export default function Page() {
   return (
     <>
       <PageHeader title="체류기간 연장 신청 현황" breadcrumb={["비자 관리", "체류연장 신청현황"]} />
-      <KpiGrid cols={3}>
+      <KpiGrid cols={4}>
         <KpiCard label="신청 완료" value={unit(data?.applied ?? 0)} valueTone="good" />
         <KpiCard label="심사 중" value={unit(data?.reviewing ?? 0)} valueTone="warn" />
-        <KpiCard label="미신청 (만료임박)" value={unit(data?.notApplied ?? 0)} valueTone="bad" />
+        <KpiCard label="미신청 (90일 이내 만료)" value={unit(data?.notApplied ?? 0)} valueTone="bad" />
+        <KpiCard label="미신청 (체류기간 경과)" value={unit(data?.expired ?? 0)} valueTone="bad" />
       </KpiGrid>
       {data && data.rows.length > 0 ? (
         <SimpleTable

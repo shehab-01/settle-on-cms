@@ -1,4 +1,5 @@
 import { axiosInstance } from "@/lib/api/client";
+import type { PillTone } from "@/components/common/pill";
 import type { IllegalRiskRow } from "@/data/illegal-stay";
 
 /**
@@ -11,4 +12,18 @@ import type { IllegalRiskRow } from "@/data/illegal-stay";
  */
 export async function getIllegalRiskList(): Promise<IllegalRiskRow[]> {
   return axiosInstance.get<IllegalRiskRow[]>("/illegal-stay/risk").then((r) => r.data);
+}
+
+/** 신고 처리: one row per form (5) 불법체류 확인 record; the step comes from the student's 학적상태. */
+export type IllegalReportRow = {
+  id: string;
+  name: string;
+  nation: string;
+  confirmedDate: string;
+  staff: string;
+  status: { label: string; tone: PillTone };
+};
+
+export async function getIllegalReport(): Promise<IllegalReportRow[]> {
+  return axiosInstance.get<IllegalReportRow[]>("/illegal-stay/report").then((r) => r.data);
 }

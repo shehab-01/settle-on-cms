@@ -1,9 +1,9 @@
 """Dropout endpoints.
 
-GET /dropout/list — 탈락 학생 명단: every dropout record joined to its student
-                    (DropoutRow[]). This IS the full set for this list.
-GET /dropout/risk — 위험 예측 명단: enrolled students flagged by low attendance,
-                    the in-scope Phase-1A dropout signal (DropoutRiskRow[]).
+GET /dropout/list         — 탈락 학생 명단: the students the v2.3 roster recount counts as dropped (자퇴·제적 in
+                            the window), with each one's C-1 소명 (decision #126). DropoutRow[].
+GET /dropout/risk         — 위험 예측 명단: 재학 students flagged by low attendance (form 4). DropoutRiskRow[].
+GET /dropout/risk/summary — the band counts above the list (고위험·중위험·관찰필요·정상).
 
 Note: 학사경고 (academic-warning count) is not tracked in Phase 1-A, so `warnings`
 is reported as 0; the risk band is driven by attendance rate alone.
@@ -17,12 +17,15 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id
+from api.services import ieqas_lists
 from database import get_db
-from models.domain import AttendanceRecord, DropoutRecord, Student
+from ieqas.domain import EnrollmentStatus
+from models.domain import AttendanceRecord, Student
+from models.foundation import Tenant
 
 router = APIRouter(prefix="/dropout", tags=["dropout"])
 
-ATT_WATCH = 85  # attendance below this % lands a student on the risk watchlist
+_STATUS = {EnrollmentStatus.WITHDRAWN: ("자퇴", "slate"), EnrollmentStatus.EXPELLED: ("제적", "orange")}
 
 
 class DropoutRow(BaseModel):
@@ -33,6 +36,8 @@ class DropoutRow(BaseModel):
     date: str
     reason: str
     tone: str
+    claim: str = ""        # C-1 소명: "" | "인정 · 1" | "미인정 · 3"
+    claimTone: str = "slate"
 
 
 class DropoutRiskRow(BaseModel):
@@ -44,24 +49,15 @@ class DropoutRiskRow(BaseModel):
     tone: str
 
 
-def _fmt(d: date) -> str:
-    return d.strftime("%Y.%m.%d")
+class DropoutRiskSummary(BaseModel):
+    high: int
+    mid: int
+    watch: int
+    normal: int
 
 
-def _reason_tone(reason: str) -> str:
-    if "자퇴" in reason:
-        return "slate"
-    if "제적" in reason:
-        return "orange"
-    return "blue"
-
-
-def _risk_band(rate: float) -> tuple[str, str]:
-    if rate < 60:
-        return "고위험", "red"
-    if rate < 75:
-        return "중위험", "amber"
-    return "관찰필요", "orange"
+def _fmt(d: date | None) -> str:
+    return d.strftime("%Y.%m.%d") if d else "-"
 
 
 @router.get("/list", response_model=list[DropoutRow])
@@ -69,32 +65,18 @@ async def get_dropout_list(
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
 ) -> list[DropoutRow]:
-    stmt = (
-        select(Student, DropoutRecord)
-        .join(
-            DropoutRecord,
-            and_(
-                DropoutRecord.tenant_id == Student.tenant_id,
-                DropoutRecord.student_no == Student.student_no,
-            ),
-        )
-        .where(Student.tenant_id == tenant_id)
-        .order_by(DropoutRecord.dropout_date.desc())
-    )
+    snap = await ieqas_lists.snapshot(session, await session.get(Tenant, tenant_id))
     rows: list[DropoutRow] = []
-    for student, d in (await session.execute(stmt)).all():
-        reason = d.reason or d.dropout_type or ""
-        rows.append(
-            DropoutRow(
-                id=student.student_no,
-                name=student.name,
-                nation=student.nationality or "",
-                dept=student.department or "",
-                date=_fmt(d.dropout_date),
-                reason=reason,
-                tone=_reason_tone(reason),
-            )
-        )
+    for d in ieqas_lists.dropped_students(snap):
+        s = d.student
+        reason, tone = _STATUS.get(s.enrollment_status, (s.enrollment_status or "", "slate"))
+        claim, claim_tone = "", "slate"
+        if d.claim is not None:
+            claim = f"{'인정' if d.claim.counted else '미인정'} · {d.claim.code}"
+            claim_tone = "green" if d.claim.counted else "red"
+        rows.append(DropoutRow(id=s.student_no, name=s.name, nation=s.nationality, dept=s.department,
+                               date=_fmt(s.status_changed_on), reason=reason, tone=tone,
+                               claim=claim, claimTone=claim_tone))
     return rows
 
 
@@ -115,14 +97,14 @@ async def get_dropout_risk(
         .where(
             Student.tenant_id == tenant_id,
             Student.academic_status == "ENROLLED",
-            AttendanceRecord.attendance_rate < ATT_WATCH,
+            AttendanceRecord.attendance_rate < ieqas_lists.ATT_WATCH,
         )
         .order_by(AttendanceRecord.attendance_rate.asc())
     )
     rows: list[DropoutRiskRow] = []
     for student, a in (await session.execute(stmt)).all():
         rate = float(a.attendance_rate)
-        level, tone = _risk_band(rate)
+        level, tone = ieqas_lists.attendance_band(rate)
         rows.append(
             DropoutRiskRow(
                 id=student.student_no,
@@ -134,3 +116,11 @@ async def get_dropout_risk(
             )
         )
     return rows
+
+
+@router.get("/risk/summary", response_model=DropoutRiskSummary)
+async def get_dropout_risk_summary(
+    session: AsyncSession = Depends(get_db),
+    tenant_id=Depends(get_current_tenant_id),
+) -> DropoutRiskSummary:
+    return DropoutRiskSummary(**await ieqas_lists.attendance_risk_counts(session, tenant_id))

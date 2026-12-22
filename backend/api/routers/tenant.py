@@ -25,14 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id, require_active
 from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import load_ruleset, recalculate_quietly
-from api.services.summary import certification_summary, recalc_all
 from database import get_db
 from models.domain import Student
 from models.foundation import AuditLog, Tenant, User
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
 
-from api.config import DEFAULT_EVAL_YEAR, eval_year_for
+from api.config import DEFAULT_EVAL_YEAR
 
 SCHOOL_TYPES = {"4YEAR", "COLLEGE", "GRAD_SCHOOL"}
 CERT_STATUSES = {"CERTIFIED", "NOT_CERTIFIED"}
@@ -249,17 +248,9 @@ async def put_config(
         ))
     await session.flush()
 
-    # Baseline changed -> every indicator's verdict may change. Recalc all (each
-    # in its own savepoint; missing data just reports ok:false, not a hard error).
-    eval_year = eval_year_for(tenant)
-    recalculated = await recalc_all(
-        session, tenant_id=tenant_id, eval_year=eval_year, actor_user_id=user.id
-    )
-    summary = await certification_summary(session, tenant_id=tenant_id, eval_year=eval_year)
-
+    # Baseline changed -> every indicator's verdict may change: recalculate v2.3 (the v2.2 recalc is retired,
+    # decision #126; it wrote stale yearly rows and 재계산 audit entries no screen reads).
     return {
         "config": _to_config(tenant, await _student_count(session, tenant_id), await _capital_sidos(session, tenant)),
-        "recalculated": recalculated,
-        "summary": summary,
         "ieqas": await recalculate_quietly(session, tenant_id),
     }

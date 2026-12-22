@@ -18,14 +18,12 @@ from sqlalchemy.orm import undefer
 from api.deps import get_current_tenant_id, require_active, require_tenant_admin
 from api.security import verify_password
 from api.services import tenant_reset
-from api.services.summary import certification_summary, recalc_all
 from database import get_db
 from models import AuditLog, Tenant, TenantBackup
 from models.foundation import User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
-from api.config import tenant_eval_year
 from api.services.ieqas_recalc import recalculate_quietly
 
 
@@ -35,12 +33,8 @@ async def post_recalc_all(
     tenant_id=Depends(get_current_tenant_id),
     user: User = Depends(require_active),
 ):
-    eval_year = await tenant_eval_year(session, tenant_id)
-    ran = await recalc_all(
-        session, tenant_id=tenant_id, eval_year=eval_year, actor_user_id=user.id
-    )
-    summary = await certification_summary(session, tenant_id=tenant_id, eval_year=eval_year)
-    return {"recalculated": ran, "summary": summary, "ieqas": await recalculate_quietly(session, tenant_id)}
+    """Recalculate the school's v2.3 results (the v2.2 recalc is retired, decision #126)."""
+    return {"ieqas": await recalculate_quietly(session, tenant_id)}
 
 
 class ResetBody(BaseModel):

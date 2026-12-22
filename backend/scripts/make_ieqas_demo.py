@@ -496,6 +496,21 @@ def build(out: Path) -> dict:
 
 
 # ── --verify: load into a throwaway school, report, make the 서식 검증 workbooks ────────────────────────────────────
+async def list_counts(session, tenant_id) -> dict:
+    """What the 명단·알림 screens show for the demo school (decision #126)."""
+    from api.routers import dropout, illegal_stay, language, law_education, nationality, targets, tuition
+    kw = {"session": session, "tenant_id": tenant_id}
+    return {
+        "targets": await targets.get_targets(**kw),
+        "dropped": [(r.id, r.reason, r.claim) for r in await dropout.get_dropout_list(**kw)],
+        "lang_rows": len(await language.get_language_list(**kw)),
+        "law": len(await law_education.get_lawedu_list(**kw)),
+        "overaid": [(r.id, r.semester, r.burden) for r in await tuition.get_tuition_list(below=30, **kw)],
+        "nation": [(r.nation, r.count, r.illegal, r.dropout, r.lang) for r in await nationality.get_nation_analysis(**kw)],
+        "report": [(r.id, r.status.label) for r in await illegal_stay.get_illegal_report(**kw)],
+    }
+
+
 async def verify(out: Path, made: dict) -> dict:
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -569,6 +584,7 @@ async def verify(out: Path, made: dict) -> dict:
             report["tracks"][track] = await compute(session, tenant, track)
         from api.services.home import home_summary
         report["home"] = (await home_summary(session, tenant_id=tenant.id, eval_year=2026))["todos"]
+        report["lists"] = await list_counts(session, tenant.id)
         report["dropout_rows"] = [(r.student_no, r.code, r.counted, r.notes)
                                   for r in report["tracks"]["monitoring"].outcomes["dropout"].rows]
         cmp = await ieqas_inputs.compare(session, tenant)
@@ -709,6 +725,7 @@ def guide(out: Path, made: dict, report: dict | None) -> None:
                   "- 법령교육은 P3(50분, 최소 60분 미달), P4(필수주제 없음), P5(기간 이후)가 인정되지 않아 미충족으로 남습니다.",
                   f"- 홈 '오늘 해야 할 업무': 비자 만료 예정 {report['home']['visa']}명, 위험학생 {report['home']['risk']}명, "
                   f"법령교육 미이수 {report['home']['lawedu']}명, 언어능력 미충족 {report['home']['lang']}명 (소명 후, 학생당 1번)",
+                  f"- 명단·알림 화면: {report['lists']}",
                   f"- 공시 대조: {report['compare']}",
                   f"- 서식 자동값 대조: {report['template_check']}",
                   f"- 보완 입력 시연 파일을 올리면: {report['gaps_demo']}",

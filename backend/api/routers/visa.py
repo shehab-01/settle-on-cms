@@ -114,7 +114,8 @@ async def get_visa_expire_list(
     cutoff = today + timedelta(days=EXPIRE_WINDOW_DAYS)
     stmt = (
         _join_students_visa(tenant_id)
-        .where(VisaRecord.expiry_date >= today, VisaRecord.expiry_date <= cutoff)
+        # 재적 students only; an expired visa stays on the list (negative dday) until it is renewed
+        .where(Student.academic_status.in_(("ENROLLED", "LEAVE")), VisaRecord.expiry_date <= cutoff)
         .order_by(VisaRecord.expiry_date.asc())
     )
     rows: list[VisaExpireRow] = []
@@ -368,7 +369,8 @@ class ExtensionRow(BaseModel):
 class ExtensionSummary(BaseModel):
     applied: int       # 신청 완료 (신청 이력 있음)
     reviewing: int     # 심사 중
-    notApplied: int    # 미신청 + 만료 90일 이내
+    notApplied: int    # 미신청 + 만료 90일 이내 (not yet expired)
+    expired: int = 0   # 미신청 + 체류기간 경과
     rows: list[ExtensionRow]
 
 
@@ -386,7 +388,7 @@ async def get_extension_status(
         )
         .order_by(VisaRecord.expiry_date.asc())
     )
-    applied = reviewing = not_applied = 0
+    applied = reviewing = not_applied = expired = 0
     rows: list[ExtensionRow] = []
     for student, visa in (await session.execute(stmt)).all():
         status = visa.extension_status if visa.extension_applied else None
@@ -394,7 +396,9 @@ async def get_extension_status(
             applied += 1
             if status == "REVIEWING":
                 reviewing += 1
-        elif today <= visa.expiry_date <= today + timedelta(days=EXTENSION_URGENT_DAYS):
+        elif visa.expiry_date < today:
+            expired += 1
+        elif visa.expiry_date <= today + timedelta(days=EXTENSION_URGENT_DAYS):
             not_applied += 1
         rows.append(
             ExtensionRow(
@@ -408,7 +412,7 @@ async def get_extension_status(
             )
         )
     return ExtensionSummary(
-        applied=applied, reviewing=reviewing, notApplied=not_applied, rows=rows
+        applied=applied, reviewing=reviewing, notApplied=not_applied, expired=expired, rows=rows
     )
 
 

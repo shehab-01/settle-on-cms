@@ -16,13 +16,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
-from api.services.recalc import (
-    recalc_dropout,
-    recalc_illegal_stay,
-    recalc_language,
-    recalc_law_education,
-    recalc_tuition,
-)
 from database import get_db
 from models.domain import (
     AttendanceRecord,
@@ -38,7 +31,6 @@ from models.foundation import AuditLog, User
 
 router = APIRouter(prefix="/students", tags=["students"])
 
-from api.config import tenant_eval_year
 from api.services.ieqas_recalc import recalculate_quietly
 
 DOMAIN_KR = {
@@ -47,13 +39,7 @@ DOMAIN_KR = {
     "attendance": "출석",
 }
 
-_RECALC = {
-    "illegal-stay": recalc_illegal_stay,
-    "dropout": recalc_dropout,
-    "tuition": recalc_tuition,
-    "law-education": recalc_law_education,
-    "topik": recalc_language,
-}
+_RECALC = {"illegal-stay", "dropout", "tuition", "law-education", "topik"}  # domains that feed an indicator
 
 
 # ── request bodies (fields mirror the domain models) ────────────────────────
@@ -133,19 +119,12 @@ async def _upsert(session, model, tenant_id, sno: str, values: dict) -> None:
 
 
 async def _recalc(session, tenant_id, key: str, user: User):
-    """Run the affected indicator's recalc; tolerate a missing prerequisite
-    (e.g. tuition needs the domestic-tuition baseline)."""
-    fn = _RECALC.get(key)
-    if fn is None:
+    """Recalculate v2.3 after an indicator record changed ("ok", or why it could not run). The v2.2 per-indicator
+    recalc is retired (decision #126)."""
+    if key not in _RECALC:
         return None
-    try:
-        eval_year = await tenant_eval_year(session, tenant_id)
-        await fn(session, tenant_id=tenant_id, eval_year=eval_year, actor_user_id=user.id)
-        return "ok"
-    except ValueError as exc:
-        return str(exc)
-    finally:
-        await recalculate_quietly(session, tenant_id)  # v2.3; failures are logged, never raised
+    result = await recalculate_quietly(session, tenant_id)  # failures are logged, never raised
+    return "ok" if result["ok"] else result["error"]
 
 
 def _audit(session, tenant_id, user, action, sno, key):

@@ -1,4 +1,3 @@
-import { seeded, pick, studentId, studentName, TOPIK } from "@/lib/seeded";
 import { axiosInstance } from "@/lib/api/client";
 
 export type LangRow = {
@@ -6,26 +5,10 @@ export type LangRow = {
   name: string;
   type: "신입생" | "재학생";
   isNew: boolean;
-  current: string;
-  required: string;
-  below: boolean; // current grade below required
+  dept: string;
+  reason: string; // why the student does not count (SettleOn 확인 사항)
+  hasScore: boolean; // sat a test below the standard (vs. no usable score)
 };
-
-/** 언어능력 미달 249명, 신입/재학 혼합 (seed 6006). */
-export function generateLangList(): LangRow[] {
-  const rng = seeded(6006);
-  const rows: LangRow[] = [];
-  for (let i = 0; i < 249; i++) {
-    const id = studentId(rng, i);
-    const name = studentName(rng);
-    const isNew = rng() < 0.6;
-    const type = isNew ? "신입생" : "재학생";
-    const current = "TOPIK " + pick(rng, TOPIK.slice(0, 3));
-    const required = isNew ? "TOPIK 3급" : "TOPIK 4급";
-    rows.push({ id, name, type, isNew, current, required, below: true });
-  }
-  return rows;
-}
 
 export async function getLangList(): Promise<LangRow[]> {
   return axiosInstance.get<LangRow[]>("/language/list").then((r) => r.data);

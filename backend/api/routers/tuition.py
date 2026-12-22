@@ -1,23 +1,20 @@
 """Tuition endpoints.
 
-GET /tuition/list — 명단 조회: every tuition record joined to its student, with
-                    per-student 실부담률 (net burden = (paid - scholarship)/paid).
+GET /tuition/list — 장학금 과다수혜자 명단: form (6) rows counted in the v2.3 등록금 부담률 (소명 후) whose
+                    실부담률 = (고지액 − 반영 장학금) ÷ 고지액 is under ``below`` % (default 30; decision #126).
                     Amounts are returned in 만원 (10,000 won) to match the UI.
-
-The certification indicator itself (avg foreign / avg domestic) is computed by
-the recalc engine; this list is the underlying per-student roster.
 """
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id
+from api.services import ieqas_lists
 from database import get_db
-from models.domain import Student, TuitionRecord
+from models.foundation import Tenant
 
 router = APIRouter(prefix="/tuition", tags=["tuition"])
 
@@ -28,43 +25,30 @@ class TuitionRow(BaseModel):
     id: str
     name: str
     nation: str
-    paid: int          # 고지액 (없으면 납입액), 만원
-    scholarship: int   # 만원
+    semester: str      # "2025-2"
+    paid: int          # 고지액, 만원
+    scholarship: int   # 반영 장학금, 만원
     burden: int        # 실부담률 %
+
+
+def _round(x: Decimal) -> int:
+    return int(x.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 @router.get("/list", response_model=list[TuitionRow])
 async def get_tuition_list(
+    below: int = Query(30, ge=1, le=100),
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
 ) -> list[TuitionRow]:
-    stmt = (
-        select(Student, TuitionRecord)
-        .join(
-            TuitionRecord,
-            and_(
-                TuitionRecord.tenant_id == Student.tenant_id,
-                TuitionRecord.student_no == Student.student_no,
-            ),
-        )
-        .where(Student.tenant_id == tenant_id)
-        .order_by(Student.student_no)
-    )
+    snap = await ieqas_lists.snapshot(session, await session.get(Tenant, tenant_id))
+    students = snap.data.students
     rows: list[TuitionRow] = []
-    for student, t in (await session.execute(stmt)).all():
-        # 고지액 (v2.3 form 6, WO-13 '납입액→고지액'); rows uploaded before v2.3 only have 납입액
-        paid = Decimal(t.billed_amount if t.billed_amount is not None else (t.tuition_paid or 0))
-        schol = Decimal(t.scholarship or 0)
-        net = paid - schol
-        burden = int((net / paid * 100).to_integral_value()) if paid else 0
-        rows.append(
-            TuitionRow(
-                id=student.student_no,
-                name=student.name,
-                nation=student.nationality or "",
-                paid=int((paid / MANWON).to_integral_value()),
-                scholarship=int((schol / MANWON).to_integral_value()),
-                burden=burden,
-            )
-        )
+    for r, pct in ieqas_lists.tuition_overaid(snap, below):
+        s = students.get(r.student_no)
+        rows.append(TuitionRow(
+            id=r.student_no, name=s.name if s else "", nation=s.nationality if s else "", semester=r.semester,
+            paid=_round(Decimal(r.billed_amount) / MANWON), scholarship=_round(Decimal(r.counted_scholarship) / MANWON),
+            burden=_round(pct),
+        ))
     return rows

@@ -1,20 +1,17 @@
 """Law-education endpoints.
 
-GET /law-education/list — 명단 조회: the full roster with each student's 한국법령
-                          이수 여부 (completed flag). Students with no completion
-                          record are treated as not-completed (미이수).
+GET /law-education/list — 미이수 학생 명단: the v2.3 법령 population (재학 on the option's basis date) minus the
+                          students counted 소명 후, with why a participation did not count (decision #126).
 """
-
-from datetime import date
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id
+from api.services import ieqas_lists
 from database import get_db
-from models.domain import LawEducationCompletion, Student
+from models.foundation import Tenant
 
 router = APIRouter(prefix="/law-education", tags=["law-education"])
 
@@ -24,11 +21,7 @@ class LaweduRow(BaseModel):
     name: str
     nation: str
     completed: bool
-    noticeDate: str
-
-
-def _fmt(d: date | None) -> str:
-    return d.strftime("%Y.%m.%d") if d else "-"
+    reason: str  # "참여 기록 없음" or why the participation did not count
 
 
 @router.get("/list", response_model=list[LaweduRow])
@@ -36,28 +29,13 @@ async def get_lawedu_list(
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
 ) -> list[LaweduRow]:
-    stmt = (
-        select(Student, LawEducationCompletion)
-        .outerjoin(
-            LawEducationCompletion,
-            and_(
-                LawEducationCompletion.tenant_id == Student.tenant_id,
-                LawEducationCompletion.student_no == Student.student_no,
-            ),
-        )
-        .where(Student.tenant_id == tenant_id)
-        .order_by(Student.student_no)
-    )
+    snap = await ieqas_lists.snapshot(session, await session.get(Tenant, tenant_id))
+    students = snap.data.students
     rows: list[LaweduRow] = []
-    for student, rec in (await session.execute(stmt)).all():
-        completed = bool(rec.completed) if rec is not None else False
-        rows.append(
-            LaweduRow(
-                id=student.student_no,
-                name=student.name,
-                nation=student.nationality or "",
-                completed=completed,
-                noticeDate=_fmt(rec.education_date if rec is not None else None),
-            )
-        )
+    for no, reasons in ieqas_lists.law_unfinished(snap):
+        s = students.get(no)
+        rows.append(LaweduRow(
+            id=no, name=s.name if s else "", nation=s.nationality if s else "", completed=False,
+            reason=("참여했으나 인정 안 됨: " + ", ".join(reasons)) if reasons else "참여 기록 없음",
+        ))
     return rows

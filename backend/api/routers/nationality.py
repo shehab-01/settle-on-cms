@@ -6,17 +6,15 @@ GET /nation/list — 명단 조회: the full student roster with nationality, de
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id
 from database import get_db
-from models.domain import (
-    DropoutRecord,
-    IllegalStayConfirmation,
-    Student,
-    TopikScore,
-)
+from api.services import ieqas_lists
+from ieqas.domain import Indicator
+from models.domain import Student
+from models.foundation import Tenant
 
 router = APIRouter(prefix="/nation", tags=["nationality"])
 
@@ -25,6 +23,8 @@ STATUS_KR = {
     "LEAVE": "휴학",
     "GRADUATED": "졸업",
     "EXPELLED": "제적",
+    "WITHDRAWN": "자퇴",
+    "COMPLETED": "수료",
 }
 
 
@@ -94,66 +94,55 @@ async def get_nation_analysis(
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
 ) -> list[NationAnalysisRow]:
-    """국적 × 불법체류/중도탈락/언어 교차표 — derived from uploaded data.
-    (lang% is an approximation: TOPIK 3급 이상 OR a non-TOPIK competency.)"""
-    students = (
-        await session.execute(
-            select(Student.student_no, Student.nationality).where(
-                Student.tenant_id == tenant_id
-            )
-        )
-    ).all()
-    illegal_nos = set(
-        (
-            await session.execute(
-                select(IllegalStayConfirmation.student_no).where(
-                    IllegalStayConfirmation.tenant_id == tenant_id,
-                    IllegalStayConfirmation.confirmed.is_(True),
-                )
-            )
-        ).scalars().all()
-    )
-    dropout_nos = set(
-        (
-            await session.execute(
-                select(DropoutRecord.student_no).where(
-                    DropoutRecord.tenant_id == tenant_id
-                )
-            )
-        ).scalars().all()
-    )
-    lang_nos = set(
-        (
-            await session.execute(
-                select(TopikScore.student_no).where(
-                    TopikScore.tenant_id == tenant_id,
-                    or_(TopikScore.topik_level >= 3, TopikScore.competency_type != "TOPIK"),
-                )
-            )
-        ).scalars().all()
-    )
+    """국적 × 불법체류/중도탈락/언어 교차표 from the v2.3 calculation (decision #126). Per nationality:
+    인원 = students on the roster; 불법체류율 = form (5) students ÷ 인원; 중도탈락률 = the dropout roster
+    recount (자퇴·제적 in the window ÷ 재적 on the basis date); 언어능력충족 = counted ÷ 소명 후 population over
+    the 언어 신입·재학 rows. "-" when a rate has no denominator."""
+    snap = await ieqas_lists.snapshot(session, await session.get(Tenant, tenant_id))
+    students = snap.data.students
+    illegal = {i.student_no for i in snap.data.illegal}
+    population, dropped = ieqas_lists.dropout_roster(snap)
 
-    agg: dict[str, list[int]] = {}  # nation -> [count, illegal, dropout, lang]
-    for sno, nat in students:
-        a = agg.setdefault(nat or "미지정", [0, 0, 0, 0])
-        a[0] += 1
-        a[1] += sno in illegal_nos
-        a[2] += sno in dropout_nos
-        a[3] += sno in lang_nos
+    def nation(no: str) -> str:
+        s = students.get(no)
+        return (s.nationality if s else "") or "미지정"
+
+    agg: dict[str, dict[str, int]] = {}
+
+    def add(no: str, key: str) -> None:
+        a = agg.setdefault(nation(no), dict.fromkeys(("n", "illegal", "pop", "dropped", "lang_in", "lang_ok"), 0))
+        a[key] += 1
+
+    for no in students:
+        add(no, "n")
+        if no in illegal:
+            add(no, "illegal")
+    for s in population:
+        add(s.student_no, "pop")
+    for s in dropped:
+        add(s.student_no, "dropped")
+    for indicator in (Indicator.LANG_NEW, Indicator.LANG_ENROLLED):
+        outcome = snap.calc.outcomes.get(indicator)
+        for r in (outcome.rows if outcome is not None else []):
+            if r.in_after:
+                add(r.student_no, "lang_in")
+                if r.counted_after:
+                    add(r.student_no, "lang_ok")
 
     def _pct(x: int, n: int) -> str:
-        return f"{round(x / n * 100, 1)}%" if n else "0%"
+        return f"{round(x / n * 100, 1)}%" if n else "-"
 
-    ordered = sorted(agg.items(), key=lambda kv: kv[1][0], reverse=True)
+    ordered = sorted(agg.items(), key=lambda kv: (-kv[1]["n"], kv[0]))
     return [
         NationAnalysisRow(
             nation=nat,
-            count=f"{a[0]}명",
-            illegal=_pct(a[1], a[0]),
-            dropout=_pct(a[2], a[0]),
-            lang=_pct(a[3], a[0]),
+            count=f"{a['n']}명",
+            illegal=_pct(a["illegal"], a["n"]),
+            dropout=_pct(a["dropped"], a["pop"]),
+            lang=_pct(a["lang_ok"], a["lang_in"]),
         )
         for nat, a in ordered
+        if a["n"]
     ]
 
 

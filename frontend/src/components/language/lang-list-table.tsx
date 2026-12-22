@@ -18,8 +18,8 @@ const COLUMNS: Column[] = [
   { header: "학번" },
   { header: "이름" },
   { header: "구분" },
-  { header: "현재 등급" },
-  { header: "요구 등급" },
+  { header: "학과" },
+  { header: "확인 사항" },
 ];
 
 export function LangListTable() {
@@ -70,10 +70,8 @@ export function LangListTable() {
             <td>
               <Pill tone="blue">{r.type}</Pill>
             </td>
-            <td>
-              <span className={r.below ? "text-red" : "text-green"}>{r.current}</span>
-            </td>
-            <td>{r.required}</td>
+            <td>{r.dept}</td>
+            <td className="text-slate-500">{r.reason}</td>
           </>
         )}
       />

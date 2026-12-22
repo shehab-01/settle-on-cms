@@ -32,6 +32,7 @@ from api.routers.ieqas import router as ieqas_router
 from api.routers.ieqas_inputs import router as ieqas_inputs_router
 from api.routers.ieqas_claims import router as ieqas_claims_router
 from api.routers.ieqas_checks import router as ieqas_checks_router
+from api.routers.targets import router as targets_router
 from api.mailer import smtp_configured
 import config
 
@@ -110,6 +111,7 @@ app.include_router(ieqas_router)
 app.include_router(ieqas_inputs_router)
 app.include_router(ieqas_claims_router)
 app.include_router(ieqas_checks_router)
+app.include_router(targets_router)
 
 
 @app.get("/", tags=["Root"])

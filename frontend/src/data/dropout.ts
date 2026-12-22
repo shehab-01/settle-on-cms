@@ -1,7 +1,5 @@
-import { seeded, pick, ri, studentId, studentName, NATIONS, DEPTS } from "@/lib/seeded";
+import { seeded, ri, studentId, studentName } from "@/lib/seeded";
 import type { PillTone } from "@/components/common/pill";
-
-const DROP_REASON = ["자퇴", "제적(미등록)", "제적(학사경고누적)", "전과·이적"] as const;
 
 export type DropoutRow = {
   id: string;
@@ -11,28 +9,9 @@ export type DropoutRow = {
   date: string;
   reason: string;
   tone: PillTone;
+  claim: string; // C-1 소명: "" | "인정 · 1" | "미인정 · 3"
+  claimTone: PillTone;
 };
-
-/** 중도탈락 학생 44명 (seed 2002). */
-export function generateDropoutList(): DropoutRow[] {
-  const rng = seeded(2002);
-  const rows: DropoutRow[] = [];
-  for (let i = 0; i < 44; i++) {
-    const id = studentId(rng, i);
-    const name = studentName(rng);
-    const nation = pick(rng, NATIONS);
-    const dept = pick(rng, DEPTS);
-    const date = "2026.0" + ri(rng, 1, 2) + "." + String(ri(rng, 1, 28)).padStart(2, "0");
-    const reason = pick(rng, DROP_REASON);
-    const tone: PillTone = reason.includes("자퇴")
-      ? "slate"
-      : reason.includes("제적")
-        ? "orange"
-        : "blue";
-    rows.push({ id, name, nation, dept, date, reason, tone });
-  }
-  return rows;
-}
 
 export type DropoutRiskRow = {
   id: string;

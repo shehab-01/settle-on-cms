@@ -11,7 +11,7 @@ const COLUMNS: Column[] = [
   { header: "이름" },
   { header: "국적" },
   { header: "이수 여부" },
-  { header: "최근 안내일" },
+  { header: "사유" },
 ];
 
 export function LaweduListTable() {
@@ -36,7 +36,7 @@ export function LaweduListTable() {
               <Pill tone="red">미이수</Pill>
             )}
           </td>
-          <td>{r.noticeDate}</td>
+          <td className="text-slate-500">{r.reason}</td>
         </>
       )}
     />
