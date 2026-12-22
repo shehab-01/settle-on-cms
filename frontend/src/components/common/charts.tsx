@@ -29,18 +29,27 @@ type ChartProps = {
   unit?: string;
 };
 
+type BarChartProps = ChartProps & {
+  /** show every x label, cut to this many characters (the tooltip keeps the full label) */
+  tickChars?: number;
+};
+
+const cut = (n: number) => (label: string) => (label.length > n ? `${label.slice(0, n)}…` : label);
+
 export function BarChartMini({
   data,
   color = "var(--blue)",
   height = 170,
   unit,
-}: ChartProps) {
+  tickChars,
+}: BarChartProps) {
   const fmt = unit ? (v: number) => `${v}${unit}` : undefined;
+  const ticks = tickChars ? { interval: 0, tickFormatter: cut(tickChars) } : {};
   return (
     <ResponsiveContainer width="100%" height={height}>
       <RBarChart data={data} margin={{ top: 8, right: 4, left: -12, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke={GRID} />
-        <XAxis dataKey="label" {...AXIS} />
+        <XAxis dataKey="label" {...AXIS} {...ticks} />
         <YAxis {...AXIS} tickFormatter={fmt} width={44} />
         <Tooltip
           cursor={{ fill: "var(--slate-50)" }}

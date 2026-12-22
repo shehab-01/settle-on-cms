@@ -35,6 +35,8 @@ export type AlertSendFormProps = {
   /** second select — defaults to a 긴급도 (urgency) field */
   secondaryLabel?: string;
   secondaryOptions?: Option[];
+  /** second select's options for the chosen target (by index), e.g. the language of a nationality */
+  secondaryOptionsFor?: (targetIndex: number) => Option[];
   /**
    * which secondary value marks an "emergency" send (red button + SMS channel).
    * Pass null to disable emergency entirely (e.g. a 연락 유형 field).
@@ -52,6 +54,7 @@ export function AlertSendForm({
   targets,
   secondaryLabel = "긴급도",
   secondaryOptions = DEFAULT_SECONDARY,
+  secondaryOptionsFor,
   emergencyValue = "urgent",
   defaultSubject,
   defaultContent,
@@ -61,7 +64,10 @@ export function AlertSendForm({
   // by position: the labels carry live counts that arrive after the first render
   const [targetIndex, setTargetIndex] = React.useState(0);
   const target = targets[targetIndex] ?? targets[0] ?? "";
-  const [secondary, setSecondary] = React.useState(secondaryOptions[0].value);
+  const options = secondaryOptionsFor?.(targetIndex) ?? secondaryOptions;
+  // null until the user picks: the first option then follows the target (and the counts arriving)
+  const [chosen, setSecondary] = React.useState<string | null>(null);
+  const secondary = options.some((o) => o.value === chosen) ? (chosen as string) : options[0].value;
   const [subject, setSubject] = React.useState(() =>
     fillUniversity(defaultSubject, useAuthStore.getState().tenantName),
   );
@@ -125,7 +131,7 @@ export function AlertSendForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {secondaryOptions.map((o) => (
+                {options.map((o) => (
                   <SelectItem key={o.value} value={o.value} className="text-xs">
                     {o.label}
                   </SelectItem>

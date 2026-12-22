@@ -20,8 +20,10 @@ pytestmark = pytest.mark.db
 
 def _school_data():
     """rich_data with: S02 without a score (fails 신입 and 재학), S07 자퇴 in the window with a 소명 (code 2),
-    and S01's 2025-2 scholarship at 3.5M of 4M (실부담률 12.5%)."""
+    S01's 2025-2 scholarship at 3.5M of 4M (실부담률 12.5%), and everyone 베트남 but S07 (몽골)."""
     data = rich_data()
+    for no, s in data.students.items():
+        data.students[no] = dataclasses.replace(s, nationality="몽골" if no == "S07" else "베트남")
     data.scores = [sc for sc in data.scores if sc.student_no != "S02"]
     data.students["S07"] = dataclasses.replace(data.students["S07"], enrollment_status=EnrollmentStatus.WITHDRAWN,
                                                status_changed_on=date(2025, 9, 1))
@@ -40,6 +42,7 @@ def test_lists_follow_the_v23_calculation(run_db) -> None:
             law = (await client.get("/law-education/list")).json()
             overaid = (await client.get("/tuition/list")).json()
             nations = (await client.get("/nation/analysis")).json()
+            nation_summary = (await client.get("/nation/summary")).json()
             targets = (await client.get("/targets")).json()
             home = (await client.get("/home/summary")).json()
 
@@ -57,8 +60,12 @@ def test_lists_follow_the_v23_calculation(run_db) -> None:
         assert [(r["id"], r["semester"], r["burden"]) for r in overaid] == [("S01", "2025-2", 13)]
         assert targets["tuition"]["30"] == 1
 
-        assert sum(int(r["count"].rstrip("명")) for r in nations) == 10
-        assert all(r["dropout"] != "0.0%" or r["lang"] != "0.0%" for r in nations)  # rates are computed
+        # 국적 counts are 재적 students (decision #127): S07 left, so 몽골 has no 재적 student but keeps its dropout
+        assert (nation_summary["total"], [(n["nation"], n["count"]) for n in nation_summary["by_nation"]]) == (
+            9, [("베트남", 9)])
+        assert [(r["nation"], r["count"], r["illegal"], r["dropout"]) for r in nations] == [
+            ("베트남", "9명", "11.1%", "0.0%"), ("몽골", "0명", "-", "100.0%")]
+        assert [n["nation"] for n in targets["nations"]] == ["베트남"]
 
     run_db(body)
 

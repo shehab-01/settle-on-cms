@@ -44,11 +44,11 @@ export function HomeCharts() {
 
   return (
     <div className="mt-1 grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <SectionCard title="비자유형 분포">
+      <SectionCard title="비자유형 분포 (재적)">
         <BarChartMini data={visa} color="var(--blue)" />
       </SectionCard>
-      <SectionCard title="국적별 분포">
-        <BarChartMini data={nation} color="var(--purple)" />
+      <SectionCard title="국적별 분포 (재적)">
+        <BarChartMini data={nation} color="var(--purple)" tickChars={3} />
       </SectionCard>
       <SectionCard title="중도탈락률 추이">
         <LineChartMini data={dropout} color="var(--green)" unit="%" />

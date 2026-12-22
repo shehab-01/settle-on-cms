@@ -4,9 +4,8 @@ import * as React from "react";
 
 import { PageHeader } from "@/components/common/page-header";
 import { SectionCard } from "@/components/common/section-card";
-import { LineChartMini } from "@/components/common/charts";
 import { MeterRow } from "@/components/common/meter-row";
-import { NATION_TREND, getNationSummary, type NationSummary } from "@/data/nation";
+import { getNationSummary, type NationSummary } from "@/data/nation";
 
 const COLORS = ["var(--blue)", "var(--green)", "var(--orange)", "var(--purple)"];
 const OTHER_COLOR = "var(--slate-400)";
@@ -49,7 +48,7 @@ export default function Page() {
         title="국적별 분포 대시보드"
         subtitle={
           summary
-            ? `전체 ${summary.distinct_countries}개국 · 상위 ${Math.min(
+            ? `재적 학생 (재학·휴학) ${summary.total}명 · ${summary.distinct_countries}개국 · 상위 ${Math.min(
                 TOP,
                 summary.by_nation.length,
               )}개국 ${topShare}% 비중`
@@ -58,7 +57,10 @@ export default function Page() {
         breadcrumb={["국적별 현황", "분포 대시보드"]}
       />
       <SectionCard title="국적별 연도 추이" className="mb-4">
-        <LineChartMini data={NATION_TREND} color="var(--purple)" unit="개국" />
+        <div className="py-8 text-center text-xs text-slate-400">
+          연도별 국적 이력이 없습니다. 지금 재적 학생은{" "}
+          {summary ? `${summary.distinct_countries}개국 ${summary.total}명` : "…"}입니다.
+        </div>
       </SectionCard>
       <SectionCard title="국적별 현황">
         {bars.map((d) => (
