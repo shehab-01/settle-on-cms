@@ -1,106 +1,180 @@
 "use client";
 
-import { PageHeader } from "@/components/common/page-header";
-import { SectionCard } from "@/components/common/section-card";
-import { Notice } from "@/components/common/notice";
-import { EvidenceButton } from "@/components/common/evidence-modal";
-import {
-  useCertificationSummary,
-  IndicatorBadge,
-  IndicatorKpis,
-} from "@/components/common/indicator-dashboard";
-import { cn } from "@/lib/utils";
+import * as React from "react";
 
-// "현재 적용" is derived from the live tenant baseline (never hardcoded).
-const CRITERIA = [
-  {
-    type: "4년제 / 대학원대",
-    region: "수도권",
-    std: "80% 이상",
-    match: (s: string, r: string) => s !== "COLLEGE" && r === "METRO",
-  },
-  {
-    type: "4년제 / 대학원대",
-    region: "비수도권",
-    std: "70% 이상",
-    match: (s: string, r: string) => s !== "COLLEGE" && r === "NON_METRO",
-  },
-  {
-    type: "전문대",
-    region: "전 지역",
-    std: "70% 이상",
-    match: (s: string) => s === "COLLEGE",
-  },
+import { Pill } from "@/components/common/pill";
+import { SettleOnChecks } from "@/components/ieqas/checks";
+import { FormStage } from "@/components/ieqas/form-stage";
+import { fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import {
+  BasisOption,
+  IndicatorHeader,
+  LoadState,
+  MissingNotice,
+  useIndicator,
+  useSchool,
+} from "@/components/ieqas/indicator-shell";
+import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
+import type { IndicatorDetail, Stage, StudentInfo, TuitionRow } from "@/lib/api/ieqas";
+
+const CELLS: [key: string, label: string, input?: boolean][] = [
+  ["b", "1) 외국인 유학생 수"],
+  ["c", "2) 외국인 등록금 납입총액"],
+  ["d", "3) 외국인 장학금 수혜총액"],
+  ["e", "4) 내국인 학생 수", true],
+  ["f", "5) 내국인 등록금 납입총액", true],
+  ["g", "6) 내국인 장학금 수혜총액", true],
 ];
 
+function cells(stage: Stage) {
+  return CELLS.map(([key, label, input]) => ({ label, value: fmtInt(stage.cells[key]), input }));
+}
+
+/** 외국인 유학생 등록금 부담률 (WO-04, WO-19, wireframe screen 4): the A-3 form's layout. */
 export default function Page() {
-  const { summary } = useCertificationSummary();
-  const ind = summary?.core.tuition ?? null;
-  const ctx = summary?.tenant_context;
+  const [config, reloadConfig] = useSchool();
+  const { detail, setDetail, error, reload } = useIndicator<TuitionRow>("tuition");
+
+  function basisSaved() {
+    reloadConfig();
+    reload();
+  }
 
   return (
     <>
-      <PageHeader
-        title="등록금부담률 대시보드"
-        subtitle="학교유형 × 지역(수도권/비수도권) 차등기준"
-        breadcrumb={["등록금부담률", "대시보드"]}
-        right={
-          <>
-            <EvidenceButton indicator="등록금부담률" />
-            <IndicatorBadge ind={ind} />
-          </>
-        }
+      <IndicatorHeader
+        title="외국인 유학생 등록금 부담률"
+        config={config}
+        breadcrumb={["인증관리", "등록금부담률"]}
+        intro={`양식(${formCodes("tuition")})과 같은 구조입니다. 단위는 천원이며 명단의 원 단위 값에서 끝 3자리를 절사해 집계합니다.`}
+      />
+      <BasisOption
+        field="tuition_basis_option"
+        config={config}
+        onSaved={basisSaved}
+        options={[
+          { value: "option1", label: "선택1", detail: "'25 2학기 10.1. / '26 1학기 4.1." },
+          { value: "option2", label: "선택2", detail: "'25 2학기 12.31. / '26 1학기 6.30." },
+        ]}
+        note="두 옵션은 섞어 쓸 수 없습니다. 바꾸면 모든 지표를 다시 계산합니다."
       />
 
-      <IndicatorKpis
-        ind={ind}
-        valueSub="외국인/내국인 1인당 실부담 등록금 비교"
-      />
-
-      <SectionCard title="학교유형 × 지역 기준표">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs">
-            <thead>
-              <tr>
-                {["학교유형", "지역", "기준"].map((h) => (
-                  <th
-                    key={h}
-                    className="whitespace-nowrap border-b border-slate-200 pb-[9px] pr-[10px] text-left text-[10.5px] font-bold uppercase tracking-[.04em] text-slate-400"
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {CRITERIA.map((row, i) => {
-                const current = ctx ? row.match(ctx.school_type, ctx.region) : false;
-                return (
-                  <tr
-                    key={i}
-                    className={cn(
-                      "[&>td]:border-b [&>td]:border-slate-100 [&>td]:py-[10px] [&>td]:pr-[10px] [&>td]:text-slate-600 last:[&>td]:border-b-0",
-                      current && "bg-blue-lt [&>td]:font-bold [&>td]:text-blue",
-                    )}
-                  >
-                    <td>{row.type}</td>
-                    <td>{row.region}</td>
-                    <td>
-                      {row.std}
-                      {current && " ← 현재 적용"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <LoadState error={error} loading={!detail && !error} />
+      {detail && (
+        <div className="flex flex-col gap-4">
+          <MissingNotice detail={detail} />
+          <FormStage
+            indicator="tuition"
+            stage={detail.before}
+            title="1. 외국인 유학생 등록금 부담률 (단위 %)"
+            badge="★소명자 반영 전"
+            cells={cells(detail.before)}
+            onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
+            note="산식 [{(②-③)/①}/{(⑤-⑥)/④}]×100, 소수점 2자리. ①~③은 명단에서 자동 집계, ④~⑥은 대학이 입력합니다 (내국인 집계, 양식 10). 해당 값은 보고서와 같아야 합니다."
+          />
+          <FormStage
+            indicator="tuition"
+            stage={detail.after}
+            title="2. 외국인 유학생 등록금 부담률 소명 값 (단위 %) (선택)"
+            badge="★소명자 반영 후"
+            cells={cells(detail.after)}
+            onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
+            note="소명 값은 소명 전 값에서 소명자를 빼거나 더한 값입니다. 소명자는 명단 비고에 표시합니다."
+          />
+          <Roster detail={detail} />
+          <SettleOnChecks
+            checks={checks(detail)}
+            basis={`판정 기준: ${config?.is_capital ? "수도권" : "비수도권"} ${detail.after.threshold ?? ""}`}
+            result={judgmentLook(detail.after.judgment, detail.after.status)}
+            resultText={detail.after.ratio ? `${detail.after.ratio}%` : undefined}
+          />
         </div>
-        <Notice tone="info">
-          실부담 등록금 = 등록금 납입총액 − 장학금 수혜총액. 장학금을 과다 수혜한 학생이 많을수록 분자가
-          줄어 이 비율이 낮아집니다. 등록금 미납자는 산정대상에서 제외되어 이 지표에 직접 영향을 주지
-          않으므로 명단에서 제외했습니다.
-        </Notice>
-      </SectionCard>
+      )}
     </>
   );
+}
+
+function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
+  const rows = detail.rows ?? [];
+  const who = (no: string): StudentInfo | undefined => detail.students[no];
+  const columns: RosterColumn<TuitionRow>[] = [
+    { label: "1) 연번", render: (_, i) => i + 1 },
+    { label: "2) 학기", render: (r) => termLabel(r.semester) },
+    { label: "3) 성명", render: (r) => who(r.student_no)?.name ?? "" },
+    { label: "4) 학번", render: (r) => r.student_no },
+    { label: "5) 등록금 총액(원)", render: (r) => fmtInt(r.billed_amount), csv: (r) => r.billed_amount, align: "right", input: true },
+    { label: "6) 등록금 납부일자", render: (r) => r.paid_date ?? "", input: true },
+    {
+      label: "7) 장학금액(원)",
+      render: (r) => fmtInt(r.scholarship_amount),
+      csv: (r) => r.scholarship_amount,
+      align: "right",
+      input: true,
+    },
+    { label: "8) 장학금입금일자", render: (r) => r.scholarship_paid_date ?? "", input: true },
+    { label: "9) 비고(소명자)", render: (r) => (r.is_claim ? "소명자" : ""), input: true },
+    {
+      label: "반영",
+      screenOnly: true,
+      render: (r) =>
+        r.missing.length > 0 ? (
+          <Pill tone="orange">미입력</Pill>
+        ) : r.included_before ? (
+          <Pill tone="green">반영</Pill>
+        ) : r.included_after ? (
+          <Pill tone="purple">소명 후 반영</Pill>
+        ) : (
+          <Pill tone="slate">집계 제외</Pill>
+        ),
+    },
+    {
+      label: "사유 · 경고",
+      screenOnly: true,
+      render: (r) => [...r.reasons, ...r.warnings].join(" · "),
+    },
+  ];
+  return (
+    <RosterTable
+      title="3. 지표 관련 세부현황 — 외국인 유학생 등록금 부담률 현황"
+      columns={columns}
+      rows={rows}
+      filename="등록금_세부현황.csv"
+      muted={(r) => !r.included_before && !r.included_after}
+      empty="등록금·장학금 내역(양식 6)을 업로드하면 명단이 표시됩니다."
+      footnote="학기 순(25년도 2학기 → 26년도 1학기)으로 정렬합니다. 장학금이 등록금보다 많아도 보정하지 않고 경고만 합니다."
+    />
+  );
+}
+
+function checks(detail: IndicatorDetail<TuitionRow>): Check[] {
+  const rows = detail.rows ?? [];
+  const out: Check[] = [];
+  const excluded: Record<string, number> = {};
+  for (const r of rows) {
+    if (!r.included_before && !r.included_after && r.missing.length === 0) {
+      for (const reason of r.reasons) excluded[reason] = (excluded[reason] ?? 0) + 1;
+    }
+  }
+  const excludedText = Object.entries(excluded).map(([reason, n]) => `${reason} ${n}건`);
+  out.push(
+    excludedText.length
+      ? { tone: "check", text: `집계 제외: ${excludedText.join(", ")}` }
+      : { tone: "ok", text: "분할납부·환불·휴학 제외 대상 0건" },
+  );
+  const claims = rows.filter((r) => r.is_claim);
+  if (claims.length) {
+    const counted = claims.filter((r) => r.included_after).length;
+    out.push({ tone: "check", text: `소명자 ${claims.length}명 중 ${counted}명이 소명 후 값에 반영됨` });
+  }
+  const missing = rows.filter((r) => r.missing.length > 0);
+  if (missing.length) out.push({ tone: "error", text: `미입력 행 ${missing.length}건: 채우면 판정이 확정됩니다` });
+  for (const r of rows) {
+    for (const w of r.warnings) {
+      out.push({ tone: "check", text: `${detail.students[r.student_no]?.name || r.student_no} (${termLabel(r.semester)}): ${w}` });
+    }
+  }
+  const terms = rows.map((r) => r.semester);
+  const sorted = terms.every((t, i) => i === 0 || terms[i - 1] <= t);
+  if (rows.length) out.push({ tone: sorted ? "ok" : "check", text: "학기 정렬: 25년도 2학기 → 26년도 1학기" });
+  return [...out, ...warningChecks(detail.after)];
 }

@@ -99,7 +99,9 @@ class LangStudentRow:
     column: str
     met_by: str | None = None
     test: str | None = None
+    test_date: date | None = None  # 성적취득일자 of the counted test (C-2 세부현황)
     claim_code: int | None = None
+    claim_reason: str | None = None  # 기타 소명사유
     counted_after: str | None = None
     in_after: bool = True
     notes: list[str] = field(default_factory=list)
@@ -259,6 +261,7 @@ class _Scorer:
         for category in ((ENGLISH, TOPIK) if english_track else (TOPIK,)):
             if category in best:
                 row.met_by, row.test = category, _label(best[category])
+                row.test_date = best[category].test_date
                 return
 
 
@@ -362,7 +365,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
     for row in rows:
         claim = chosen.get(row.student_no)
         if claim is not None:
-            row.claim_code, row.claim_evidence = claim.code, claim.has_evidence
+            row.claim_code, row.claim_evidence, row.claim_reason = claim.code, claim.has_evidence, claim.other_reason
         if row.met_by is not None:
             row.counted_after = row.met_by
             if claim is not None:
@@ -429,7 +432,7 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
                 row.candidate = True
                 row.notes.append(f"소명 코드 {claim1.code} 가능: {'; '.join(claim1.check(student)[1])}")
             continue
-        row.claim_code, row.claim_evidence = claim.code, claim.has_evidence
+        row.claim_code, row.claim_evidence, row.claim_reason = claim.code, claim.has_evidence, claim.other_reason
         if claim.code == exclude_code:
             if is_new_student(student, ctx):
                 if _blocked(row, claim, required):

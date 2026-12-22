@@ -83,6 +83,10 @@ class TuitionRow:
     warnings: list[str] = field(default_factory=list)
     is_claim: bool = False
     missing: list[str] = field(default_factory=list)  # 미입력 items (form column keys) of a row that would count
+    # as entered, for the A-3 세부현황 명단 (form columns 6~8)
+    paid_date: date | None = None
+    scholarship_amount: int = 0
+    scholarship_paid_date: date | None = None
 
 
 @dataclass
@@ -208,6 +212,9 @@ def classify_records(
                 warnings=warnings,
                 is_claim=rec.is_claim,
                 missing=gaps if would_count else [],
+                paid_date=rec.paid_date,
+                scholarship_amount=rec.scholarship_amount or 0,
+                scholarship_paid_date=rec.scholarship_paid_date,
             )
         )
     return rows

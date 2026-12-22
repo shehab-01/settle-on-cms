@@ -5,6 +5,11 @@ PUT /tenant/config  — update the baseline, then recalc every indicator so the
                       whole dashboard reflects the new school_type / cert status /
                       region / enrollment / domestic tuition immediately.
 
+IEQAS v2.3 settings (WO-01, wireframe 대학 기준 설정): track, 시·도 (수도권 is derived from it),
+기준일 options, the foreign-student counts and the official 불법체류 count. A nullable count sent as
+null is cleared. Changing the track keeps the old 인증상태 in step (모니터링 = 인증, else 미인증) for the
+pages that still read it. Every change is written to the audit log.
+
 Phase 1-A has no auth; the tenant is the demo resolver (see api/deps).
 """
 
@@ -18,11 +23,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
-from api.services.ieqas_recalc import recalculate_quietly
+from api.services import ieqas_vocab as vocab
+from api.services.ieqas_recalc import load_ruleset, recalculate_quietly
 from api.services.summary import certification_summary, recalc_all
 from database import get_db
 from models.domain import Student
-from models.foundation import Tenant, User
+from models.foundation import AuditLog, Tenant, User
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
 
@@ -31,6 +37,22 @@ from api.config import DEFAULT_EVAL_YEAR, eval_year_for
 SCHOOL_TYPES = {"4YEAR", "COLLEGE", "GRAD_SCHOOL"}
 CERT_STATUSES = {"CERTIFIED", "NOT_CERTIFIED"}
 REGIONS = {"METRO", "NON_METRO"}
+TRACKS = {"new", "monitoring", "survey"}
+BASIS_OPTIONS = {"option1", "option2"}
+TEPS_BASES = {"form_326", "table_202"}
+SIDO = (
+    "서울특별시", "부산광역시", "대구광역시", "인천광역시", "광주광역시", "대전광역시", "울산광역시", "세종특별자치시",
+    "경기도", "강원특별자치도", "충청북도", "충청남도", "전북특별자치도", "전라남도", "경상북도", "경상남도",
+    "제주특별자치도",
+)
+CAPITAL_SIDO = {"서울특별시", "인천광역시", "경기도"}  # only when the year has no REGION_CAPITAL rule
+V23_CHOICES = {"track": TRACKS, "tuition_basis_option": BASIS_OPTIONS, "law_basis_option": BASIS_OPTIONS,
+               "new_teps_basis": TEPS_BASES, "sido": set(SIDO)}
+V23_COUNTS = ("enrolled_foreign_count", "total_foreign_count", "new_foreign_override_degree",
+              "new_foreign_override_grad", "illegal_stay_count_official")
+V23_FIELDS = (*V23_CHOICES, "law_exclude_leavers", *V23_COUNTS, "video30_rule_exists", "video30_rule_text")
+AUDITED = ("name", "school_type", "certification_status", "region", "enrollment_count", "domestic_avg_net_tuition",
+           "new_student_count", "eval_year", *V23_FIELDS)
 
 
 class TenantConfig(BaseModel):
@@ -46,6 +68,22 @@ class TenantConfig(BaseModel):
     # 평가연도 (null → 기본 평가연도).
     eval_year: int | None = None
     student_count: int = 0  # uploaded roster size (for the "채우기" hint; not the denominator)
+    # IEQAS v2.3
+    track: str = "monitoring"
+    sido: str | None = None
+    is_capital: bool = False
+    tuition_basis_option: str = "option1"
+    law_basis_option: str = "option1"
+    law_exclude_leavers: bool = False
+    new_teps_basis: str = "form_326"
+    enrolled_foreign_count: int | None = None
+    total_foreign_count: int | None = None
+    new_foreign_override_degree: int | None = None
+    new_foreign_override_grad: int | None = None
+    illegal_stay_count_official: int | None = None
+    video30_rule_exists: bool | None = None
+    video30_rule_text: str | None = None
+    sido_choices: list[str] = list(SIDO)
 
 
 class TenantConfigUpdate(BaseModel):
@@ -57,9 +95,27 @@ class TenantConfigUpdate(BaseModel):
     domestic_avg_net_tuition: float | None = None
     new_student_count: int | None = None
     eval_year: int | None = None
+    track: str | None = None
+    sido: str | None = None
+    tuition_basis_option: str | None = None
+    law_basis_option: str | None = None
+    law_exclude_leavers: bool | None = None
+    new_teps_basis: str | None = None
+    enrolled_foreign_count: int | None = None
+    total_foreign_count: int | None = None
+    new_foreign_override_degree: int | None = None
+    new_foreign_override_grad: int | None = None
+    illegal_stay_count_official: int | None = None
+    video30_rule_exists: bool | None = None
+    video30_rule_text: str | None = None
 
 
-def _to_config(t: Tenant, student_count: int = 0) -> TenantConfig:
+async def _capital_sidos(session: AsyncSession, tenant: Tenant) -> set[str]:
+    rules = await load_ruleset(session, tenant)
+    return set(rules.items("REGION_CAPITAL")) if rules.has("REGION_CAPITAL") else CAPITAL_SIDO
+
+
+def _to_config(t: Tenant, student_count: int = 0, capital: set[str] = CAPITAL_SIDO) -> TenantConfig:
     return TenantConfig(
         slug=t.slug,
         name=t.name,
@@ -75,7 +131,40 @@ def _to_config(t: Tenant, student_count: int = 0) -> TenantConfig:
         new_student_count=t.new_student_count,
         eval_year=t.eval_year if t.eval_year is not None else DEFAULT_EVAL_YEAR,
         student_count=student_count,
+        is_capital=vocab.is_capital(t.sido, t.region, capital),
+        **{f: getattr(t, f) for f in V23_FIELDS},
     )
+
+
+def _apply_v23(tenant: Tenant, body: TenantConfigUpdate, capital: set[str]) -> None:
+    """The v2.3 fields the request sent; a nullable count sent as null is cleared."""
+    sent = body.model_fields_set
+    for field, allowed in V23_CHOICES.items():
+        value = getattr(body, field)
+        if field in sent and value is not None:
+            _validate(field, value, allowed)
+            setattr(tenant, field, value)
+    if body.sido is not None and "sido" in sent:
+        tenant.region = "METRO" if body.sido in capital else "NON_METRO"
+    if body.track is not None and "track" in sent:
+        tenant.certification_status = "CERTIFIED" if body.track == "monitoring" else "NOT_CERTIFIED"
+    for field in V23_COUNTS:
+        if field in sent:
+            value = getattr(body, field)
+            if value is not None and value < 0:
+                raise HTTPException(status_code=422, detail=f"{field} must be >= 0")
+            setattr(tenant, field, value)
+    for field in ("law_exclude_leavers",):
+        if field in sent and getattr(body, field) is not None:
+            setattr(tenant, field, getattr(body, field))
+    if "video30_rule_exists" in sent:
+        tenant.video30_rule_exists = body.video30_rule_exists
+    if "video30_rule_text" in sent:
+        tenant.video30_rule_text = (body.video30_rule_text or "").strip() or None
+
+
+def _plain(value):
+    return float(value) if isinstance(value, Decimal) else value
 
 
 async def _student_count(session: AsyncSession, tenant_id) -> int:
@@ -103,7 +192,7 @@ async def get_config(
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="tenant not found")
-    return _to_config(tenant, await _student_count(session, tenant_id))
+    return _to_config(tenant, await _student_count(session, tenant_id), await _capital_sidos(session, tenant))
 
 
 @router.put("/config")
@@ -116,6 +205,7 @@ async def put_config(
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="tenant not found")
+    before = {f: _plain(getattr(tenant, f)) for f in AUDITED}
 
     if body.school_type is not None:
         _validate("school_type", body.school_type, SCHOOL_TYPES)
@@ -146,7 +236,17 @@ async def put_config(
         if not (2024 <= body.eval_year <= 2100):
             raise HTTPException(status_code=422, detail="eval_year out of range")
         tenant.eval_year = body.eval_year
+    _apply_v23(tenant, body, await _capital_sidos(session, tenant))
 
+    after = {f: _plain(getattr(tenant, f)) for f in AUDITED}
+    changed = [f for f in AUDITED if before[f] != after[f]]
+    if changed:
+        session.add(AuditLog(
+            tenant_id=tenant.id, actor_user_id=user.id, action="TENANT_CONFIG_UPDATE", target_type="tenant",
+            target_id=str(tenant.id),
+            meta={"summary": "대학 기준 설정 변경: " + ", ".join(changed),
+                  "before": {f: before[f] for f in changed}, "after": {f: after[f] for f in changed}},
+        ))
     await session.flush()
 
     # Baseline changed -> every indicator's verdict may change. Recalc all (each
@@ -158,7 +258,7 @@ async def put_config(
     summary = await certification_summary(session, tenant_id=tenant_id, eval_year=eval_year)
 
     return {
-        "config": _to_config(tenant, await _student_count(session, tenant_id)),
+        "config": _to_config(tenant, await _student_count(session, tenant_id), await _capital_sidos(session, tenant)),
         "recalculated": recalculated,
         "summary": summary,
         "ieqas": await recalculate_quietly(session, tenant_id),

@@ -1,36 +1,262 @@
 "use client";
 
-import { PageHeader } from "@/components/common/page-header";
-import { EvidenceButton } from "@/components/common/evidence-modal";
-import {
-  useCertificationSummary,
-  IndicatorBadge,
-  IndicatorKpis,
-} from "@/components/common/indicator-dashboard";
+import * as React from "react";
 
+import { Pill } from "@/components/common/pill";
+import { SettleOnChecks } from "@/components/ieqas/checks";
+import { FormStage } from "@/components/ieqas/form-stage";
+import { fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import {
+  BasisOption,
+  IndicatorHeader,
+  LoadState,
+  MissingNotice,
+  useIndicator,
+  useSchool,
+} from "@/components/ieqas/indicator-shell";
+import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
+import type { IndicatorDetail, LawAttendance, LawProgram, Stage } from "@/lib/api/ieqas";
+import { updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
+
+type Detail = IndicatorDetail<never>;
+
+/** 한국법령 이해교육 이수율 (WO-05, wireframe screen 7): the B-1 form's layout. One student counts once. */
 export default function Page() {
-  const { summary } = useCertificationSummary();
-  const ind = summary?.core.law_education ?? null;
+  const [config, reloadConfig] = useSchool();
+  const { detail, setDetail, error, reload } = useIndicator<never>("law_edu");
+
+  function settingsSaved() {
+    reloadConfig();
+    reload();
+  }
 
   return (
     <>
-      <PageHeader
-        title="한국법령이수율 대시보드"
-        subtitle={
-          ind?.threshold_label
-            ? `연 1회 이상 / ${ind.threshold_label} 이수`
-            : "연 1회 이상 · 필수주제(성폭력·성매매·가정폭력) 포함 교육 이수율"
-        }
-        breadcrumb={["한국법령이수율", "대시보드"]}
-        right={
-          <>
-            <EvidenceButton indicator="한국법령이수율" />
-            <IndicatorBadge ind={ind} />
-          </>
-        }
+      <IndicatorHeader
+        title="한국법령 이해교육 이수율"
+        config={config}
+        breadcrumb={["인증관리", "한국법령이수율"]}
+        intro={`양식(${formCodes("law_edu")})과 같은 구조입니다. 한 학생은 한 번만 실적으로 계산합니다.`}
+      />
+      <BasisOption
+        field="law_basis_option"
+        config={config}
+        onSaved={settingsSaved}
+        options={[
+          { value: "option1", label: "선택1", detail: "'25.4.1 재학 외국인 유학생 중 '25.3.1~'26.2.28 이수율" },
+          { value: "option2", label: "선택2", detail: "'26.4.1 재학 외국인 유학생 중 '26.3.1~'26.8.31 이수율" },
+        ]}
+        note={<LeaversToggle config={config} onSaved={settingsSaved} />}
       />
 
-      <IndicatorKpis ind={ind} valueLabel="이수율" />
+      <LoadState error={error} loading={!detail && !error} />
+      {detail && (
+        <div className="flex flex-col gap-4">
+          <MissingNotice detail={detail} />
+          <FormStage
+            indicator="law_edu"
+            stage={detail.before}
+            title="1. 한국법령 이해교육 이수율 (단위 %)"
+            badge="★소명자 반영 전"
+            cells={[]}
+            table={<ProgramTable detail={detail} stage={detail.before} />}
+            onSaved={(d) => setDetail(d as Detail)}
+            note="산식 ②/①×100%, 소수점 2자리. 프로그램명·실시일자는 운영계획서와 결과보고서와 같아야 합니다."
+          />
+          <FormStage
+            indicator="law_edu"
+            stage={detail.after}
+            title="2. 한국법령 이해교육 이수율 소명 값 (단위 %)"
+            badge="★소명자 반영 후"
+            cells={[]}
+            table={<ProgramTable detail={detail} stage={detail.after} />}
+            onSaved={(d) => setDetail(d as Detail)}
+            note="소명 값은 소명 전 값에서 소명자를 빼거나 더한 값입니다."
+          />
+          <Roster detail={detail} />
+          <SettleOnChecks
+            checks={checks(detail)}
+            basis={`판정 기준: ${detail.after.threshold ?? ""}, 연 1회 이상, 1시간 이상`}
+            result={judgmentLook(detail.after.judgment, detail.after.status)}
+            resultText={detail.after.ratio ? `${detail.after.ratio}%` : undefined}
+          />
+        </div>
+      )}
     </>
   );
+}
+
+function LeaversToggle({ config, onSaved }: { config: TenantConfig | null; onSaved: () => void }) {
+  const [saving, setSaving] = React.useState(false);
+  async function toggle(value: boolean) {
+    setSaving(true);
+    try {
+      await updateTenantConfig({ law_exclude_leavers: value });
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <label className="flex items-center gap-2">
+      <input
+        type="checkbox"
+        checked={!!config?.law_exclude_leavers}
+        disabled={!config || saving}
+        onChange={(e) => toggle(e.target.checked)}
+      />
+      기준시점 이후 자퇴·제적·휴학한 학생은 모수에서 제외합니다.
+    </label>
+  );
+}
+
+/** The B-1 program table of one stage: 재학생수 ① once, 참여학생수 per program, 소계 ② de-duplicated. */
+function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
+  const programs = detail.programs ?? [];
+  const attendance = detail.attendance ?? [];
+  const counted = (a: LawAttendance) => (stage.stage === "before" ? a.counted_before : a.counted_after);
+  const raw = (p: LawProgram) =>
+    attendance.filter((a) => a.program_id === p.program_id && (counted(a) || a.reasons.some((r) => r.startsWith("중복")))).length;
+  const total = programs.reduce((n, p) => n + raw(p), 0);
+  const participants = Number(stage.cells.participants ?? 0);
+  const enrolled = stage.cells.enrolled;
+  const leavers = detail.excluded_leavers?.length ?? 0;
+  const cell = "border border-slate-200 px-2.5 py-1.5";
+  return (
+    <table className="w-full min-w-max border-collapse text-[11.5px]">
+      <thead className="bg-slate-50 text-slate-500">
+        <tr>
+          <th className={`${cell} text-left font-bold`}>1) 구분</th>
+          <th className={`${cell} text-left font-bold`}>2) 교육프로그램명</th>
+          <th className={`${cell} text-right font-bold`}>3) 선택 기준일 재학생수(명) ①</th>
+          <th className={`${cell} text-right font-bold`}>4) 참여학생수(명)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {programs.length === 0 && (
+          <tr>
+            <td className={cell}>평가대상 기준시점</td>
+            <td className={`${cell} text-slate-400`}>운영현황(양식 9) 없음</td>
+            <td className={`${cell} text-right font-bold tabular-nums`}>{fmtInt(enrolled)}</td>
+            <td className={cell} />
+          </tr>
+        )}
+        {programs.map((p, i) => (
+          <tr key={p.program_id}>
+            <td className={cell}>{i === 0 ? "평가대상 기준시점" : ""}</td>
+            <td className={`${cell} bg-amber-lt font-semibold text-slate-800`}>
+              {p.name}
+              {!p.qualifies && <span className="ml-2 text-[10.5px] font-bold text-red">인정 안 됨: {p.reasons.join(", ")}</span>}
+            </td>
+            <td className={`${cell} text-right font-bold tabular-nums`}>
+              {i === 0 ? (
+                <>
+                  {fmtInt(enrolled)}
+                  {leavers > 0 && <span className="ml-1 text-[10.5px] font-semibold text-slate-400">(기준시점 후 {leavers}명 제외)</span>}
+                </>
+              ) : (
+                ""
+              )}
+            </td>
+            <td className={`${cell} bg-amber-lt text-right font-bold tabular-nums`}>{p.qualifies ? fmtInt(raw(p)) : "—"}</td>
+          </tr>
+        ))}
+        <tr className="bg-slate-50">
+          <td className={cell} />
+          <td className={`${cell} font-bold text-slate-700`}>소계 ②</td>
+          <td className={cell} />
+          <td className={`${cell} text-right font-extrabold tabular-nums`}>
+            {fmtInt(participants)}
+            {total > participants && (
+              <span className="ml-1 text-[10.5px] font-semibold text-slate-400">
+                (두 번 이상 참여 {total - participants}건은 1명으로 계산)
+              </span>
+            )}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function termOf(day: string | undefined): string {
+  if (!day) return "";
+  const [y, m] = day.split("-").map(Number);
+  return termLabel(m >= 3 && m <= 8 ? `${y}-1` : m < 3 ? `${y - 1}-2` : `${y}-2`);
+}
+
+function Roster({ detail }: { detail: Detail }) {
+  const programs = Object.fromEntries((detail.programs ?? []).map((p) => [p.program_id, p]));
+  const who = (no: string) => detail.students[no];
+  const columns: RosterColumn<LawAttendance>[] = [
+    { label: "연번", render: (_, i) => i + 1 },
+    { label: "성명", render: (r) => who(r.student_no)?.name ?? "" },
+    { label: "계열(학과)", render: (r) => who(r.student_no)?.department || who(r.student_no)?.field_group || "" },
+    { label: "학번", render: (r) => r.student_no },
+    { label: "연도/학기", render: (r) => termOf(programs[r.program_id]?.edu_date) },
+    { label: "교육프로그램", render: (r) => programs[r.program_id]?.name ?? r.program_id, input: true },
+    { label: "실시일자", render: (r) => programs[r.program_id]?.edu_date ?? "", input: true },
+    { label: "주요내용", render: (r) => programs[r.program_id]?.topic ?? "", input: true },
+    {
+      label: "성희롱·성매매·가정폭력 법령 포함",
+      render: (r) => (programs[r.program_id] ? (programs[r.program_id].topic_required_included ? "Y" : "N") : ""),
+      input: true,
+    },
+    {
+      label: "1시간 이상 (Y/N)",
+      render: (r) => {
+        const p = programs[r.program_id];
+        if (!p) return "";
+        return p.minutes >= 60 ? "Y" : `N (${p.minutes}분)`;
+      },
+      input: true,
+    },
+    { label: "비고(소명자)", render: (r) => (r.is_claim ? "소명자" : ""), input: true },
+    {
+      label: "반영",
+      screenOnly: true,
+      render: (r) =>
+        r.counted_before ? (
+          <Pill tone="green">이수 인정</Pill>
+        ) : r.counted_after ? (
+          <Pill tone="purple">소명 후 인정</Pill>
+        ) : r.reasons.some((x) => x.startsWith("중복")) ? (
+          <Pill tone="slate">중복</Pill>
+        ) : (
+          <Pill tone="red">인정 안 됨</Pill>
+        ),
+    },
+    { label: "사유", screenOnly: true, render: (r) => r.reasons.join(" · ") },
+  ];
+  return (
+    <RosterTable
+      title="3. 지표 관련 세부현황"
+      columns={columns}
+      rows={detail.attendance ?? []}
+      filename="법령교육_세부현황.csv"
+      muted={(r) => !r.counted_before && !r.counted_after}
+      empty="법령교육 이수 명단(양식 7)과 운영현황(양식 9)을 업로드하면 명단이 표시됩니다."
+    />
+  );
+}
+
+function checks(detail: Detail): Check[] {
+  const rows = detail.attendance ?? [];
+  const out: Check[] = [];
+  const duplicates = rows.filter((r) => r.reasons.some((x) => x.startsWith("중복"))).length;
+  out.push({ tone: "ok", text: `참여 학생 중복 제거: ${duplicates}건이 다른 프로그램과 겹쳐 1명으로 계산` });
+  const unknown = rows.filter((r) => r.reasons.includes("운영현황(양식 9)에 없는 프로그램")).length;
+  out.push(
+    unknown
+      ? { tone: "error", text: `운영현황(9)에 없는 프로그램 참여 ${unknown}건` }
+      : { tone: "ok", text: "프로그램명이 운영현황(9)과 일치" },
+  );
+  for (const r of rows) {
+    if (r.counted_before || r.counted_after) continue;
+    const reasons = r.reasons.filter((x) => !x.startsWith("중복") && x !== "운영현황(양식 9)에 없는 프로그램");
+    if (reasons.length) {
+      out.push({ tone: "error", text: `${detail.students[r.student_no]?.name || r.student_no}: ${reasons.join(", ")}, 이수로 인정하지 않음` });
+    }
+  }
+  return [...out, ...warningChecks(detail.after)];
 }

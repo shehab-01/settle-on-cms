@@ -2,150 +2,616 @@
 
 import * as React from "react";
 
-import { PageHeader } from "@/components/common/page-header";
-import { SectionCard } from "@/components/common/section-card";
-import { MeterRow } from "@/components/common/meter-row";
 import { Notice } from "@/components/common/notice";
-import { Pill } from "@/components/common/pill";
+import { PageHeader } from "@/components/common/page-header";
+import { Pill, type PillTone } from "@/components/common/pill";
+import { TenantLink as Link } from "@/components/common/tenant-link";
 import {
-  getCertificationSummary,
-  type CertificationSummary,
-  type SummaryIndicator,
-} from "@/lib/api/indicators";
+  DETAIL_HREF,
+  formCode,
+  fmtRatio,
+  judgmentLook,
+  marginText,
+  TRACK_LABEL,
+  VERDICT_TONE,
+  verdictSummary,
+} from "@/components/ieqas/format";
+import { LoadState, schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
+import {
+  getDisclosureCompare,
+  getMissing,
+  getVerdict,
+  type IndicatorKey,
+  type IndicatorSummary,
+  type Track,
+  type Verdict,
+  type VerdictArea,
+  type VerdictItem,
+} from "@/lib/api/ieqas";
+import { updateTenantConfig } from "@/lib/api/tenant";
+import { cn } from "@/lib/utils";
 
-function GroupLabel({ children, first }: { children: React.ReactNode; first?: boolean }) {
-  return (
-    <div
-      className={
-        "mb-[9px] text-[10px] font-bold uppercase tracking-[.07em] text-slate-400" +
-        (first ? "" : " mt-4")
-      }
-    >
-      {children}
-    </div>
-  );
-}
+const TRACKS: Track[] = ["new", "monitoring", "survey"];
 
-const GREEN = "var(--green)";
-const AMBER = "var(--amber)";
-const AMBER_INK = "var(--amber-ink)";
-const EMPTY = "#e2e8f0"; // slate-200 — for "데이터 없음" bars
+const ROW_LABEL: Partial<Record<IndicatorKey, string>> = {
+  dropout: "중도탈락률",
+  tuition: "등록금 부담률",
+  law_edu: "한국법령 이수율",
+  lang_new: "언어능력 · 신입",
+  lang_enrolled: "언어능력 · 재학",
+  video30: "단순동영상 30% 규정",
+};
 
-/** Fuller = better for every indicator: higher-is-better fills by value;
- *  lower-is-better fills by (100 - value). */
-function fill(valueStr: string, lowerBetter: boolean): number {
-  const v = Number(valueStr);
-  if (Number.isNaN(v)) return 0;
-  const p = lowerBetter ? 100 - v : v;
-  return Math.max(0, Math.min(100, Math.round(p)));
-}
-
-function IndicatorMeter({
-  label,
-  ind,
-  lowerBetter,
-}: {
-  label: string;
-  ind: SummaryIndicator;
-  lowerBetter: boolean;
-}) {
-  if (!ind) {
-    return <MeterRow label={label} pct={0} value="데이터 없음" color={EMPTY} />;
-  }
-  return (
-    <MeterRow
-      label={label}
-      pct={fill(ind.value, lowerBetter)}
-      value={`${ind.value}%`}
-      color={ind.passed ? GREEN : AMBER}
-      valueColor={ind.passed ? undefined : AMBER_INK}
-    />
-  );
-}
-
-function LanguageMeter({ lang }: { lang: CertificationSummary["core"]["language"] }) {
-  const n = lang.new;
-  const e = lang.enrolled;
-  if (!n && !e) {
-    return <MeterRow label="공인언어능력" pct={0} value="데이터 없음" color={EMPTY} />;
-  }
-  const nv = n ? Number(n.value) : NaN;
-  const ev = e ? Number(e.value) : NaN;
-  const lo = Math.min(Number.isNaN(nv) ? 100 : nv, Number.isNaN(ev) ? 100 : ev);
-  const pct = Math.max(0, Math.min(100, Math.round(lo)));
-  const value = `신입 ${n ? n.value : "-"}% · 재학 ${e ? e.value : "-"}%`;
-  return (
-    <MeterRow
-      label="공인언어능력"
-      pct={pct}
-      value={value}
-      color={lang.passed ? GREEN : AMBER}
-      valueColor={lang.passed ? undefined : AMBER_INK}
-    />
-  );
-}
-
+/** 트랙별 종합 판정 (WO-11, wireframe screens 1–3): the school's own track, and the other two as previews. */
 export default function Page() {
-  const [data, setData] = React.useState<CertificationSummary | null>(null);
+  const [config, reloadConfig] = useSchool();
+  const [track, setTrack] = React.useState<Track | null>(null);
+  const [verdicts, setVerdicts] = React.useState<Partial<Record<Track, Verdict>>>({});
   const [error, setError] = React.useState<string | null>(null);
+  const [missing, setMissing] = React.useState<number | null>(null);
+  const [mismatch, setMismatch] = React.useState<number | null>(null);
 
-  React.useEffect(() => {
-    let alive = true;
-    getCertificationSummary()
-      .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(e instanceof Error ? e.message : "불러오지 못했습니다."));
-    return () => {
-      alive = false;
-    };
+  const own = (config?.track ?? null) as Track | null;
+  const shown = track ?? own;
+
+  const load = React.useCallback((t: Track) => {
+    setError(null);
+    getVerdict(t)
+      .then((v) => setVerdicts((cur) => ({ ...cur, [t]: v })))
+      .catch((e) => setError(e instanceof Error ? e.message : "불러오지 못했습니다."));
   }, []);
 
-  const coreTotal = data ? Object.keys(data.core.passed_flags).length : 0;
-  const total = 1 + coreTotal; // 기본요건 + 핵심지표
-  const met = data ? (data.mandatory.passed ? 1 : 0) + data.core.passed_count : 0;
+  React.useEffect(() => {
+    if (shown && !verdicts[shown]) load(shown);
+  }, [shown, verdicts, load]);
+
+  React.useEffect(() => {
+    getMissing()
+      .then((m) => setMissing(m.count))
+      .catch(() => setMissing(null));
+    getDisclosureCompare()
+      .then((c) => setMismatch(Object.values(c).filter((x) => x.status === "mismatch").length))
+      .catch(() => setMismatch(null));
+  }, []);
+
+  const verdict = shown ? verdicts[shown] : undefined;
+  const reviewMismatch = (verdict?.indicators ?? []).reduce(
+    (n, i) => n + [i.before, i.after].filter((s) => s?.review?.match === false).length,
+    0,
+  );
+
+  function refresh() {
+    setVerdicts({});
+    reloadConfig();
+  }
 
   return (
     <>
       <PageHeader
-        title="정량지표 5종 종합 현황"
-        subtitle="통합 Rule Engine 기반 자동판정"
-        breadcrumb={["정량지표", "5개 지표 종합"]}
+        title={`트랙별 종합 판정${shown ? ` · ${TRACK_LABEL[shown]}` : ""}`}
+        subtitle={schoolLine(config)}
+        breadcrumb={["인증관리", "트랙별 종합 판정"]}
       />
-      <SectionCard
-        title="지표별 달성 현황"
-        action={
-          data ? (
-            <Pill tone={data.certified ? "green" : "amber"}>{met} / {total} 충족</Pill>
-          ) : undefined
-        }
-      >
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-[13px] py-[10px] text-[11.5px] font-semibold text-red-600">
-            {error}
-          </div>
-        )}
-        {!data && !error && (
-          <div className="py-6 text-center text-xs font-semibold text-slate-400">
-            불러오는 중…
-          </div>
-        )}
-        {data && (
-          <>
-            <GroupLabel first>기본요건</GroupLabel>
-            <IndicatorMeter label="불법체류율" ind={data.mandatory.illegal_stay} lowerBetter />
 
-            <GroupLabel>
-              핵심지표 ({coreTotal}개 중 {data.core.required}개 이상 충족)
-            </GroupLabel>
-            <IndicatorMeter label="중도탈락률" ind={data.core.dropout} lowerBetter />
-            <IndicatorMeter label="등록금부담률" ind={data.core.tuition} lowerBetter={false} />
-            <IndicatorMeter label="한국법령이수율" ind={data.core.law_education} lowerBetter={false} />
-            <LanguageMeter lang={data.core.language} />
-          </>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+          {TRACKS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTrack(t)}
+              className={cn(
+                "rounded-md px-3.5 py-1.5 text-[12.5px] font-bold transition",
+                shown === t ? "bg-blue text-white" : "text-slate-600 hover:text-blue",
+              )}
+            >
+              {TRACK_LABEL[t]}
+              {own === t && <span className="ml-1 text-[10px] font-semibold opacity-80">(신청)</span>}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11.5px] font-medium text-slate-500">
+          신청 트랙은{" "}
+          <Link href="/dashboard/settings" className="font-semibold text-blue hover:underline">
+            대학 기준 설정
+          </Link>
+          에서 정하며, 다른 트랙은 미리보기입니다.
+        </span>
+      </div>
+
+      <LoadState error={error} loading={!verdict && !error} />
+
+      {verdict && (
+        <>
+          {verdict.preview && (
+            <Notice tone="info" className="mb-3 mt-0">
+              미리보기: 이 학교가 {TRACK_LABEL[verdict.track]} 트랙이라면 받을 판정입니다. 저장되지 않습니다.
+            </Notice>
+          )}
+          <VerdictBanner verdict={verdict} />
+
+          {verdict.track === "monitoring" && (
+            <Monitoring
+              verdict={verdict}
+              progress={{ missing, mismatch, reviewMismatch }}
+            />
+          )}
+          {verdict.track === "survey" && (
+            <Survey verdict={verdict} missing={missing} preview={!!verdict.preview} onSaved={refresh} />
+          )}
+          {verdict.track === "new" && <NewTrack verdict={verdict} />}
+
+          {verdict.detail.warnings.length > 0 && (
+            <Notice tone="warn">
+              {verdict.detail.warnings.map((w) => (
+                <div key={w}>{w}</div>
+              ))}
+            </Notice>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function VerdictBanner({ verdict }: { verdict: Verdict }) {
+  const d = verdict.detail;
+  const summary = verdictSummary(verdict);
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4">
+      <div className="text-[12.5px] font-semibold text-slate-600">{summary}</div>
+      <Pill tone={VERDICT_TONE[verdict.verdict]} className="px-3 py-1 text-[12.5px]">
+        {d.label}
+      </Pill>
+    </div>
+  );
+}
+
+function indicatorOf(verdict: Verdict, key: string): IndicatorSummary | undefined {
+  return verdict.indicators?.find((i) => i.indicator === key);
+}
+
+function itemOf(verdict: Verdict, key: string): VerdictItem | undefined {
+  return verdict.detail.items.find((i) => i.key === key);
+}
+
+function Judgment({ item, ind }: { item?: VerdictItem; ind?: IndicatorSummary }) {
+  if (!item) return <span className="text-slate-300">—</span>;
+  const look = item.state === "missing" ? judgmentLook(null, "missing_input") : judgmentLook(item.judgment, ind?.after?.status);
+  const afterOnly = item.judgment === "met" && item.before_judgment && item.before_judgment !== "met";
+  return (
+    <Pill tone={look.tone}>
+      {look.text}
+      {afterOnly ? " (소명 후)" : ""}
+    </Pill>
+  );
+}
+
+function BasicCard({ verdict, title, note }: { verdict: Verdict; title: string; note: React.ReactNode }) {
+  const ind = indicatorOf(verdict, "illegal_stay");
+  const stage = ind?.after;
+  const value = stage?.ratio !== null && stage?.ratio !== undefined ? `${fmtRatio(stage.ratio)}%` : "—";
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-[13px] font-bold text-slate-800">{title}</span>
+        <Pill tone="slate">참고용</Pill>
+      </div>
+      <div className="text-[24px] font-extrabold tabular-nums text-slate-900">{value}</div>
+      <div className="mt-1 text-[11px] font-medium leading-[1.6] text-slate-500">{note}</div>
+      <Link href="/dashboard/illegal-stay" className="mt-2 inline-block text-[11.5px] font-semibold text-blue hover:underline">
+        상세 ›
+      </Link>
+    </div>
+  );
+}
+
+function ProgressCard({ entries }: { entries: { label: string; value: React.ReactNode; warn?: boolean }[] }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-3 text-[13px] font-bold text-slate-800">진행 현황</div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {entries.map((e) => (
+          <div key={e.label} className="rounded-lg bg-slate-50 px-3 py-2">
+            <div className="text-[10.5px] font-bold text-slate-400">{e.label}</div>
+            <div className={cn("text-[16px] font-extrabold tabular-nums", e.warn ? "text-orange" : "text-slate-800")}>
+              {e.value}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const n = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${v}건`);
+
+function Monitoring({
+  verdict,
+  progress,
+}: {
+  verdict: Verdict;
+  progress: { missing: number | null; mismatch: number | null; reviewMismatch: number };
+}) {
+  const d = verdict.detail;
+  const keys: IndicatorKey[] = ["dropout", "tuition", "law_edu", "lang_new", "lang_enrolled"];
+  return (
+    <>
+      <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_2fr]">
+        <BasicCard verdict={verdict} title="기본요건: 불법체류율" note="법무부 산정 · 대학은 제출하지 않음" />
+        <ProgressCard
+          entries={[
+            { label: "핵심 충족", value: `${d.counts.good} / ${d.counts.of}` },
+            { label: "공시 불일치", value: n(progress.mismatch), warn: !!progress.mismatch },
+            { label: "소명 대기", value: n(d.claims.pending), warn: !!d.claims.pending },
+            { label: "미입력", value: n(progress.missing), warn: !!progress.missing },
+            { label: "검토 값 불일치", value: n(progress.reviewMismatch), warn: progress.reviewMismatch > 0 },
+          ]}
+        />
+      </div>
+      <IndicatorTable
+        title="핵심 지표 4개 (모니터링 양식 핵심1~핵심4)"
+        verdict={verdict}
+        keys={keys}
+        columns="stages"
+        footnote="언어능력은 신입·재학 둘 다 40% 이상이어야 충족입니다. 소명 후 값은 자체평가 인정 상한 10%p 안에서만 반영됩니다. 판정 표시는 충족·미충족과 여유폭이며 점수는 쓰지 않습니다."
+      />
+    </>
+  );
+}
+
+function IndicatorTable({
+  title,
+  verdict,
+  keys,
+  columns,
+  footnote,
+  extra,
+}: {
+  title: string;
+  verdict: Verdict;
+  keys: IndicatorKey[];
+  columns: "stages" | "value";
+  footnote?: string;
+  extra?: (key: IndicatorKey) => React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-3 text-[13px] font-bold text-slate-800">{title}</div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-max border-collapse text-[12px]">
+          <thead className="bg-slate-50 text-slate-500">
+            <tr>
+              <th className="px-3 py-2 text-left font-bold">지표</th>
+              <th className="px-3 py-2 text-left font-bold">양식</th>
+              {columns === "stages" ? (
+                <>
+                  <th className="px-3 py-2 text-right font-bold">소명 전</th>
+                  <th className="px-3 py-2 text-right font-bold">소명 후</th>
+                  <th className="px-3 py-2 text-left font-bold">기준</th>
+                </>
+              ) : (
+                <>
+                  <th className="px-3 py-2 text-right font-bold">값</th>
+                  <th className="px-3 py-2 text-left font-bold">부실 기준</th>
+                </>
+              )}
+              <th className="px-3 py-2 text-left font-bold">판정</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {keys.map((key) => {
+              const item = itemOf(verdict, key);
+              const ind = indicatorOf(verdict, key);
+              const margin = marginText(ind?.after);
+              const href = DETAIL_HREF[key];
+              return (
+                <tr key={key} className="border-t border-slate-100">
+                  <td className="px-3 py-2 font-semibold text-slate-800">{ROW_LABEL[key] ?? key}</td>
+                  <td className="px-3 py-2 text-slate-500">{formCode(key, verdict.track)}</td>
+                  {columns === "stages" ? (
+                    <>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-700">{pct(ind?.before?.ratio)}</td>
+                      <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">
+                        {pct(ind?.after?.ratio)}
+                      </td>
+                    </>
+                  ) : (
+                    <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">
+                      {key === "video30" ? video30Value(item) : pct(ind?.after?.ratio)}
+                    </td>
+                  )}
+                  <td className="px-3 py-2 text-slate-500">{item?.threshold ?? ind?.after?.threshold ?? "—"}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <Judgment item={item} ind={ind} />
+                      {margin && item?.state !== "missing" && (
+                        <span className="text-[11px] font-semibold text-slate-400">{margin}</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    {extra?.(key) ??
+                      (href && (
+                        <Link href={href} className="text-[11.5px] font-semibold text-blue hover:underline">
+                          상세 ›
+                        </Link>
+                      ))}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {footnote && <div className="mt-3 text-[11px] font-medium leading-[1.6] text-slate-500">{footnote}</div>}
+    </div>
+  );
+}
+
+function pct(v: string | null | undefined): string {
+  return v === null || v === undefined ? "—" : `${fmtRatio(v)}%`;
+}
+
+function video30Value(item?: VerdictItem): string {
+  if (!item || item.state === "missing") return "입력 없음";
+  return item.judgment === "not_poor" ? "규정 있음" : "규정 없음";
+}
+
+function Survey({
+  verdict,
+  missing,
+  preview,
+  onSaved,
+}: {
+  verdict: Verdict;
+  missing: number | null;
+  preview: boolean;
+  onSaved: () => void;
+}) {
+  const d = verdict.detail;
+  const keys: IndicatorKey[] = ["tuition", "law_edu", "video30", "lang_new", "lang_enrolled"];
+  return (
+    <>
+      <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_2fr]">
+        <BasicCard
+          verdict={verdict}
+          title="불법체류 위험 (법무부 산정)"
+          note="대학 제출 대상 아님 · 4년제 기준: 20명 미만 2명 이상, 20~30명 3명 이상, 30명 이상 5% 이상이면 위험"
+        />
+        <ProgressCard
+          entries={[
+            { label: "부실", value: `${d.counts.poor} / ${d.counts.of}`, warn: d.counts.poor >= d.counts.threshold },
+            { label: "미입력", value: n(missing), warn: !!missing },
+            { label: "소명 대기", value: n(d.claims.pending), warn: !!d.claims.pending },
+          ]}
+        />
+      </div>
+      <IndicatorTable
+        title="핵심 지표 5개 (실태조사 양식 핵심1~핵심5)"
+        verdict={verdict}
+        keys={keys}
+        columns="value"
+        extra={(key) =>
+          key === "video30" ? (
+            <a href="#video30" className="text-[11.5px] font-semibold text-blue hover:underline">
+              입력 ›
+            </a>
+          ) : null
+        }
+        footnote="실태조사에는 중도탈락률 서식이 없습니다. 언어능력 소명의 자체평가 인정 상한은 15% 중 5%p입니다."
+      />
+      <Video30Input preview={preview} onSaved={onSaved} />
+    </>
+  );
+}
+
+/** 단순동영상 30% 규정 (실태조사 핵심3 · 양식 B6:C6). */
+function Video30Input({ preview, onSaved }: { preview: boolean; onSaved: () => void }) {
+  const [config] = useSchool();
+  const [exists, setExists] = React.useState<"" | "Y" | "N">("");
+  const [text, setText] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  const [message, setMessage] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!config) return;
+    setExists(config.video30_rule_exists === null ? "" : config.video30_rule_exists ? "Y" : "N");
+    setText(config.video30_rule_text ?? "");
+  }, [config]);
+
+  async function save() {
+    setSaving(true);
+    setMessage(null);
+    try {
+      await updateTenantConfig({
+        video30_rule_exists: exists === "" ? null : exists === "Y",
+        video30_rule_text: exists === "Y" ? text : null,
+      });
+      setMessage("저장했습니다. 판정을 다시 계산했습니다.");
+      onSaved();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "저장하지 못했습니다.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div id="video30" className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-3 text-[13px] font-bold text-slate-800">단순동영상 30% 규정 (핵심3 양식 B6:C6)</div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[180px_1fr]">
+        <label className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500">
+          규정 제정 여부 (Y/N)
+          <select
+            value={exists}
+            onChange={(e) => setExists(e.target.value as "" | "Y" | "N")}
+            className="h-9 rounded-md border border-slate-200 bg-amber-lt px-2 text-[13px] font-semibold text-slate-800"
+          >
+            <option value="">입력 없음</option>
+            <option value="Y">Y</option>
+            <option value="N">N</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500">
+          규정 내용
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            disabled={exists !== "Y"}
+            placeholder={exists === "Y" ? "예: 학칙 제40조 (원격수업 학점 제한)" : "규정이 없으면 입력하지 않음"}
+            className="h-9 rounded-md border border-slate-200 bg-amber-lt px-2 text-[13px] font-medium text-slate-800 disabled:bg-slate-50"
+          />
+        </label>
+      </div>
+      <div className="mt-2 text-[11px] font-medium leading-[1.6] text-slate-500">
+        강제력 있는 규정만 인정하며 지침이나 가이드는 인정하지 않습니다. 학기 이수학점의 30% 이하, 재학 유학생의
+        90% 이상 준수가 필요합니다.
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving || !config}
+          className="rounded-md bg-blue px-3.5 py-1.5 text-[12px] font-bold text-white hover:brightness-110 disabled:opacity-50"
+        >
+          저장
+        </button>
+        {preview && (
+          <span className="text-[11px] font-medium text-slate-400">
+            저장하면 학교 설정에 기록됩니다 (신청 트랙이 실태조사가 아니어도).
+          </span>
         )}
-      </SectionCard>
-      <Notice tone="info">
-        좌측 메뉴에서 각 지표를 클릭하면 중간 사이드바에 대시보드 · 명단조회 · 알림발송 등 세부 메뉴가 펼쳐집니다.
-      </Notice>
+        {message && <span className="text-[11.5px] font-semibold text-slate-600">{message}</span>}
+      </div>
+    </div>
+  );
+}
+
+const QUALITATIVE = new Set(["A-1", "B-2", "B-3"]);
+const REPORT_ONLY = new Set(["A-2", "C-3"]);
+
+function subStatus(sub: VerdictArea["subs"][number]): { text: string; tone: PillTone } {
+  if (QUALITATIVE.has(sub.code)) return { text: "잠김 (Phase 1-B)", tone: "slate" };
+  if (REPORT_ONLY.has(sub.code)) return { text: "보고서에 작성", tone: "slate" };
+  switch (sub.state) {
+    case "good":
+      return { text: "충족", tone: "green" };
+    case "bad":
+      return { text: "미충족", tone: "red" };
+    case "missing":
+      return { text: "확정 불가", tone: "orange" };
+    case "excluded":
+      return { text: "제외 (대학원생만 재학)", tone: "slate" };
+    default:
+      return { text: "확정 대기", tone: "blue" };
+  }
+}
+
+function subForm(sub: VerdictArea["subs"][number]): string {
+  if (QUALITATIVE.has(sub.code)) return "정성";
+  if (REPORT_ONLY.has(sub.code)) return "보고서";
+  return sub.code;
+}
+
+function NewTrack({ verdict }: { verdict: Verdict }) {
+  const areas = verdict.detail.areas;
+  const language = itemOf(verdict, "language");
+  const conditions: { label: string; item?: VerdictItem; key?: IndicatorKey }[] = [
+    { label: "신입 언어능력", item: itemOf(verdict, "lang_new"), key: "lang_new" },
+    { label: "재학 언어능력", item: itemOf(verdict, "lang_enrolled"), key: "lang_enrolled" },
+    { label: "졸업요건 언어 규정" },
+  ];
+  return (
+    <>
+      <div className="mb-4 grid grid-cols-1 gap-3 xl:grid-cols-3">
+        {areas.map((a) => {
+          const bad = a.subs.filter((s) => s.state === "bad").length;
+          return (
+            <div key={a.code} className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[13px] font-bold text-slate-800">
+                  {a.code} {a.name}
+                </span>
+                <Pill tone={a.status === "met" ? "green" : a.status === "not_met" ? "red" : "blue"}>
+                  {a.status === "met" ? "2/3 충족" : a.status === "not_met" ? "2/3 미달" : "확정 대기"}
+                </Pill>
+              </div>
+              <table className="w-full text-[11.5px]">
+                <thead className="text-slate-400">
+                  <tr>
+                    <th className="py-1 text-left font-bold">세부 지표</th>
+                    <th className="py-1 text-left font-bold">양식</th>
+                    <th className="py-1 text-right font-bold">상태</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.subs.map((s) => {
+                    const st = subStatus(s);
+                    return (
+                      <tr key={s.code} className="border-t border-slate-100">
+                        <td className="py-1.5 font-semibold text-slate-700">
+                          {s.code} {s.name}
+                        </td>
+                        <td className="py-1.5 text-slate-500">{subForm(s)}</td>
+                        <td className="py-1.5 text-right">
+                          <Pill tone={st.tone}>{st.text}</Pill>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="mt-2 text-[11px] font-semibold text-slate-500">
+                확정 충족 {a.good} / {a.of}
+                {bad ? ` · 미충족 ${bad}` : ""}
+                {a.open ? ` · 확정 대기 ${a.open}` : ""}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="mb-3 text-[13px] font-bold text-slate-800">
+          C-2 공인언어능력은 세 조건을 모두 충족해야 합니다
+          {language && <span className="ml-2 align-middle"><Judgment item={language} /></span>}
+        </div>
+        <table className="w-full text-[12px]">
+          <thead className="bg-slate-50 text-slate-500">
+            <tr>
+              <th className="px-3 py-2 text-left font-bold">조건</th>
+              <th className="px-3 py-2 text-right font-bold">현재 값</th>
+              <th className="px-3 py-2 text-left font-bold">기준</th>
+              <th className="px-3 py-2 text-left font-bold">판정</th>
+            </tr>
+          </thead>
+          <tbody>
+            {conditions.map((c) => (
+              <tr key={c.label} className="border-t border-slate-100">
+                <td className="px-3 py-2 font-semibold text-slate-700">{c.label}</td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {c.key ? pct(indicatorOf(verdict, c.key)?.after?.ratio) : "입력 없음"}
+                </td>
+                <td className="px-3 py-2 text-slate-500">{c.item?.threshold ?? "규정 있음"}</td>
+                <td className="px-3 py-2">
+                  {c.item ? <Judgment item={c.item} ind={c.key ? indicatorOf(verdict, c.key) : undefined} /> : <Pill tone="slate">정성 입력 (Phase 1-B)</Pill>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-3 flex gap-4 text-[11.5px] font-semibold">
+          <Link href="/dashboard/tuition" className="text-blue hover:underline">
+            정량지표 상세 보기 ›
+          </Link>
+        </div>
+        <div className="mt-2 text-[11px] font-medium leading-[1.6] text-slate-500">
+          영역 안에서 이미 충족 1건, 확정 대기 2건이면 2/3 달성 여부는 대기 항목에 달려 있습니다. 정성지표는 이번
+          단계에서 구현하지 않습니다.
+        </div>
+      </div>
     </>
   );
 }

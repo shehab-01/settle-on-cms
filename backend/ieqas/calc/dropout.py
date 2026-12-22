@@ -60,6 +60,7 @@ class DropoutClaimRow:
     counted: bool
     has_evidence: bool
     notes: list[str] = field(default_factory=list)
+    other_reason: str | None = None  # 기타사유 (C-1 소명자 명단)
 
 
 @dataclass
@@ -85,7 +86,8 @@ def claim_rows(claims: list[DropoutClaimIn], students: dict[str, StudentIn], ill
     rows: list[DropoutClaimRow] = []
     seen: set[str] = set()
     for c in claims:
-        row = DropoutClaimRow(c.student_no, c.code, c.term, counted=False, has_evidence=c.has_evidence)
+        row = DropoutClaimRow(c.student_no, c.code, c.term, counted=False, has_evidence=c.has_evidence,
+                              other_reason=c.other_reason)
         rows.append(row)
         student = students.get(c.student_no)
         if c.student_no in seen:

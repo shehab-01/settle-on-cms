@@ -1,127 +1,169 @@
 "use client";
 
-import { PageHeader } from "@/components/common/page-header";
-import { KpiCard } from "@/components/common/kpi-card";
-import { SectionCard } from "@/components/common/section-card";
-import { Notice } from "@/components/common/notice";
+import * as React from "react";
+
 import { Pill } from "@/components/common/pill";
-import { EvidenceButton } from "@/components/common/evidence-modal";
+import { SectionCard } from "@/components/common/section-card";
+import { useIndicatorTrends } from "@/components/common/indicator-dashboard";
 import { TrendChartOrEmpty } from "@/components/common/trend-chart";
-import { RuleSimulator } from "@/components/illegal-stay/rule-simulator";
-import {
-  useCertificationSummary,
-  useIndicatorTrends,
-  IndicatorBadge,
-  IndicatorKpis,
-} from "@/components/common/indicator-dashboard";
-import type { SummaryIndicator } from "@/lib/api/indicators";
-import { cn } from "@/lib/utils";
+import { SettleOnChecks } from "@/components/ieqas/checks";
+import { fmtInt, fmtRatio, judgmentLook, marginText, warningChecks } from "@/components/ieqas/format";
+import { IndicatorHeader, LoadState, useIndicator, useSchool } from "@/components/ieqas/indicator-shell";
+import { updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
 
-const RISK_LABEL: Record<string, { label: string; tone: "good" | "warn" | "bad" }> = {
-  NORMAL: { label: "정상 (NORMAL)", tone: "good" },
-  CERTIFICATION_RISK: { label: "인증위험", tone: "warn" },
-  INVESTIGATION_RISK: { label: "실태조사 위험", tone: "bad" },
-};
-
-/** 5-indicator live comparison — every 기준/산출값 comes from /indicators/summary. */
-function CompareRow({ label, ind }: { label: string; ind: SummaryIndicator }) {
-  return (
-    <tr className="[&>td]:border-b [&>td]:border-black/[.04] [&>td]:py-[6px] [&>td]:text-xs [&>td]:font-semibold last:[&>td]:border-none">
-      <td className="text-slate-700">{label}</td>
-      <td className="text-slate-500">{ind?.threshold_label ?? "–"}</td>
-      <td className={cn("font-bold", ind ? (ind.passed ? "text-green" : "text-amber-ink") : "text-slate-400")}>
-        {ind?.value_label ?? "데이터 없음"}
-      </td>
-      <td>
-        {ind ? (
-          <Pill tone={ind.passed ? "green" : "amber"}>{ind.passed ? "충족" : "미달"}</Pill>
-        ) : (
-          <Pill tone="slate">–</Pill>
-        )}
-      </td>
-    </tr>
-  );
-}
-
+/**
+ * 불법체류율 (참고용, WO-07): 법무부 computes the official value and schools do not submit it, so this page
+ * shows SettleOn's reference value — the school's 법무부 count when entered, else an estimate from form (5).
+ * Changing the count re-runs the rule engine (it replaces the old v2.2 threshold simulator).
+ */
 export default function Page() {
-  const { summary } = useCertificationSummary();
+  const [config, reloadConfig] = useSchool();
+  const { detail, error, reload } = useIndicator("illegal_stay");
   const trends = useIndicatorTrends();
-  const ind = summary?.mandatory.illegal_stay ?? null;
-  const risk = RISK_LABEL[ind?.risk_status ?? "NORMAL"] ?? RISK_LABEL.NORMAL;
+
+  function saved() {
+    reloadConfig();
+    reload();
+  }
+
+  const stage = detail?.after;
+  const d = (stage?.detail ?? {}) as {
+    source?: string;
+    basis_date?: string;
+    window?: [string, string];
+    rule?: string;
+    primary_threshold?: string;
+    alt_threshold?: string | null;
+  };
+  const look = stage ? judgmentLook(stage.judgment, stage.status) : null;
 
   return (
     <>
-      <PageHeader
-        title="불법체류율 모니터링 현황"
-        subtitle="기본요건(필수충족) · 3단계 위험상태 자동분류"
-        breadcrumb={["불법체류율", "모니터링 현황"]}
-        right={
-          <>
-            <EvidenceButton indicator="불법체류율" />
-            <IndicatorBadge ind={ind} />
-          </>
-        }
+      <IndicatorHeader
+        title="불법체류율 (참고용)"
+        config={config}
+        breadcrumb={["인증관리", "불법체류율", "모니터링 현황"]}
+        intro="공식 불법체류율은 법무부가 산정하며 대학에 공개되지 않고, 대학은 이 값을 제출하지 않습니다. 기본요건 확인용 참고 값입니다."
       />
-
-      <IndicatorKpis
-        ind={ind}
-        third={
-          <KpiCard
-            label="위험상태"
-            value={ind ? risk.label : "–"}
-            valueTone={ind ? risk.tone : "default"}
-            valueClassName="text-[19px]"
-            sub="실태조사 비율기준 구간 기반 자동분류"
-          />
-        }
-      />
-
-      <RuleSimulator />
-
-      <SectionCard
-        title="교육부 기준 vs 현재 산출값"
-        action={<Pill tone="blue">Rule Engine 투명성</Pill>}
-        className="mb-4"
-      >
-        <p className="mb-1 text-xs leading-[1.7] text-slate-500">
-          모든 기준과 산출값은 DB 룰북과 업로드된 데이터에서 실시간으로 계산됩니다. 판정·인증 결과는
-          항상 교육부 기준으로 산출되며, 기준이 바뀌면 데이터 수정만으로 반영됩니다.
-        </p>
-
-        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 p-4">
-          <table className="w-full border-collapse">
-            <thead>
-              <tr>
-                {["지표", "교육부 기준 (현재 적용)", "현재 산출값", "판정"].map((h) => (
-                  <th
-                    key={h}
-                    className="border-b border-slate-200 pb-[9px] pr-[10px] text-left text-[10.5px] font-bold uppercase tracking-[.04em] text-slate-400"
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <CompareRow label="불법체류율" ind={summary?.mandatory.illegal_stay ?? null} />
-              <CompareRow label="중도탈락률" ind={summary?.core.dropout ?? null} />
-              <CompareRow label="등록금부담률" ind={summary?.core.tuition ?? null} />
-              <CompareRow label="법령이수율" ind={summary?.core.law_education ?? null} />
-              <CompareRow label="언어능력(신입)" ind={summary?.core.language.new ?? null} />
-              <CompareRow label="언어능력(재학)" ind={summary?.core.language.enrolled ?? null} />
-            </tbody>
-          </table>
+      <LoadState error={error} loading={!detail && !error} />
+      {detail && stage && (
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr]">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[13px] font-bold text-slate-800">불법체류율</span>
+                <Pill tone="slate">참고용</Pill>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-[28px] font-extrabold tabular-nums text-slate-900">
+                  {stage.ratio !== null ? `${fmtRatio(stage.ratio)}%` : "—"}
+                </span>
+                <span className="text-[12px] font-semibold text-slate-500">
+                  {fmtInt(stage.numerator)}명 / 재적 {fmtInt(stage.denominator)}명
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] font-semibold text-slate-500">
+                기준 {stage.threshold ?? "—"}
+                {look && <Pill tone={look.tone}>{look.text}</Pill>}
+                {marginText(stage) && <span>{marginText(stage)}</span>}
+              </div>
+              <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11.5px]">
+                <dt className="font-bold text-slate-400">산정 근거</dt>
+                <dd className="font-semibold text-slate-700">
+                  {d.source === "official" ? "법무부 통보 인원 (대학 입력)" : "체류 기록(양식 5)으로 추정"}
+                </dd>
+                {d.window && (
+                  <>
+                    <dt className="font-bold text-slate-400">기간</dt>
+                    <dd className="font-semibold text-slate-700">
+                      {d.window[0]} ~ {d.window[1]} (재적 기준일 {d.basis_date})
+                    </dd>
+                  </>
+                )}
+                {d.rule === "alt" && d.alt_threshold && (
+                  <>
+                    <dt className="font-bold text-slate-400">완화 기준</dt>
+                    <dd className="font-semibold text-slate-700">중도탈락률 충족 → {d.alt_threshold}</dd>
+                  </>
+                )}
+              </dl>
+            </div>
+            <OfficialCount config={config} onSaved={saved} />
+          </div>
+          <SettleOnChecks checks={warningChecks(stage)} />
+          <SectionCard title="연도별 추이">
+            <TrendChartOrEmpty points={trends?.["ILLEGAL_STAY"]} color="var(--red)" />
+          </SectionCard>
         </div>
-
-        <Notice tone="info">
-          위험상태(NORMAL/인증위험/실태조사 위험)는 인증 통과 여부와 별개의 조기경보 분류입니다.
-          실태조사 비율기준(재적 30명 이상 구간)에 도달하면 실태조사 위험으로 표시됩니다.
-        </Notice>
-      </SectionCard>
-
-      <SectionCard title="연도별 추이">
-        <TrendChartOrEmpty points={trends?.["ILLEGAL_STAY"]} color="var(--red)" />
-      </SectionCard>
+      )}
     </>
+  );
+}
+
+function OfficialCount({ config, onSaved }: { config: TenantConfig | null; onSaved: () => void }) {
+  const [count, setCount] = React.useState("");
+  const [enrolled, setEnrolled] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  const [message, setMessage] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!config) return;
+    setCount(config.illegal_stay_count_official?.toString() ?? "");
+    setEnrolled(config.enrolled_foreign_count?.toString() ?? "");
+  }, [config]);
+
+  const num = (v: string) => (v.trim() === "" ? null : Number(v));
+
+  async function save() {
+    const c = num(count);
+    const e = num(enrolled);
+    if ((c !== null && (!Number.isInteger(c) || c < 0)) || (e !== null && (!Number.isInteger(e) || e < 0))) {
+      setMessage("0 이상의 정수를 입력하세요.");
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      await updateTenantConfig({ illegal_stay_count_official: c, enrolled_foreign_count: e });
+      setMessage("저장했습니다. 다시 계산했습니다.");
+      onSaved();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "저장하지 못했습니다.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const input =
+    "h-9 w-full rounded-md border border-slate-200 bg-amber-lt px-2 text-[13px] font-semibold tabular-nums text-slate-800";
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-3 text-[13px] font-bold text-slate-800">법무부 통보 인원 입력</div>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500">
+          불법체류자 수 (명)
+          <input value={count} onChange={(e) => setCount(e.target.value)} inputMode="numeric" placeholder="비우면 추정" className={input} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500">
+          재적 외국인학생 수 (4.1 기준)
+          <input value={enrolled} onChange={(e) => setEnrolled(e.target.value)} inputMode="numeric" placeholder="비우면 명단 인원" className={input} />
+        </label>
+      </div>
+      <div className="mt-2 text-[11px] font-medium leading-[1.6] text-slate-500">
+        법무부에서 통보받은 인원이 있으면 입력합니다. 비워 두면 체류 기록(양식 5)으로 추정합니다. 저장하면 규정
+        기준(규모별 인원·비율)으로 다시 판정합니다. 불법체류자는 소명으로 제외할 수 없습니다.
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving || !config}
+          className="rounded-md bg-blue px-3.5 py-1.5 text-[12px] font-bold text-white hover:brightness-110 disabled:opacity-50"
+        >
+          저장 후 다시 계산
+        </button>
+        {message && <span className="text-[11.5px] font-semibold text-slate-600">{message}</span>}
+      </div>
+    </div>
   );
 }

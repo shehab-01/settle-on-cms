@@ -121,6 +121,9 @@ def test_api(run_db) -> None:
         session.add(Student(tenant_id=tenant.id, student_no="S1", name="학생", department="경영학과",
                             degree_program="UNDERGRAD", admission_kind="FRESHMAN", admission_term="2025-2",
                             entry_track="KO_GENERAL", academic_status="ENROLLED"))
+        session.add(Student(tenant_id=tenant.id, student_no="S2", name="학생2", department="공학과",
+                            field_group="공학", degree_program="UNDERGRAD", admission_kind="FRESHMAN",
+                            admission_term="2025-2", entry_track="KO_GENERAL", academic_status="ENROLLED"))
         await session.flush()
 
         async def db():
@@ -148,7 +151,7 @@ def test_api(run_db) -> None:
                 ])).status_code == 422
 
                 dept = (await client.get("/ieqas/dept-field-map")).json()
-                assert dept == {"rows": [], "unmapped": ["경영학과"]}
+                assert dept == {"rows": [], "unmapped": ["경영학과"]}  # 공학과 already has its 계열 in form (1)
                 dept = (await client.put("/ieqas/dept-field-map",
                                          json=[{"department": "경영학과", "field_group": "인문사회"}])).json()
                 assert dept["rows"] == [{"department": "경영학과", "field_group": "인문사회"}] and dept["unmapped"] == []

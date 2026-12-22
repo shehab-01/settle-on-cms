@@ -1,40 +1,159 @@
 "use client";
 
-import { PageHeader } from "@/components/common/page-header";
-import { SectionCard } from "@/components/common/section-card";
-import { EvidenceButton } from "@/components/common/evidence-modal";
-import {
-  useCertificationSummary,
-  useIndicatorTrends,
-  IndicatorBadge,
-  IndicatorKpis,
-} from "@/components/common/indicator-dashboard";
-import { TrendChartOrEmpty } from "@/components/common/trend-chart";
+import * as React from "react";
 
+import { Pill } from "@/components/common/pill";
+import { TenantLink as Link } from "@/components/common/tenant-link";
+import { SettleOnChecks } from "@/components/ieqas/checks";
+import { FormStage } from "@/components/ieqas/form-stage";
+import { fmtInt, fmtRatio, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { IndicatorHeader, LoadState, MissingNotice, useIndicator, useSchool } from "@/components/ieqas/indicator-shell";
+import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
+import type { DropoutClaimRow, IndicatorDetail, Stage } from "@/lib/api/ieqas";
+
+const CLAIM_CODE: Record<number, string> = { 1: "1. 2학기 미만 수료자", 2: "2. 편입·재입학", 3: "3. 기타" };
+
+function cells(stage: Stage, prefix = "") {
+  return [
+    { label: `${prefix}중도탈락 학생수`, value: fmtInt(stage.cells.dropped), input: true },
+    { label: `${prefix}외국인 재적학생 수`, value: fmtInt(stage.cells.enrolled), input: true },
+    { label: `${prefix}중도탈락률 (단위 %)`, value: fmtRatio(stage.ratio) },
+  ];
+}
+
+/** 중도탈락률 (WO-07, wireframe screen 8): the C-1 form — 정보공시, 소명값, 소명자 명단, 적용 기준. */
 export default function Page() {
-  const { summary } = useCertificationSummary();
-  const trends = useIndicatorTrends();
-  const ind = summary?.core.dropout ?? null;
+  const [config] = useSchool();
+  const { detail, setDetail, error } = useIndicator<DropoutClaimRow>("dropout");
 
   return (
     <>
-      <PageHeader
-        title="중도탈락률 추이"
-        subtitle="핵심지표 · 학교유형×규모구간 4단계 차등기준"
-        breadcrumb={["중도탈락률", "추이 대시보드"]}
-        right={
-          <>
-            <EvidenceButton indicator="중도탈락률" />
-            <IndicatorBadge ind={ind} />
-          </>
-        }
+      <IndicatorHeader
+        title="중도탈락률"
+        config={config}
+        breadcrumb={["인증관리", "중도탈락률"]}
+        intro={`양식(${formCodes("dropout")})과 같은 구조입니다. 실태조사 양식에는 이 지표가 없습니다.`}
       />
-
-      <IndicatorKpis ind={ind} />
-
-      <SectionCard title="연도별 추이">
-        <TrendChartOrEmpty points={trends?.["DROPOUT_RATE"]} color="var(--green)" />
-      </SectionCard>
+      <LoadState error={error} loading={!detail && !error} />
+      {detail && (
+        <div className="flex flex-col gap-4">
+          <MissingNotice detail={detail} />
+          <FormStage
+            indicator="dropout"
+            stage={detail.before}
+            title="□ 정보공시"
+            badge="공시 4-바-2 학위과정"
+            cells={cells(detail.before)}
+            onSaved={(d) => setDetail(d as IndicatorDetail<DropoutClaimRow>)}
+            note={
+              <>
+                산식: (25.3.1~26.2.28 중도탈락 학생 수) ÷ (25.4.1 외국인 재적학생 수). 공시 4-바-2 학위과정 값입니다.
+                공시값은{" "}
+                <Link href="/dashboard/upload" className="font-semibold text-blue hover:underline">
+                  공시 파일 가져오기
+                </Link>
+                로 입력합니다.
+              </>
+            }
+          />
+          <FormStage
+            indicator="dropout"
+            stage={detail.after}
+            title="□ 소명값 (정보공시와 불일치 시 작성)"
+            badge="★소명자 반영 후"
+            cells={cells(detail.after, "소명 ")}
+            noReview
+            note="정보공시와 최종 제출값이 같으면 작성하지 않습니다. 소명자 명단에서 인정된 학생만큼 탈락 학생수에서 뺍니다."
+          />
+          <Roster detail={detail} />
+          <SettleOnChecks checks={checks(detail)} />
+          <Basis detail={detail} />
+        </div>
+      )}
     </>
+  );
+}
+
+function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
+  const who = (no: string) => detail.students[no];
+  const columns: RosterColumn<DropoutClaimRow>[] = [
+    { label: "연번", render: (_, i) => i + 1 },
+    { label: "연도/학기", render: (r) => termLabel(r.term) },
+    { label: "성명", render: (r) => who(r.student_no)?.name ?? "" },
+    { label: "국적", render: (r) => who(r.student_no)?.nationality ?? "" },
+    { label: "학과", render: (r) => who(r.student_no)?.department ?? "" },
+    { label: "학번", render: (r) => r.student_no },
+    { label: "소명내용", render: (r) => CLAIM_CODE[r.code] ?? String(r.code), input: true },
+    { label: "기타사유", render: (r) => r.other_reason ?? "", input: true },
+    {
+      label: "반영",
+      screenOnly: true,
+      render: (r) => (r.counted ? <Pill tone="green">인정</Pill> : <Pill tone="red">미인정</Pill>),
+    },
+    { label: "확인 사항", screenOnly: true, render: (r) => r.notes.join(" · ") },
+  ];
+  const rows = [...(detail.rows ?? [])].sort((a, b) => (a.term ?? "").localeCompare(b.term ?? ""));
+  return (
+    <RosterTable
+      title="■ 소명자 (전체가 아니라 소명자만 기재)"
+      columns={columns}
+      rows={rows}
+      filename="중도탈락_소명자.csv"
+      muted={(r) => !r.counted}
+      empty="소명자가 없습니다. 소명자는 소명자 명단(양식 8) 업로드로 입력합니다."
+      footnote="연도/학기는 25년도 1학기 → 25년도 2학기 순으로 기재합니다. 불법체류자는 소명으로 제외할 수 없습니다 (2학기 미만 수료자 예외)."
+    />
+  );
+}
+
+function checks(detail: IndicatorDetail<DropoutClaimRow>): Check[] {
+  const out: Check[] = [];
+  const before = detail.before;
+  const roster = before.detail.roster as { enrolled: number; dropped: number } | undefined;
+  if (roster) {
+    const same = roster.enrolled === Number(before.cells.enrolled) && roster.dropped === Number(before.cells.dropped);
+    out.push({
+      tone: same ? "ok" : "check",
+      text: same
+        ? `공시 4-바-2와 명단 재계산 일치 (재적 ${fmtInt(roster.enrolled)}명 · 탈락 ${fmtInt(roster.dropped)}명)`
+        : `명단 재계산 재적 ${fmtInt(roster.enrolled)}명 · 탈락 ${fmtInt(roster.dropped)}명 (공시 재적 ${fmtInt(before.cells.enrolled)}명 · 탈락 ${fmtInt(before.cells.dropped)}명)`,
+    });
+  }
+  const rows = detail.rows ?? [];
+  if (rows.length) {
+    const counted = rows.filter((r) => r.counted).length;
+    out.push({
+      tone: "check",
+      text: `공시 탈락 ${fmtInt(before.cells.dropped)}명, 소명 후 ${fmtInt(detail.after.cells.dropped)}명 (소명자 ${rows.length}명 중 ${counted}명 인정)`,
+    });
+    for (const r of rows) {
+      if (r.code === 3 && !r.has_evidence) {
+        out.push({ tone: "check", text: `${detail.students[r.student_no]?.name || r.student_no}: 소명 내용이 기타라 증빙 필요` });
+      }
+    }
+  }
+  return [...out, ...warningChecks(detail.after).filter((c) => !c.text.startsWith("명단 재계산"))];
+}
+
+function Basis({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
+  const after = detail.after;
+  const look = judgmentLook(after.judgment, after.status);
+  const band = after.detail.band_n as number | undefined;
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-2 text-[13px] font-bold text-slate-800">적용 기준</div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[12px] font-semibold text-slate-600">
+          전체 유학생 {band !== undefined ? `${fmtInt(band)}명` : "—"} → {after.threshold ?? "—"}
+          <span className="ml-2 text-[11px] font-medium text-slate-400">
+            구간 판정 모수는 공시 4-바-2 총계(A)이며 대학 기준 설정에서 입력합니다.
+          </span>
+        </div>
+        <Pill tone={look.tone}>
+          {look.text}
+          {after.ratio ? ` (${fmtRatio(after.ratio)}%)` : ""}
+        </Pill>
+      </div>
+    </div>
   );
 }

@@ -43,6 +43,7 @@ class LawProgramIn:
     edu_date: date
     minutes: int
     topic_required_included: bool
+    topic: str = ""  # 주요내용 (B-1 세부현황)
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,21 @@ class LawProgramRow:
     reasons: list[str]
     count_before: int = 0
     count_after: int = 0
+    topic: str = ""
+
+
+@dataclass
+class LawAttendanceRow:
+    """One form (7) row as the B-1 세부현황 명단 shows it: counted at each stage, or why not."""
+
+    row_no: int
+    student_no: str
+    program_id: str
+    completed: bool
+    is_claim: bool
+    counted_before: bool
+    counted_after: bool
+    reasons: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -75,6 +91,7 @@ class LawOutcome:
     programs: list[LawProgramRow]
     population: list[str]
     excluded_leavers: list[str] = field(default_factory=list)
+    attendance: list[LawAttendanceRow] = field(default_factory=list)
 
 
 def population(students: dict[str, StudentIn], ctx: CalcContext) -> tuple[list[str], list[str], date, date, date]:
@@ -128,7 +145,7 @@ def compute_law_edu(
         if not (start <= p.edu_date <= end):
             reasons.append("평가 기간 밖")
         rows[p.program_id] = LawProgramRow(p.program_id, p.name, p.edu_date, p.minutes, p.topic_required_included,
-                                           qualifies=not reasons, reasons=reasons)
+                                           qualifies=not reasons, reasons=reasons, topic=p.topic)
     qualifying_sessions = sum(1 for r in rows.values() if r.qualifies)
 
     required = evidence_required(rules)
@@ -209,7 +226,33 @@ def compute_law_edu(
     if blocked - added:
         after.warnings.append(f"소명자 {len(blocked - added)}명: {NOTE_NO_EVIDENCE_SKIPPED}")
     return LawOutcome(before=before, after=after, programs=list(rows.values()), population=members,
-                      excluded_leavers=leavers)
+                      excluded_leavers=leavers,
+                      attendance=_attendance_rows(attendance, rows, member_set, assigned_by_stage, blocked))
+
+
+def _attendance_rows(attendance, programs, members, assigned_by_stage, blocked) -> list[LawAttendanceRow]:
+    """Each attendance row with whether it is the one counted for its student, and why it is not."""
+    out = []
+    for a in sorted(attendance, key=lambda a: (a.row_no, a.student_no)):
+        counted = {stage: assigned_by_stage[stage].get(a.student_no) == a.program_id for stage in assigned_by_stage}
+        reasons = []
+        program = programs.get(a.program_id)
+        if not a.completed:
+            reasons.append("미이수")
+        elif program is None:
+            reasons.append("운영현황(양식 9)에 없는 프로그램")
+        elif not program.qualifies:
+            reasons.extend(program.reasons)
+        elif a.student_no not in members:
+            reasons.append("기준일 재학생 아님")
+        elif a.is_claim and a.student_no in blocked:
+            reasons.append(NOTE_NO_EVIDENCE_SKIPPED)
+        elif not counted[Stage.AFTER] and a.student_no in assigned_by_stage[Stage.AFTER]:
+            reasons.append("중복 참여: 다른 프로그램에서 1명으로 계산")
+        out.append(LawAttendanceRow(a.row_no, a.student_no, a.program_id, a.completed, a.is_claim,
+                                    counted_before=counted[Stage.BEFORE], counted_after=counted[Stage.AFTER],
+                                    reasons=reasons))
+    return out
 
 
 def _claim_status(no, counted, before, blocked, members, attendance, programs) -> dict:

@@ -96,6 +96,23 @@ def test_law_dedup_and_qualifying_programs() -> None:
     assert "기준일 재학생이 아닌 이수자 1명은 산입하지 않았습니다" in out.before.warnings
 
 
+def test_law_attendance_rows_say_which_row_counts_and_why_not() -> None:
+    """The B-1 세부현황 명단: one line per form (7) row, counted at each stage or with its reason."""
+    s = roster(*(student(n) for n in "abcde"))
+    attendance = [att(1, "a", "P2"), att(2, "a", "P1"), att(3, "b", "P3"), att(4, "c", "P1", completed=False),
+                  att(5, "zz", "P1"), att(6, "d", "P9"), att(7, "e", "P1", claim=True)]
+    out = compute_law_edu(s, [P_OK, P_LATER, P_SHORT], attendance, ctx("monitoring", "univ4"))
+    rows = {r.row_no: r for r in out.attendance}
+    assert [(r.counted_before, r.counted_after) for r in out.attendance] == [
+        (False, False), (True, True), (False, False), (False, False), (False, False), (False, False), (False, True)]
+    assert rows[1].reasons == ["중복 참여: 다른 프로그램에서 1명으로 계산"]  # a counts once, under the earlier P1
+    assert rows[3].reasons == ["교육시간 60분 이상 아님"]
+    assert rows[4].reasons == ["미이수"]
+    assert rows[5].reasons == ["기준일 재학생 아님"]
+    assert rows[6].reasons == ["운영현황(양식 9)에 없는 프로그램"]
+    assert rows[7].reasons == [] and rows[7].is_claim  # 소명자: counted after only
+
+
 def test_law_rate_tie_rounds_half_up() -> None:
     s = roster(*(student(f"s{i:03d}") for i in range(800)))
     attendance = [att(i, f"s{i:03d}", "P1") for i in range(337)]

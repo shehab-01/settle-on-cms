@@ -9,7 +9,7 @@ const ACTIONS = [
   { icon: Users, title: "학생관리", sub: "명단 · 위험학생", href: "/dashboard/students", bg: "bg-blue-lt", fg: "text-blue" },
   { icon: IdCard, title: "비자관리", sub: "만료 · 연장 · 예약", href: "/dashboard/visa", bg: "bg-orange-lt", fg: "text-orange" },
   { icon: FileText, title: "보고서", sub: "제출자료 · 이력", href: "/dashboard/history/docs", bg: "bg-purple-lt", fg: "text-purple" },
-  { icon: SlidersHorizontal, title: "인증지표", sub: "5개 지표 종합", href: "/dashboard/indicators", bg: "bg-green-lt", fg: "text-green" },
+  { icon: SlidersHorizontal, title: "인증지표", sub: "트랙별 종합 판정", href: "/dashboard/indicators", bg: "bg-green-lt", fg: "text-green" },
 ];
 
 /** Quick Action — direct entry points into the main workflows. */

@@ -2,217 +2,372 @@
 
 import * as React from "react";
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
 import { SectionCard } from "@/components/common/section-card";
-import { FormField } from "@/components/common/form-field";
-import {
-  getTenantConfig,
-  updateTenantConfig,
-  SCHOOL_LABELS,
-  CERT_LABELS,
-  REGION_LABELS,
-  SCHOOL_ENUM,
-  CERT_ENUM,
-  REGION_ENUM,
-  type SchoolType,
-  type CertStatus,
-  type Region,
-} from "@/lib/api/tenant";
+import { getTenantConfig, updateTenantConfig, type SchoolType, type TenantConfig, type TenantConfigUpdate } from "@/lib/api/tenant";
+import { cn } from "@/lib/utils";
 
-const SCHOOL = Object.values(SCHOOL_LABELS);
-const CERT = Object.values(CERT_LABELS);
-const REGION = Object.values(REGION_LABELS);
+const TRACKS: { value: TenantConfig["track"]; label: string; rule: string }[] = [
+  { value: "new", label: "신규 인증", rule: "기본요건 + 3개 영역 각 2/3" },
+  { value: "monitoring", label: "모니터링 (인증 유지)", rule: "기본요건 + 핵심 4개 중 3개" },
+  { value: "survey", label: "실태조사 (미인증)", rule: "핵심 5개 중 부실 3개 이상 시 비자심사 강화" },
+];
+const SCHOOL_TYPES: { value: SchoolType; label: string }[] = [
+  { value: "4YEAR", label: "4년제 대학" },
+  { value: "COLLEGE", label: "전문대학" },
+  { value: "GRAD_SCHOOL", label: "대학원대학" },
+];
 
-export function TenantConfigForm() {
-  const [school, setSchool] = React.useState(SCHOOL_LABELS["4YEAR"]);
-  const [cert, setCert] = React.useState(CERT_LABELS.CERTIFIED);
-  const [region, setRegion] = React.useState(REGION_LABELS.NON_METRO);
-  const [count, setCount] = React.useState("0");
-  const [newCount, setNewCount] = React.useState("");
-  const [evalYear, setEvalYear] = React.useState("");
-  const [tuition, setTuition] = React.useState("");
-  const [studentCount, setStudentCount] = React.useState<number | null>(null);
+type Form = {
+  name: string;
+  track: TenantConfig["track"];
+  school_type: SchoolType;
+  sido: string;
+  eval_year: string;
+  tuition_basis_option: TenantConfig["tuition_basis_option"];
+  law_basis_option: TenantConfig["law_basis_option"];
+  law_exclude_leavers: boolean;
+  new_teps_basis: TenantConfig["new_teps_basis"];
+  enrolled_foreign_count: string;
+  new_foreign_override_degree: string;
+  new_foreign_override_grad: string;
+  total_foreign_count: string;
+};
 
-  const [loading, setLoading] = React.useState(true);
+const str = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
+
+function toForm(c: TenantConfig): Form {
+  return {
+    name: c.name,
+    track: c.track,
+    school_type: c.school_type,
+    sido: c.sido ?? "",
+    eval_year: str(c.eval_year),
+    tuition_basis_option: c.tuition_basis_option,
+    law_basis_option: c.law_basis_option,
+    law_exclude_leavers: c.law_exclude_leavers,
+    new_teps_basis: c.new_teps_basis,
+    enrolled_foreign_count: str(c.enrolled_foreign_count),
+    new_foreign_override_degree: str(c.new_foreign_override_degree),
+    new_foreign_override_grad: str(c.new_foreign_override_grad),
+    total_foreign_count: str(c.total_foreign_count),
+  };
+}
+
+const COUNT_FIELDS = [
+  "enrolled_foreign_count",
+  "new_foreign_override_degree",
+  "new_foreign_override_grad",
+  "total_foreign_count",
+] as const;
+
+const field =
+  "h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-[12.5px] font-semibold text-slate-800 outline-none focus:border-blue disabled:bg-slate-50";
+
+function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[11.5px] font-bold text-slate-500">{label}</span>
+      {children}
+      {hint && <span className="text-[10.5px] font-medium leading-[1.5] text-slate-400">{hint}</span>}
+    </label>
+  );
+}
+
+function Heading({ children }: { children: React.ReactNode }) {
+  return <div className="mb-3 mt-5 text-[13px] font-bold text-slate-800 first:mt-0">{children}</div>;
+}
+
+/** 대학 기준 설정 (WO-01, wireframe screen 12): track, school, basis options and sizes. Saving recalculates. */
+export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig) => void }) {
+  const [config, setConfig] = React.useState<TenantConfig | null>(null);
+  const [form, setForm] = React.useState<Form | null>(null);
   const [saving, setSaving] = React.useState(false);
-  const [message, setMessage] = React.useState<
-    { tone: "ok" | "err"; text: string } | null
-  >(null);
+  const [message, setMessage] = React.useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
   React.useEffect(() => {
-    let alive = true;
     getTenantConfig()
       .then((c) => {
-        if (!alive) return;
-        setSchool(SCHOOL_LABELS[c.school_type]);
-        setCert(CERT_LABELS[c.certification_status]);
-        setRegion(REGION_LABELS[c.region]);
-        setCount(String(c.enrollment_count));
-        setNewCount(c.new_student_count != null ? String(c.new_student_count) : "");
-        setEvalYear(c.eval_year != null ? String(c.eval_year) : "");
-        setStudentCount(c.student_count);
-        setTuition(
-          c.domestic_avg_net_tuition != null
-            ? String(c.domestic_avg_net_tuition)
-            : "",
-        );
+        setConfig(c);
+        setForm(toForm(c));
       })
-      .catch((e) =>
-        alive &&
-        setMessage({
-          tone: "err",
-          text: e instanceof Error ? e.message : "설정을 불러오지 못했습니다.",
-        }),
-      )
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
+      .catch((e) => setMessage({ tone: "err", text: e instanceof Error ? e.message : "설정을 불러오지 못했습니다." }));
   }, []);
 
-  async function onSave() {
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+
+  async function save() {
+    if (!form) return;
+    const body: TenantConfigUpdate = {
+      name: form.name.trim() || undefined,
+      track: form.track,
+      school_type: form.school_type,
+      sido: form.sido || undefined,
+      tuition_basis_option: form.tuition_basis_option,
+      law_basis_option: form.law_basis_option,
+      law_exclude_leavers: form.law_exclude_leavers,
+      new_teps_basis: form.new_teps_basis,
+    };
+    if (form.eval_year) body.eval_year = Number(form.eval_year);
+    for (const key of COUNT_FIELDS) {
+      const raw = form[key].trim();
+      const n = raw === "" ? null : Number(raw);
+      if (n !== null && (!Number.isInteger(n) || n < 0)) {
+        setMessage({ tone: "err", text: "인원은 0 이상의 정수로 입력하세요." });
+        return;
+      }
+      body[key] = n;
+    }
+    if (form.school_type !== "4YEAR") body.new_foreign_override_grad = null; // no 일반 대학원 column (TC-13)
     setSaving(true);
     setMessage(null);
     try {
-      const res = await updateTenantConfig({
-        school_type: SCHOOL_ENUM[school] as SchoolType,
-        certification_status: CERT_ENUM[cert] as CertStatus,
-        region: REGION_ENUM[region] as Region,
-        enrollment_count: Number(count) || 0,
-        domestic_avg_net_tuition: tuition === "" ? null : Number(tuition),
-        ...(newCount !== "" ? { new_student_count: Number(newCount) } : {}),
-        ...(evalYear !== "" ? { eval_year: Number(evalYear) } : {}),
-      });
-      const failed = res.recalculated.filter((r) => !r.ok).length;
+      const res = await updateTenantConfig(body);
+      setConfig(res.config);
+      setForm(toForm(res.config));
+      onSaved?.(res.config);
       setMessage({
-        tone: "ok",
+        tone: res.ieqas?.ok === false ? "err" : "ok",
         text:
-          failed === 0
-            ? "저장되었습니다. 모든 지표를 재계산했습니다."
-            : `저장되었습니다. ${res.recalculated.length - failed}개 지표 재계산 완료 (${failed}개는 데이터 없음).`,
+          res.ieqas?.ok === false
+            ? `저장했지만 다시 계산하지 못했습니다: ${res.ieqas.error ?? ""}`
+            : `저장했습니다. 모든 지표를 다시 계산했습니다${res.ieqas?.label ? ` (${res.ieqas.label})` : ""}.`,
       });
     } catch (e) {
-      setMessage({
-        tone: "err",
-        text: e instanceof Error ? e.message : "저장 중 오류가 발생했습니다.",
-      });
+      setMessage({ tone: "err", text: e instanceof Error ? e.message : "저장 중 오류가 발생했습니다." });
     } finally {
       setSaving(false);
     }
   }
 
+  if (!form || !config) {
+    return (
+      <SectionCard>
+        <div className="py-6 text-center text-xs font-semibold text-slate-400">{message?.text ?? "불러오는 중…"}</div>
+      </SectionCard>
+    );
+  }
+
+  const capitalText =
+    form.sido === (config.sido ?? "")
+      ? config.is_capital
+        ? "수도권 (서울·인천·경기)"
+        : "비수도권"
+      : "저장하면 판정합니다";
+  const students = config.student_count;
+  const disabled = saving;
+
   return (
-    <SectionCard>
+    <SectionCard className="mb-4">
+      <div className="mb-4 text-[11.5px] font-medium text-slate-500">
+        변경 내용은 감사 로그에 기록됩니다. 저장 즉시 모든 지표가 다시 계산됩니다.
+      </div>
+
+      <Heading>1. 신청 트랙</Heading>
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+        {TRACKS.map((t) => (
+          <label
+            key={t.value}
+            className={cn(
+              "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2.5",
+              form.track === t.value ? "border-blue bg-blue-lt" : "border-slate-200 hover:border-blue-md",
+            )}
+          >
+            <input
+              type="radio"
+              name="track"
+              className="mt-0.5"
+              checked={form.track === t.value}
+              onChange={() => set("track", t.value)}
+              disabled={disabled}
+            />
+            <span>
+              <span className="block text-[12.5px] font-bold text-slate-800">{t.label}</span>
+              <span className="block text-[11px] font-medium text-slate-500">{t.rule}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      <Heading>2. 학교 정보</Heading>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <FormField label="학교유형">
-          <Select value={school} onValueChange={setSchool} disabled={loading}>
-            <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {SCHOOL.map((s) => <SelectItem key={s} value={s} className="text-xs">{s}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </FormField>
-        <FormField label="인증상태">
-          <Select value={cert} onValueChange={setCert} disabled={loading}>
-            <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {CERT.map((c) => <SelectItem key={c} value={c} className="text-xs">{c}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </FormField>
-        <FormField label="대학 소재지">
-          <Select value={region} onValueChange={setRegion} disabled={loading}>
-            <SelectTrigger className="w-full text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {REGION.map((r) => <SelectItem key={r} value={r} className="text-xs">{r}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </FormField>
-        <FormField label="재적 외국인학생 수">
-          <Input
+        <Field label="학교명">
+          <input className={field} value={form.name} onChange={(e) => set("name", e.target.value)} disabled={disabled} />
+        </Field>
+        <Field label="학교유형" hint="전문대학 · 대학원대학 선택 가능">
+          <select
+            className={field}
+            value={form.school_type}
+            onChange={(e) => set("school_type", e.target.value as SchoolType)}
+            disabled={disabled}
+          >
+            {SCHOOL_TYPES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="소재지 (시·도)"
+          hint={`수도권 자동 판정: ${capitalText}`}
+        >
+          <select className={field} value={form.sido} onChange={(e) => set("sido", e.target.value)} disabled={disabled}>
+            {!form.sido && <option value="">선택하세요</option>}
+            {config.sido_choices.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="평가연도">
+          <input
+            className={field}
             type="number"
-            value={count}
-            onChange={(e) => setCount(e.target.value)}
-            className="text-xs"
-            disabled={loading}
+            value={form.eval_year}
+            onChange={(e) => set("eval_year", e.target.value)}
+            disabled={disabled}
           />
-          {studentCount != null && (
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400">
-              업로드된 학생 {studentCount}명
-              {String(studentCount) !== count && (
+        </Field>
+        <Field label="등록금 기준일 옵션" hint="두 학기에 같은 옵션을 적용합니다 (혼용 불가)">
+          <select
+            className={field}
+            value={form.tuition_basis_option}
+            onChange={(e) => set("tuition_basis_option", e.target.value as Form["tuition_basis_option"])}
+            disabled={disabled}
+          >
+            <option value="option1">{"선택1 · '25 2학기 10.1. / '26 1학기 4.1."}</option>
+            <option value="option2">{"선택2 · '25 2학기 12.31. / '26 1학기 6.30."}</option>
+          </select>
+        </Field>
+        <Field label="법령교육 기준일 옵션">
+          <select
+            className={field}
+            value={form.law_basis_option}
+            onChange={(e) => set("law_basis_option", e.target.value as Form["law_basis_option"])}
+            disabled={disabled}
+          >
+            <option value="option1">{"선택1 · '25.4.1 재학 · '25.3.1~'26.2.28"}</option>
+            <option value="option2">{"선택2 · '26.4.1 재학 · '26.3.1~'26.8.31"}</option>
+          </select>
+        </Field>
+        <Field label="NEW TEPS 환산 기준" hint="영어트랙 신입 성적 판정 (U-01)">
+          <select
+            className={field}
+            value={form.new_teps_basis}
+            onChange={(e) => set("new_teps_basis", e.target.value as Form["new_teps_basis"])}
+            disabled={disabled}
+          >
+            <option value="form_326">서식 기준 326점</option>
+            <option value="table_202">환산표 기준 202점</option>
+          </select>
+        </Field>
+        <label className="flex items-center gap-2 self-end pb-2 text-[11.5px] font-semibold text-slate-600">
+          <input
+            type="checkbox"
+            checked={form.law_exclude_leavers}
+            onChange={(e) => set("law_exclude_leavers", e.target.checked)}
+            disabled={disabled}
+          />
+          법령교육: 기준시점 이후 자퇴·제적·휴학 학생 모수 제외
+        </label>
+      </div>
+
+      <Heading>3. 규모 입력</Heading>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field
+          label="재적 외국인학생 수 (4.1 기준)"
+          hint={
+            <>
+              업로드된 학생 {students}명
+              {form.enrolled_foreign_count !== "" && Number(form.enrolled_foreign_count) === students ? "과 일치" : ""}
+              {form.enrolled_foreign_count !== String(students) && (
                 <button
                   type="button"
-                  onClick={() => setCount(String(studentCount))}
-                  className="font-semibold text-blue hover:underline"
+                  onClick={() => set("enrolled_foreign_count", String(students))}
+                  className="ml-1.5 font-semibold text-blue hover:underline"
                 >
                   명단 기준으로 채우기
                 </button>
               )}
-            </div>
-          )}
-        </FormField>
-        <FormField label="신입 유학생 수">
-          <Input
-            type="number"
-            value={newCount}
-            onChange={(e) => setNewCount(e.target.value)}
-            className="text-xs"
-            placeholder="직전 2학기+당해 1학기 신·편입"
-            disabled={loading}
+            </>
+          }
+        >
+          <input
+            className={field}
+            inputMode="numeric"
+            value={form.enrolled_foreign_count}
+            onChange={(e) => set("enrolled_foreign_count", e.target.value)}
+            placeholder="비우면 명단 인원"
+            disabled={disabled}
           />
-          <div className="mt-1 text-[10.5px] text-slate-400">
-            공인언어능력(신입) 분모 — 비워두면 업로드된 신입 명단 수를 사용
-          </div>
-        </FormField>
-        <FormField label="평가연도">
-          <Input
-            type="number"
-            value={evalYear}
-            onChange={(e) => setEvalYear(e.target.value)}
-            className="text-xs"
-            placeholder="예: 2026"
-            disabled={loading}
+        </Field>
+        <Field label="신입 유학생 수 · 학위과정" hint="직전 2학기 + 당해 1학기 신·편입. 비우면 명단 인원">
+          <input
+            className={field}
+            inputMode="numeric"
+            value={form.new_foreign_override_degree}
+            onChange={(e) => set("new_foreign_override_degree", e.target.value)}
+            placeholder="비우면 명단 인원"
+            disabled={disabled}
           />
-        </FormField>
-        <FormField label="국내학생 1인 평균 순등록금 (원)">
-          <Input
-            type="number"
-            value={tuition}
-            onChange={(e) => setTuition(e.target.value)}
-            className="text-xs"
-            placeholder="등록금부담률 계산 기준"
-            disabled={loading}
+        </Field>
+        <Field
+          label="신입 유학생 수 · 학위과정(대학원)"
+          hint={form.school_type === "4YEAR" ? "4년제 대학의 대학원과정" : "이 학교 유형에는 없는 칸입니다"}
+        >
+          <input
+            className={field}
+            inputMode="numeric"
+            value={form.school_type === "4YEAR" ? form.new_foreign_override_grad : ""}
+            onChange={(e) => set("new_foreign_override_grad", e.target.value)}
+            placeholder={form.school_type === "4YEAR" ? "비우면 명단 인원" : "해당 없음"}
+            disabled={disabled || form.school_type !== "4YEAR"}
           />
-        </FormField>
+        </Field>
+        <Field label="전체 유학생 수 (공시 4-바-2 총계)" hint="중도탈락 구간 판정 모수 · 임시 기준 (U-05)">
+          <input
+            className={field}
+            inputMode="numeric"
+            value={form.total_foreign_count}
+            onChange={(e) => set("total_foreign_count", e.target.value)}
+            disabled={disabled}
+          />
+        </Field>
       </div>
 
       {message && (
         <div
-          className={
-            "mt-3 rounded-md border px-[13px] py-[10px] text-[11.5px] font-semibold " +
-            (message.tone === "ok"
-              ? "border-green-200 bg-green-50 text-green-700"
-              : "border-red-200 bg-red-50 text-red-600")
-          }
+          className={cn(
+            "mt-4 rounded-md border px-[13px] py-[10px] text-[11.5px] font-semibold",
+            message.tone === "ok" ? "border-green-200 bg-green-50 text-green-700" : "border-red-200 bg-red-50 text-red-600",
+          )}
         >
           {message.text}
         </div>
       )}
 
-      <button
-        onClick={onSave}
-        disabled={loading || saving}
-        className="mt-4 rounded-lg bg-blue px-[14px] py-[6px] text-[11.5px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {saving ? "저장 중…" : "저장"}
-      </button>
+      <div className="mt-4 flex gap-2">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className="rounded-lg bg-blue px-4 py-[7px] text-[12px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {saving ? "저장 중…" : "저장"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setForm(toForm(config));
+            setMessage(null);
+          }}
+          disabled={saving}
+          className="rounded-lg border border-slate-200 px-4 py-[7px] text-[12px] font-bold text-slate-600 hover:border-blue-md disabled:opacity-50"
+        >
+          취소
+        </button>
+      </div>
     </SectionCard>
   );
 }

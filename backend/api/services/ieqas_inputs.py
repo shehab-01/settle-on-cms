@@ -10,7 +10,7 @@ For each (file kind, level) the latest import counts.
 
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services import ieqas_vocab as vocab
@@ -99,8 +99,10 @@ async def put_domestic(session: AsyncSession, tenant: Tenant, rows: list[dict]) 
 async def get_dept_map(session: AsyncSession, tenant: Tenant) -> dict:
     mapping = dict((await session.execute(select(DeptFieldMap.department, DeptFieldMap.field_group)
                                           .where(*_scope(DeptFieldMap, tenant)))).all())
+    # only the departments the map is still needed for: some student there has no 계열 in form (1)
     departments = sorted({d for d in await session.scalars(
-        select(Student.department).where(*_scope(Student, tenant))) if d})
+        select(Student.department).where(*_scope(Student, tenant),
+                                         func.coalesce(func.trim(Student.field_group), "") == "")) if d})
     return {"rows": [{"department": k, "field_group": v} for k, v in sorted(mapping.items())],
             "unmapped": [d for d in departments if d not in mapping]}
 

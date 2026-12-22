@@ -167,7 +167,22 @@ async def indicator_detail(
     outcome = calc.outcomes.get(Indicator(indicator))
     if outcome is None:
         raise HTTPException(404, "이 트랙에는 없는 지표입니다")
-    return _with_reviews(outcome_body(indicator, outcome), indicator, await ieqas_review.load(session, tenant, indicator))
+    body = _with_reviews(outcome_body(indicator, outcome), indicator,
+                         await ieqas_review.load(session, tenant, indicator))
+    body["students"] = await _student_info(session, tenant, body)
+    return body
+
+
+async def _student_info(session: AsyncSession, tenant: Tenant, body: dict) -> dict[str, dict]:
+    """Name, nationality, 학과 … of the students the detail's 명단 rows mention (form 1 values)."""
+    nos = {r["student_no"] for key in ("rows", "attendance") for r in body.get(key) or []}
+    if not nos:
+        return {}
+    students = await ieqas_recalc.load_students(session, tenant)
+    return {no: {"name": s.name, "nationality": s.nationality, "department": s.department,
+                 "field_group": s.field_group, "program_level": s.program_level, "admission_term": s.admission_term,
+                 "entry_track": s.entry_track, "enrollment_status": s.enrollment_status}
+            for no, s in students.items() if no in nos}
 
 
 class ReviewBody(BaseModel):

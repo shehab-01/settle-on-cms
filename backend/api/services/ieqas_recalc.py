@@ -159,7 +159,7 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
             data.law_program_gaps[p.session_no] = gaps
         if p.education_date is not None:
             data.law_programs.append(LawProgramIn(p.session_no, p.name or p.topic or p.session_no, p.education_date,
-                                                  int(minutes or 0), p.mandatory_included))
+                                                  int(minutes or 0), p.mandatory_included, p.topic or ""))
     attendance = await rows(LawEducationCompletion, order=by_row(LawEducationCompletion))
     data.law_attendance = [
         LawAttendanceIn(no, a.student_no, a.session_no or "", a.completed, a.is_claim,

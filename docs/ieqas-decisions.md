@@ -172,11 +172,30 @@ with the defaults below, to be changed if the CEO disagrees.
 | 85 | Test cases | The WO §9 cases TC-01~21 are tests named `test_tcNN_*`, listed in `docs/ieqas-test-cases.md`. NRF's own TC numbers are gone from test names. A guard test fails when a case has no test. |
 | 86 | TC-13 일반 대학원 column | A school type without the 4-바-1 학위과정(대학원) column (대학원대학, 전문대학) cannot type values into it (422), as file import already refused. 공시 대조 leaves that column out, and an entered 신입 유학생 수 for it is ignored with a warning. |
 
+## Screens edited in place (Phase 5, 2026-12-22)
+
+| # | Topic | Decision |
+|---|---|---|
+| 87 | Indicator screens | 등록금, 언어 (신입·재학 tabs, `?tab=enrolled`), 법령, 중도탈락 and 불법체류 keep their routes and menu items. Each shows the form's 소명 전 / 소명 후 cells, 대학 검토 값 with TRUE 여부, the 세부현황 명단 (downloadable, form columns first, screen-only columns in blue) and SettleOn 확인. Scores and the v2.2 rule simulator are gone. |
+| 88 | 명단 data | Indicator details now carry what the wireframe's 명단 need: student name, 국적, 학과, 계열, 과정, 입학학기, 입학구분 and 학적 (`students`); 법령교육 attendance rows saying which row counts and why not; 등록금 납부일 and 장학금 지급일; 언어 시험일 and 기타 소명사유; 중도탈락 기타사유; 프로그램 주제. |
+| 89 | 트랙별 종합 판정 | Replaces "5개 지표 종합". Tabs for 신규 / 모니터링 / 실태조사; the school's own track is marked (신청) and the others are previews (#83). Qualitative sub-indicators show "잠김 (Phase 1-B)" and the report-only items "보고서에 작성". 단순동영상 30% 규정 (실태조사 핵심3) is entered on the 실태조사 tab. |
+| 90 | 불법체류율 (참고용) | Shown as reference only (WO v2.3). The school can enter the official count (법무부 통보) and 재적 외국인학생 수 there; it replaces the estimate. The v2.2 simulator and its thresholds in the frontend were removed. |
+| 91 | 중도탈락 적용 기준 | The screen shows only the band the rules applied (from the result), not a copy of the threshold table, so no threshold lives in the frontend. |
+| 92 | 대학 기준 설정 (WO-01) | Track, 학교명, 학교유형, 시·도 (17; 수도권 decided by the server from the rules), 평가연도, 기준일 options, NEW TEPS basis, 법령교육 leavers option and the size fields. Saving writes a `TENANT_CONFIG_UPDATE` audit log with before and after of each changed field and recalculates. A null size clears it. The 대학원 신입 field is disabled and cleared for school types without that column (#86). |
+| 93 | Track and 인증상태 | Saving the track also sets the old 인증상태: 모니터링 → 인증, others → 미인증, so v2.2 screens that still read it agree. |
+| 94 | 국내학생 1인 평균 순등록금 | Deleted from settings (WO v2.3). Form (10) 내국인 집계 is typed on the settings page instead; an old stored average is shown once as "삭제된 항목" for reference and is not used. |
+| 95 | 학과 → 계열 | Lives on the settings page. Its "미지정" list now holds only departments where some student has no 계열 in form (1); departments whose students already have one are not listed. |
+| 96 | Home | The /100 인증 준비도 score and the /20 bars are replaced on both home screens by the track verdict, each indicator's 소명 후 value with 충족 / 미충족 and 여유폭, and KPI cards (재적 유학생, 핵심 지표 for the track, 소명 증빙 대기, 미입력). The demo presets no longer carry scores. |
+| 97 | Menu | 인증관리 order follows the wireframe: 트랙별 종합 판정, 등록금부담률, 공인언어능력, 한국법령이수율, 중도탈락률, 불법체류율 (참고용), 인증이력. Each indicator's first sub-item is "지표 현황". 소명 입력 and 공시 대조 come in Phase 6. |
+| 98 | 기준일 option text | The option labels on the screens are the 2026 wireframe dates written out; they don't follow 평가연도 yet. |
+
 ## Open items (not blocking)
 
 - C-1 values typed on the 공시 대조 page (`claimed_dropped`) replace the 소명자 list, so the 불법체류자 check
   (TC-09) does not run on that path. To confirm with 재단 whether typed C-1 values should be limited.
 - Data reset (`POST /admin/reset`) does not clear the v2.3 tables yet (소명, 증빙, 공시, 대학 검토 값, results); Phase 7.
+- `/home/summary` still computes the v2.2 score (no screen shows it) and the 4-tier status row on /dashboard/home
+  still reads the v2.2 certification summary. Both are to be moved to the v2.3 verdict or removed (Phase 7).
 - WO-09 parser has no sample 대학알리미 files and no 17-campus name list; it is tested with synthetic files only.
   4-바-2 총계(A) (dropout tier, U-05) is a settings field.
 - WO-16 needs a pilot school's data. Run its uploads, then `template_check --tenant <id> --school-file <their 02>` or

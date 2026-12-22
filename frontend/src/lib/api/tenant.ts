@@ -26,14 +26,38 @@ export type TenantConfig = {
   eval_year: number | null;
   /** uploaded roster size — for the "명단 기준으로 채우기" hint (not the denominator) */
   student_count: number;
+  // ── IEQAS v2.3 (WO-01) ──
+  track: "new" | "monitoring" | "survey";
+  /** 시·도; 수도권 is derived from it (rule REGION_CAPITAL) */
+  sido: string | null;
+  is_capital: boolean;
+  /** 등록금 기준일: option1 = 25-2 10.1 / 26-1 4.1, option2 = 12.31 / 6.30 */
+  tuition_basis_option: "option1" | "option2";
+  /** 법령교육 기준일: option1 = '25.4.1 재학 · 25.3.1~26.2.28, option2 = '26.4.1 · 26.3.1~26.8.31 */
+  law_basis_option: "option1" | "option2";
+  law_exclude_leavers: boolean;
+  new_teps_basis: "form_326" | "table_202";
+  /** 재적 외국인학생 수 (4.1 기준) */
+  enrolled_foreign_count: number | null;
+  /** 전체 유학생 수 (공시 4-바-2 총계 A): 중도탈락 규모 구간 */
+  total_foreign_count: number | null;
+  /** 신입 유학생 수 직접 입력 (학위과정 / 학위과정(대학원)); null = 명단 인원 */
+  new_foreign_override_degree: number | null;
+  new_foreign_override_grad: number | null;
+  /** 불법체류자 수 (법무부 통보, 참고용) */
+  illegal_stay_count_official: number | null;
+  video30_rule_exists: boolean | null;
+  video30_rule_text: string | null;
+  sido_choices: string[];
 };
 
-export type TenantConfigUpdate = Partial<Omit<TenantConfig, "slug">>;
+export type TenantConfigUpdate = Partial<Omit<TenantConfig, "slug" | "is_capital" | "sido_choices" | "student_count">>;
 
 export type UpdateConfigResult = {
   config: TenantConfig;
   recalculated: { indicator: string; ok: boolean; error?: string }[];
   summary: unknown;
+  ieqas?: { ok: boolean; verdict?: string; label?: string; error?: string };
 };
 
 export async function getTenantConfig(): Promise<TenantConfig> {

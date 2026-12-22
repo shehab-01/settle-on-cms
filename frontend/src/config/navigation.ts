@@ -58,12 +58,13 @@ export const primaryNav: PrimarySection[] = [
   {
     label: "인증관리",
     items: [
-      { type: "link", label: "5개 지표 종합", href: "/dashboard/indicators" },
-      { type: "group", id: "illegal-stay", label: "불법체류율", basePath: "/dashboard/illegal-stay" },
-      { type: "group", id: "dropout", label: "중도탈락률", basePath: "/dashboard/dropout" },
+      // wireframe v2 order (WO v2.3): track verdict, then the 핵심 indicators, illegal stay last (참고용)
+      { type: "link", label: "트랙별 종합 판정", href: "/dashboard/indicators" },
       { type: "group", id: "tuition", label: "등록금부담률", basePath: "/dashboard/tuition" },
-      { type: "group", id: "law-education", label: "한국법령이수율", basePath: "/dashboard/law-education" },
       { type: "group", id: "language", label: "공인언어능력", basePath: "/dashboard/language" },
+      { type: "group", id: "law-education", label: "한국법령이수율", basePath: "/dashboard/law-education" },
+      { type: "group", id: "dropout", label: "중도탈락률", basePath: "/dashboard/dropout" },
+      { type: "group", id: "illegal-stay", label: "불법체류율 (참고용)", basePath: "/dashboard/illegal-stay" },
       { type: "group", id: "history", label: "인증이력", basePath: "/dashboard/history" },
     ],
   },
@@ -109,9 +110,9 @@ export const primaryNav: PrimarySection[] = [
 export const secondaryNav: Record<CertGroupId, SecondaryGroup> = {
   "illegal-stay": {
     id: "illegal-stay",
-    title: "불법체류율",
+    title: "불법체류율 (참고용)",
     items: [
-      { label: "모니터링 현황", href: "/dashboard/illegal-stay" },
+      { label: "지표 현황", href: "/dashboard/illegal-stay" },
       { label: "위험군 명단", href: "/dashboard/illegal-stay/risk" },
       { label: "알림 발송", href: "/dashboard/illegal-stay/alert" },
       { label: "신고 처리", href: "/dashboard/illegal-stay/report" },
@@ -121,7 +122,7 @@ export const secondaryNav: Record<CertGroupId, SecondaryGroup> = {
     id: "dropout",
     title: "중도탈락률",
     items: [
-      { label: "추이 대시보드", href: "/dashboard/dropout" },
+      { label: "지표 현황", href: "/dashboard/dropout" },
       { label: "탈락 학생 명단", href: "/dashboard/dropout/list" },
       { label: "위험 예측 명단", href: "/dashboard/dropout/risk" },
       { label: "알림 발송", href: "/dashboard/dropout/alert" },
@@ -131,7 +132,7 @@ export const secondaryNav: Record<CertGroupId, SecondaryGroup> = {
     id: "tuition",
     title: "등록금부담률",
     items: [
-      { label: "대시보드", href: "/dashboard/tuition" },
+      { label: "지표 현황", href: "/dashboard/tuition" },
       { label: "명단 조회", href: "/dashboard/tuition/list" },
       { label: "알림 발송", href: "/dashboard/tuition/alert" },
     ],
@@ -140,7 +141,7 @@ export const secondaryNav: Record<CertGroupId, SecondaryGroup> = {
     id: "law-education",
     title: "한국법령이수율",
     items: [
-      { label: "대시보드", href: "/dashboard/law-education" },
+      { label: "지표 현황", href: "/dashboard/law-education" },
       { label: "명단 조회", href: "/dashboard/law-education/list" },
       { label: "알림 발송", href: "/dashboard/law-education/alert" },
     ],
@@ -149,7 +150,7 @@ export const secondaryNav: Record<CertGroupId, SecondaryGroup> = {
     id: "language",
     title: "공인언어능력",
     items: [
-      { label: "대시보드", href: "/dashboard/language" },
+      { label: "지표 현황", href: "/dashboard/language" },
       { label: "명단 조회", href: "/dashboard/language/list" },
       { label: "알림 발송", href: "/dashboard/language/alert" },
     ],

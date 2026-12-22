@@ -1,16 +1,5 @@
 import type { DemoScenario } from "@/stores/ui-store";
 
-/** Per-indicator readiness bars (fixed across scenarios in the original). */
-export type ReadinessBar = { value: string; name: string; pct: number };
-
-export const READINESS_BARS: ReadinessBar[] = [
-  { value: "18/20", name: "불법체류율", pct: 90 },
-  { value: "17/20", name: "중도탈락률", pct: 85 },
-  { value: "18/20", name: "등록금부담률", pct: 90 },
-  { value: "19/20", name: "법령이수율", pct: 95 },
-  { value: "15/20", name: "언어능력", pct: 75 },
-];
-
 export type NextAction = { label: string; cta: string; href: string };
 
 export const NEXT_ACTIONS: NextAction[] = [
@@ -72,38 +61,25 @@ export const TODO_CARDS: TodoCard[] = [
 export type DemoPreset = Exclude<DemoScenario, "live">;
 
 export type ScenarioData = {
-  score: number;
-  statusLabel: string;
   /** which of the 4 status segments is "current" */
   status: "stable" | "watch" | "warning" | "risk";
-  /** month-over-month delta badge (demo only — no snapshot history in live data) */
-  delta?: string;
   todos: Record<TodoCard["key"], string>;
   showRisk: boolean;
 };
 
 export const DEMO_SCENARIOS: Record<DemoPreset, ScenarioData> = {
   stable: {
-    score: 96,
-    statusLabel: "인증 유지 가능성 : 매우 높음",
     status: "stable",
-    delta: "▲ 지난달 대비 +5점",
     todos: { visa: "0명", lang: "12명", lawedu: "4명", docs: "0건" },
     showRisk: false,
   },
   watch: {
-    score: 87,
-    statusLabel: "인증 유지 가능성 : 높음",
     status: "watch",
-    delta: "▲ 지난달 대비 +3점",
     todos: { visa: "7명", lang: "249명", lawedu: "237명", docs: "2건" },
     showRisk: true,
   },
   risk: {
-    score: 54,
-    statusLabel: "인증 유지 가능성 : 낮음 — 즉시 조치 필요",
     status: "risk",
-    delta: "▼ 지난달 대비 -8점",
     todos: { visa: "23명", lang: "401명", lawedu: "412명", docs: "5건" },
     showRisk: true,
   },

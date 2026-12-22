@@ -7,7 +7,7 @@ import { HomeCharts } from "@/components/home/home-charts";
 import { TimelineCard } from "@/components/home/timeline-card";
 import { DemoCard } from "@/components/home/demo-card";
 import { HubHeader } from "./hub-header";
-import { ReadinessGauge } from "./readiness-gauge";
+import { VerdictHero } from "./verdict-hero";
 import { TodayTasks } from "./today-tasks";
 import { PriorityAlerts } from "./priority-alerts";
 import { CertWorkflow } from "./cert-workflow";
@@ -38,7 +38,7 @@ export function IeqasHub() {
     <>
       <HubHeader />
 
-      <ReadinessGauge />
+      <VerdictHero />
 
       <div className="mt-5 grid grid-cols-1 items-start gap-6 xl:grid-cols-[1fr_300px]">
         {/* main column */}
@@ -64,7 +64,7 @@ export function IeqasHub() {
           </section>
 
           <section>
-            <SectionHead title="인증지표 KPI" href="/dashboard/indicators" cta="5개 지표 전체" />
+            <SectionHead title="인증지표 KPI" href="/dashboard/indicators" cta="트랙별 종합 판정" />
             <KpiCards />
           </section>
 

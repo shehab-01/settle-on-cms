@@ -155,4 +155,5 @@ def outcome_body(indicator: str, outcome) -> dict:
         body["programs"] = jsonable([asdict(p) for p in outcome.programs])
         body["population"] = outcome.population
         body["excluded_leavers"] = outcome.excluded_leavers
+        body["attendance"] = jsonable([asdict(a) for a in outcome.attendance])
     return body
