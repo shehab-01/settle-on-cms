@@ -49,3 +49,4 @@ class UploadHistory(BaseModel):
     total: str             # "312명"
     success: str           # "308명"
     error: str             # "4명"
+    status: str = ""       # 현재 적용 중 | 대체됨 | 병합 반영 | 이전 방식 (병합) (WO-U4)

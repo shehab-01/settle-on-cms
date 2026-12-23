@@ -147,6 +147,21 @@ export type ValidateResult = {
   options?: UploadOptions;
   can_confirm?: boolean;
   blockers?: string[];
+  replace?: ReplaceNotice | null;
+};
+
+/** What 확정 replaces (WO-U1) and the warnings that need the checkbox (WO-U1, U2). */
+export type ReplaceNotice = {
+  kind: "students" | "rows" | "language";
+  existing: number;
+  incoming: number;
+  summary: string;
+  warnings: string[];
+  needs_ack: boolean;
+  same_as: { datetime: string; uploader: string } | null;
+  deleted?: number;
+  linked_records?: number;
+  manual_claims?: number;
 };
 
 export type RecalcSub = {
@@ -193,6 +208,8 @@ export type UploadHistoryRow = {
   total: string;
   success: string;
   error: string;
+  /** 현재 적용 중 | 대체됨 | 병합 반영 | 이전 방식 (병합) (WO-U4) */
+  status: string;
 };
 
 /**
@@ -247,6 +264,8 @@ export async function validateUpload(
 export type CommitOptions = UploadRequest & {
   saveMapping?: boolean;
   mappingName?: string;
+  /** the 검증 warnings were seen (the server refuses a warned upload without it) */
+  acknowledged?: boolean;
 };
 
 export async function commitUpload(
@@ -259,6 +278,7 @@ export async function commitUpload(
     fd.append("save_mapping", "true");
     if (options.mappingName) fd.append("mapping_name", options.mappingName);
   }
+  if (options.acknowledged) fd.append("acknowledged", "true");
   const res = await axiosInstance.post<CommitResult>(
     `/uploads/${slug}/commit`,
     fd,

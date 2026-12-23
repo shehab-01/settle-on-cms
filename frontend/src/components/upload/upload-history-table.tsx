@@ -4,10 +4,17 @@ import * as React from "react";
 
 import { SimpleTable } from "@/components/common/simple-table";
 import { SectionCard } from "@/components/common/section-card";
-import { Pill } from "@/components/common/pill";
+import { Pill, type PillTone } from "@/components/common/pill";
 import { getUploadHistory, type UploadHistoryRow } from "@/lib/api/upload";
 
-const COLUMNS = ["업로드 일시", "유형", "업로드자", "총 행수", "성공", "오류", "상태"];
+const COLUMNS = ["업로드 일시 (한국 시간)", "유형", "업로드자", "총 행수", "성공", "오류", "상태"];
+
+/** WO-U4: an official form's latest upload is the data in use; earlier ones were replaced by it. */
+const STATUS_TONE: Record<string, PillTone> = {
+  "현재 적용 중": "green",
+  대체됨: "slate",
+  "병합 반영": "blue",
+};
 
 export function UploadHistoryTable({ refreshKey }: { refreshKey: number }) {
   const [rows, setRows] = React.useState<UploadHistoryRow[] | null>(null);
@@ -66,15 +73,15 @@ export function UploadHistoryTable({ refreshKey }: { refreshKey: number }) {
         <span key="s" className="font-bold text-green">
           {h.success}
         </span>,
-        h.error === "0명" ? (
+        /^0\D/.test(h.error) ? (
           h.error
         ) : (
           <span key="e" className="font-bold text-red">
             {h.error}
           </span>
         ),
-        <Pill key="st" tone="green">
-          완료
+        <Pill key="st" tone={STATUS_TONE[h.status] ?? "slate"}>
+          {h.status || "완료"}
         </Pill>,
       ])}
     />

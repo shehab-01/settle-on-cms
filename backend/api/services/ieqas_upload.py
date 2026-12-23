@@ -13,11 +13,18 @@ What the CMS adds around the core reader:
 Form (1) is applied in place by 학번 (students keep their id, so visa, counseling and other CMS records
 stay); students missing from the file are deleted with their records, and the preview says how many.
 Form (3) 체류만료일·비자 keeps the old merge upload (api/services/upload.py).
+
+Before 확정 the 검증 step says what the replacement does (WO-U1: "기존 N행이 지워지고 새 파일 M행으로 바뀝니다")
+and warns when rows drop by 30% or more, form (1) deletes students, 소명 typed on the 소명 screen would be
+replaced, or the file holds the same data as the upload now applied (WO-U2, a fingerprint of the read rows).
+A warned upload is confirmed only with ``acknowledged`` (decision #128).
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -30,6 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services import ieqas_vocab as vocab
+from api.timefmt import kst_text, now_utc
 from api.services.ieqas_recalc import context_for, load_ruleset, load_students, recalculate_quietly
 from api.services.upload import header_fingerprint
 from ieqas.calc.missing import FIELD_LABELS
@@ -58,6 +66,7 @@ from models.domain import (
     Student,
     TuitionRecord,
 )
+from database import Base
 from models.foundation import AuditLog, Tenant
 from models.ieqas import DeptFieldMap, ExemptionRecord, LanguageScore
 from models.operations import UploadBatch, UploadMappingProfile
@@ -71,6 +80,13 @@ INSERT_CHUNK = 1000
 
 class ConfirmBlocked(ValueError):
     """The file was read but cannot be confirmed (row errors, 집계 차이 without a reason, missing columns)."""
+
+
+class NeedsAcknowledgement(ValueError):
+    """The 검증 step warned about the replacement (WO-U1/U2) and the confirm did not say it was seen."""
+
+
+DROP_WARN_PCT = 30  # WO-U1: warn when the form's rows drop by this many percent or more
 
 
 # ───────────── form definitions ─────────────
@@ -218,6 +234,8 @@ class Analysis:
     notices: list[str] = field(default_factory=list)
     aggregate: dict | None = None
     preview: dict = field(default_factory=dict)
+    replace: dict = field(default_factory=dict)  # WO-U1/U2: what 확정 replaces, warnings, whether to acknowledge
+    file_sha256: str = ""
 
     @property
     def error_rows(self) -> list[RowCheck]:
@@ -341,8 +359,8 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
         in_file = {r.values["student_no"] for r in a.valid_rows if r.values.get("student_no")}
         gone = roster - in_file
         a.preview = {"insert": len(in_file - roster), "update": len(in_file & roster), "delete": len(gone)}
-        if gone:
-            a.notices.append(f"파일에 없는 기존 학생 {len(gone)}명은 확정하면 삭제됩니다 (그 학생의 비자·상담 등 기록 포함)")
+        a.replace = {"kind": "students", "existing": len(roster), "incoming": len(in_file),
+                     "deleted": len(gone), "linked_records": await _linked_records(session, tenant, gone)}
         return
 
     if a.form.roster != "none":
@@ -379,20 +397,87 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
                 r.billed, r.scholarship, r.missing = c.billed_amount, c.counted_scholarship, c.missing
                 r.parsed.warnings.extend(w for w in c.warnings if w not in r.parsed.warnings)
 
+    manual = 0
     if code in CLAIM_INDICATORS:
         manual = await session.scalar(select(func.count()).select_from(ExemptionRecord).where(
             ExemptionRecord.tenant_id == tenant.id, ExemptionRecord.course_type == tenant.course_type,
             ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code]), ExemptionRecord.source == CLAIM_SOURCE_MANUAL))
-        if manual:
-            a.notices.append(f"소명 화면에서 입력한 소명 {manual}건이 있습니다. 확정하면 이 파일의 소명으로 모두 바뀝니다 "
-                             "(증빙 파일은 유지)")
 
     existing = await _existing_count(session, tenant, code)
     a.preview = {"insert": len(a.valid_rows), "update": 0, "delete": existing}
-    if existing and not rows:
-        a.notices.append(f"자료 행이 없습니다. 확정하면 이 양식의 기존 자료 {existing}건이 모두 지워집니다")
+    a.replace = {"kind": "rows", "existing": existing, "incoming": len(a.valid_rows), "manual_claims": manual}
+    if code == "2":  # one row can hold a score and a 소명: count records on both sides, not rows on one
+        claims = await session.scalar(select(func.count()).select_from(ExemptionRecord).where(
+            *_scope_where(ExemptionRecord, tenant), ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code])))
+        new = [v["_model"] for v in _models(a.form, tenant, a.valid_rows)]
+        a.replace.update(kind="language", incoming=len(new), existing_claims=claims,
+                         incoming_claims=new.count(ExemptionRecord))
+
+
+async def _linked_records(session: AsyncSession, tenant: Tenant, gone: set[str]) -> int:
+    """Rows that go with the students form (1) deletes: every table whose foreign key cascades from students."""
+    if not gone:
+        return 0
+    nos, total = sorted(gone), 0
+    for table in Base.metadata.sorted_tables:
+        if not any(fk.referred_table.name == "students" for fk in table.foreign_key_constraints):
+            continue
+        for i in range(0, len(nos), 5000):
+            total += await session.scalar(select(func.count()).select_from(table).where(
+                table.c.tenant_id == tenant.id, table.c.student_no.in_(nos[i:i + 5000])))
+    return total
+
+
+# ───────────── replace notice (WO-U1, U2) ─────────────
+
+
+def content_hash(a: Analysis) -> str:
+    """Fingerprint of what the file says once read (WO-U2), so the same data saved again or under another name
+    is still the same upload. Row order does not matter; the form and its options (e.g. 고지액/납부액) do."""
+    rows = sorted(json.dumps(r.values, sort_keys=True, default=str, ensure_ascii=False) for r in a.rows)
+    head = json.dumps({"form": a.form.code, "options": a.options}, sort_keys=True)
+    return hashlib.sha256("\n".join([head, *rows]).encode("utf-8")).hexdigest()
+
+
+async def _applied_batch(session: AsyncSession, tenant: Tenant, code: str) -> UploadBatch | None:
+    """The upload now applied for a form: its latest confirm (a reset deletes the history with the data)."""
+    return await session.scalar(select(UploadBatch).where(
+        UploadBatch.tenant_id == tenant.id, UploadBatch.meta["form"].astext == code)
+        .order_by(UploadBatch.uploaded_at.desc()).limit(1))
+
+
+async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
+    r = a.replace
+    existing, incoming = r["existing"], r["incoming"]
+    warnings: list[str] = []
+    if r["kind"] == "students":
+        r["summary"] = (f"기존 학생 {existing}명이 이 파일의 {incoming}명으로 바뀝니다 "
+                        f"(새로 추가 {a.preview['insert']} · 갱신 {a.preview['update']} · 삭제 {r['deleted']})")
+        if r["deleted"]:
+            linked = f" (그 학생의 비자·상담·등록금 등 기록 {r['linked_records']}건 포함)" if r["linked_records"] else ""
+            warnings.append(f"파일에 없는 학생 {r['deleted']}명이 삭제됩니다{linked}")
+    elif existing and r["kind"] == "language":
+        old_claims, new_claims = r["existing_claims"], r["incoming_claims"]
+        r["summary"] = (f"기존 언어성적 {existing - old_claims}건·소명 {old_claims}건이 지워지고 "
+                        f"새 파일의 언어성적 {incoming - new_claims}건·소명 {new_claims}건으로 바뀝니다")
     elif existing:
-        a.notices.append(f"확정하면 이 양식의 기존 자료 {existing}건이 이 파일로 바뀝니다")
+        r["summary"] = f"기존 {existing}행이 지워지고 새 파일 {incoming}행으로 바뀝니다"
+    else:
+        r["summary"] = f"새 파일 {len(a.valid_rows)}행이 반영됩니다 (지금은 이 양식의 자료가 없습니다)"
+    if existing and (existing - incoming) * 100 >= existing * DROP_WARN_PCT:
+        drop = round((existing - incoming) * 100 / existing)
+        warnings.append(f"{'건수가' if r['kind'] == 'language' else '행 수가'} {drop}% 줄어듭니다 ({existing} → {incoming}). 일부만 담긴 파일이 아닌지 확인하세요")
+    if r.get("manual_claims"):
+        warnings.append(f"소명 입력 화면에서 입력한 소명 {r['manual_claims']}건도 지워지고 이 파일의 소명으로 바뀝니다 "
+                        "(증빙 파일은 유지)")
+    r["content_hash"] = content_hash(a)
+    applied = await _applied_batch(session, tenant, a.form.code)
+    r["same_as"] = None
+    if applied is not None and (applied.meta or {}).get("content_hash") == r["content_hash"]:
+        r["same_as"] = {"datetime": kst_text(applied.uploaded_at), "uploader": applied.uploader or ""}
+        warnings.append(f"이미 반영된 파일과 내용이 같습니다 ({r['same_as']['datetime']} {r['same_as']['uploader']} 업로드). "
+                        "다시 반영하면 그 뒤 화면에서 고친 값(보완 입력·소명 입력)은 지워집니다")
+    r["warnings"], r["needs_ack"] = warnings, bool(warnings)
 
 
 def _result(r: RowCheck) -> str:
@@ -461,6 +546,7 @@ async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, con
         raise UploadError("등록금 열의 의미는 고지액(billed) 또는 납부액(paid)입니다")
     a = Analysis(form, located, effective, fingerprint, profile_applied, mapping is not None,
                  {"amount_basis": basis} if form.code == "6" else {})
+    a.file_sha256 = hashlib.sha256(content).hexdigest()
     a.missing_columns = missing_required(spec, effective)
     if a.missing_columns:
         return a
@@ -477,6 +563,7 @@ async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, con
     for r in a.rows:
         r.result = _result(r)
     a.aggregate = _aggregate(a, aggregate, aggregate_reason)
+    await _replace_notice(session, tenant, a)
     return a
 
 
@@ -529,6 +616,7 @@ def analysis_body(a: Analysis) -> dict:
             for r in a.rows[:MAX_ROWS_RETURNED]
         ],
         "notices": a.notices, "aggregate": a.aggregate, "options": a.options,
+        "replace": {k: v for k, v in a.replace.items() if k != "content_hash"} or None,
         "can_confirm": not a.blockers, "blockers": a.blockers, "mapping": _mapping_info(a),
     }
 
@@ -685,9 +773,11 @@ async def _apply_students(session: AsyncSession, tenant: Tenant, a: Analysis) ->
 
 
 async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader: str, actor_user_id=None,
-                 save_mapping: bool = False, mapping_name: str | None = None) -> dict:
+                 save_mapping: bool = False, mapping_name: str | None = None, acknowledged: bool = False) -> dict:
     if a.blockers:
         raise ConfirmBlocked(" / ".join(a.blockers))
+    if a.replace.get("needs_ack") and not acknowledged:
+        raise NeedsAcknowledgement("확인이 필요합니다: " + " / ".join(a.replace["warnings"]))
     code = a.form.code
     if save_mapping or a.explicit_mapping:  # X-01: a mapping fixed by hand is reused for this header shape
         await save_profile(session, tenant, a.form, a.fingerprint, a.mapping, mapping_name)
@@ -707,8 +797,10 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
         await _insert(session, values)
         replaced = {"insert": inserted, "update": 0, "delete": deleted}
 
-    now = datetime.utcnow()
+    now = now_utc()
     meta = {"form": code, "file_rows": len(a.located.table) - a.located.header_idx - 1, "options": a.options,
+            "content_hash": a.replace.get("content_hash"), "file_sha256": a.file_sha256,
+            "acknowledged": a.replace.get("warnings") or [],
             "warning": sum(1 for r in a.rows if r.result == "경고"),
             "excluded": sum(1 for r in a.rows if r.result == "집계 제외"),
             "missing": sum(1 for r in a.rows if r.result == "미입력"), "replaced": replaced,
@@ -724,7 +816,7 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
     await session.flush()
     return {
         "batch_id": str(batch.id), "type": a.form.spec.title, "form": code, "uploader": uploader,
-        "datetime": now.strftime("%Y.%m.%d %H:%M"), "total": f"{len(a.rows)}행", "success": f"{len(a.valid_rows)}행",
+        "datetime": kst_text(now), "total": f"{len(a.rows)}행", "success": f"{len(a.valid_rows)}행",
         "error": f"{len(a.error_rows)}행", "replaced": replaced, "recalc": None,
         "ieqas": await recalculate_quietly(session, tenant.id),
     }

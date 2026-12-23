@@ -34,6 +34,7 @@ from api.schemas import UploadHistory
 from api.services import ieqas_upload as official
 from api.services.upload import analyze, commit_records, save_mapping_profile
 from api.services.upload_schemas import resolve_spec
+from api.timefmt import kst_text
 from database import get_db
 from models.foundation import Tenant, User
 from models.operations import UploadBatch
@@ -218,6 +219,7 @@ async def commit_upload(
     options: str | None = Form(None),
     aggregate: str | None = Form(None),
     aggregate_reason: str | None = Form(None),
+    acknowledged: bool = Form(False),  # WO-U1/U2: the 검증 warnings were seen and checked
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
     user: User = Depends(require_active),
@@ -230,9 +232,12 @@ async def commit_upload(
             return await official.commit(
                 session, await _tenant(session, tenant_id), analysis, uploader=uploader,
                 actor_user_id=user.id, save_mapping=save_mapping, mapping_name=mapping_name,
+                acknowledged=acknowledged,
             )
         except official.ConfirmBlocked as exc:
             raise HTTPException(status_code=422, detail=str(exc))
+        except official.NeedsAcknowledgement as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
     spec = _require_spec(template)
     data = await file.read()
     try:
@@ -270,17 +275,30 @@ async def upload_history(
             .limit(50)
         )
     ).scalars().all()
-    return [
-        UploadHistory(
-            datetime=b.uploaded_at.strftime("%Y.%m.%d %H:%M"),
+    seen: set[str] = set()
+    out = []
+    for b in rows:  # newest first: the first upload met for a form is the one applied now
+        out.append(UploadHistory(
+            datetime=kst_text(b.uploaded_at),
             type=_type_label(b),
             uploader=b.uploader or "",
             total=f"{b.total_count}{_unit(b)}",
             success=f"{b.success_count}{_unit(b)}",
             error=f"{b.error_count}{_unit(b)}",
-        )
-        for b in rows
-    ]
+            status=_status(b, seen),
+        ))
+    return out
+
+
+def _status(b: UploadBatch, seen: set[str]) -> str:
+    """WO-U4: an official form's latest upload is 현재 적용 중 and the earlier ones 대체됨 (확정 replaces the
+    form's data). The visa file merges by 학번 instead; uploads from before v2.3 merged too."""
+    form = (b.meta or {}).get("form")
+    if form in official.SPECS:
+        status = "대체됨" if form in seen else "현재 적용 중"
+        seen.add(form)
+        return status
+    return "병합 반영" if b.template_code == "VISA" else "이전 방식 (병합)"
 
 
 def _unit(b: UploadBatch) -> str:

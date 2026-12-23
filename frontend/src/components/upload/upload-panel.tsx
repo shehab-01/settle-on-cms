@@ -28,6 +28,7 @@ import {
   type ColumnMapping,
   type MappingBlock,
   type MappingField,
+  type ReplaceNotice,
   type UploadRequest,
 } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,8 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
 
   const [busy, setBusy] = React.useState<"validate" | "commit" | "errors" | null>(null);
   const [preview, setPreview] = React.useState<ValidateResult | null>(null);
+  // the 검증 result whose warnings were checked (WO-U1/U2): a new 검증 needs a new check
+  const [ackedFor, setAckedFor] = React.useState<ValidateResult | null>(null);
   const [committed, setCommitted] = React.useState<CommitResult | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -139,19 +142,13 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
 
   async function onCommit() {
     if (!file) return;
-    const removed = preview?.preview.delete ?? 0;
-    if (slug === "student-info" && removed > 0) {
-      const ok = window.confirm(
-        `파일에 없는 기존 학생 ${removed}명과 그 학생의 비자·상담 등 기록이 삭제됩니다. 확정할까요?`,
-      );
-      if (!ok) return;
-    }
     setBusy("commit");
     setError(null);
     try {
       const result = await commitUpload(slug, file, {
         ...request(customMapping),
         saveMapping: saveMapping && customMapping !== null,
+        acknowledged: needsAck && ackedFor === preview,
       });
       setCommitted(result);
       setPreview(null);
@@ -164,8 +161,12 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     }
   }
 
-  // official forms are confirmed only after a clean 검증 (the server checks again on commit)
-  const confirmBlocked = official && (!preview || preview.can_confirm === false);
+  // official forms are confirmed only after a clean 검증 (the server checks again on commit), and a warned
+  // replacement only once its checkbox is ticked (WO-U1/U2; the server refuses it otherwise)
+  const replace = official ? preview?.replace ?? null : null;
+  const needsAck = !!replace?.needs_ack;
+  const confirmBlocked =
+    official && (!preview || preview.can_confirm === false || (needsAck && ackedFor !== preview));
 
   return (
     <SectionCard title="파일 업로드">
@@ -275,11 +276,15 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
       <div className="mt-3 rounded-md border border-blue-md bg-blue-lt px-[13px] py-[10px] text-[11.5px] font-medium leading-[1.6] text-blue">
         {official ? (
           <>
-            공식 양식을 쓰면 열이 자동으로 연결됩니다. 다른 형식의 파일은 헤더매핑에서 열을 지정하면 같은 형식을
-            다시 올릴 때 자동 적용됩니다. 확정하면 이 양식의 기존 자료가 파일 내용으로 바뀝니다.
+            <b>이 양식은 이전 데이터를 대체합니다.</b> 확정하면 이 양식의 기존 자료가 지워지고 파일 내용으로
+            바뀝니다{slug === "student-info" ? " (파일에 없는 학생은 삭제)" : ""}. 공식 양식을 쓰면 열이 자동으로
+            연결되고, 다른 형식의 파일은 헤더매핑에서 열을 지정하면 같은 형식을 다시 올릴 때 자동 적용됩니다.
           </>
         ) : (
-          <>업로드 전 반드시 템플릿 양식을 사용하세요. 학번 기준으로 자동 매칭됩니다.</>
+          <>
+            <b>이 양식은 기존 자료에 합쳐집니다</b> (학번 기준으로 갱신·추가, 이전 데이터는 지우지 않음). 업로드
+            전 반드시 템플릿 양식을 사용하세요.
+          </>
         )}
       </div>
 
@@ -352,6 +357,14 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
           onSaveMappingChange={setSaveMapping}
           onApply={applyMapping}
           onClose={() => setMappingOpen(false)}
+        />
+      )}
+
+      {replace && preview?.can_confirm !== false && (
+        <ReplaceCard
+          notice={replace}
+          checked={ackedFor === preview}
+          onCheck={(on) => setAckedFor(on ? preview : null)}
         />
       )}
 
@@ -603,6 +616,48 @@ const RESULT_STYLE: Record<RowResult, string> = {
 };
 
 type Filter = "all" | RowResult;
+
+/** What 확정 replaces (WO-U1), with the warnings that need the checkbox (rows drop 30%+, students deleted,
+ *  소명 typed on screen replaced, the same content as the upload applied now: WO-U1, U2). */
+function ReplaceCard({
+  notice,
+  checked,
+  onCheck,
+}: {
+  notice: ReplaceNotice;
+  checked: boolean;
+  onCheck: (on: boolean) => void;
+}) {
+  const warned = notice.warnings.length > 0;
+  return (
+    <div
+      className={cn(
+        "mt-3 rounded-md border px-[13px] py-[10px] text-[11.5px] leading-[1.7]",
+        warned ? "border-amber/60 bg-amber-lt text-amber-ink" : "border-slate-200 bg-slate-50 text-slate-700",
+      )}
+    >
+      <div className="font-bold">{notice.summary}</div>
+      {warned && (
+        <>
+          <ul className="mt-1 list-disc pl-4 font-semibold">
+            {notice.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+          <label className="mt-2 flex cursor-pointer items-center gap-2 font-bold">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => onCheck(e.target.checked)}
+              className="h-[14px] w-[14px] accent-[var(--blue)]"
+            />
+            위 내용을 확인했고 그대로 반영합니다
+          </label>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** 행별 검증 (official forms): counts, notices and the row table with each row's result and reasons. */
 function RowCheckCard({ result }: { result: ValidateResult }) {

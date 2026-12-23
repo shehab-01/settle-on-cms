@@ -34,6 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_tenant_admin
+from api.timefmt import kst_text
 from api.services.account_links import InviteOutcome, send_invite
 from database import get_db
 from models.foundation import AuditLog, User
@@ -88,7 +89,7 @@ class UserDetail(ManagedUser):
 
 
 def _fmt_dt(d: datetime | None) -> str:
-    return d.strftime("%Y.%m.%d %H:%M") if d else "-"
+    return kst_text(d)  # WO-U3: Korean time
 
 
 def _fmt_day(d: datetime | None) -> str:

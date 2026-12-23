@@ -74,9 +74,13 @@ def test_form1_applies_in_place_and_keeps_cms_records(run_db) -> None:
         content = book(STUDENT_HEADERS, [student_row("A1", "새이름"), student_row("C1", "신입생")])
         a = await analyze(session, tenant, "student-info", content)
         assert a.preview == {"insert": 1, "update": 1, "delete": 1}
-        assert any("1명은 확정하면 삭제" in n for n in a.notices)
+        # WO-U1: the deletion (with B1's visa record) is a warning that must be acknowledged
+        assert a.replace["summary"] == "기존 학생 2명이 이 파일의 2명으로 바뀝니다 (새로 추가 1 · 갱신 1 · 삭제 1)"
+        assert a.replace["warnings"] == ["파일에 없는 학생 1명이 삭제됩니다 (그 학생의 비자·상담·등록금 등 기록 1건 포함)"]
+        with pytest.raises(up.NeedsAcknowledgement):
+            await up.commit(session, tenant, a, uploader="담당자")
 
-        result = await up.commit(session, tenant, a, uploader="담당자")
+        result = await up.commit(session, tenant, a, uploader="담당자", acknowledged=True)
         assert result["replaced"]["delete"] == 1 and result["ieqas"]["ok"] in (True, False)
         students = {s.student_no: s for s in (await session.scalars(
             select(Student).where(Student.tenant_id == tenant.id))).all()}
@@ -265,8 +269,8 @@ def test_form8_replaces_claims_including_manual_ones(run_db) -> None:
                                                   ["S7", "2025년도 2학기", "1. 2학기 미만 수료자"]])
         a = await analyze(session, tenant, "dropout", content)
         assert [r.result for r in a.rows] == ["정상", "경고"]  # S7 is not in form (1): warning only
-        assert any("소명 화면에서 입력한 소명 1건" in n for n in a.notices)
-        await up.commit(session, tenant, a, uploader="담당자")
+        assert a.replace["warnings"] == ["소명 입력 화면에서 입력한 소명 1건도 지워지고 이 파일의 소명으로 바뀝니다 (증빙 파일은 유지)"]
+        await up.commit(session, tenant, a, uploader="담당자", acknowledged=True)
         claims = (await session.execute(select(ExemptionRecord.indicator, ExemptionRecord.student_no,
                                                ExemptionRecord.code, ExemptionRecord.source)
                                         .where(ExemptionRecord.tenant_id == tenant.id)

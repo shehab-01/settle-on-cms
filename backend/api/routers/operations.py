@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
+from api.timefmt import kst_text
 from database import get_db
 from models.domain import CounselingRecord, Student
 from models.foundation import AuditLog, User
@@ -83,7 +84,7 @@ def _fmt_date(d: date | None) -> str:
 
 
 def _fmt_dt(d: datetime | None) -> str:
-    return d.strftime("%Y.%m.%d %H:%M") if d else "-"
+    return kst_text(d)  # WO-U3: Korean time
 
 
 # ── 상담 이력 ────────────────────────────────────────────────────────────────

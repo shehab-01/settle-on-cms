@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime
 from io import BytesIO
 
 from openpyxl import load_workbook
@@ -34,6 +33,7 @@ from models.domain import (
     VisaRecord,
 )
 from api.services.ieqas_recalc import recalculate_quietly
+from api.timefmt import kst_text, now_utc
 from models.foundation import AuditLog
 from models.operations import UploadBatch, UploadMappingProfile
 
@@ -389,7 +389,7 @@ async def commit_records(
             stmt = stmt.on_conflict_do_nothing(index_elements=conflict_key)
         await session.execute(stmt)
 
-    now = datetime.utcnow()
+    now = now_utc()
     batch = UploadBatch(
         tenant_id=tenant_id,
         template_code=spec.code,
@@ -426,7 +426,7 @@ async def commit_records(
         "batch_id": str(batch.id),
         "type": spec.display,
         "uploader": uploader,
-        "datetime": now.strftime("%Y.%m.%d %H:%M"),
+        "datetime": kst_text(now),
         "total": f"{analysis.total}명",
         "success": f"{analysis.valid}명",
         "error": f"{analysis.error}명",
