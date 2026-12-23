@@ -6,7 +6,8 @@ GET  /ieqas/verdict?track=…      — X-04 트랙별 종합 판정 tab: the ver
 POST /ieqas/recalculate          — recalculate now and return the verdict
 GET  /ieqas/indicators           — stored before/after summary per indicator
 GET  /ieqas/indicators/{key}     — one indicator with row-level reasons (calculated on demand)
-PUT  /ieqas/indicators/{key}/review — 대학 검토 값 for one stage (X-05; empty value clears it)
+PUT  /ieqas/indicators/{key}/review — 대학 검토 값 for one stage (X-05; empty value clears it); returns the
+                                       same body as GET /ieqas/indicators/{key}
 
 Each stage carries ``review``: the 대학 검토 값 and whether it matches (TRUE 여부), or None.
 
@@ -167,6 +168,12 @@ async def indicator_detail(
     outcome = calc.outcomes.get(Indicator(indicator))
     if outcome is None:
         raise HTTPException(404, "이 트랙에는 없는 지표입니다")
+    return await _detail_body(session, tenant, indicator, outcome)
+
+
+async def _detail_body(session: AsyncSession, tenant: Tenant, indicator: str, outcome) -> dict:
+    """The indicator screen's body: the outcome, each stage's 대학 검토 값 and the 명단 students' form (1) values.
+    GET /ieqas/indicators/{key} and the review save both return it, so the screen can show either as is."""
     body = _with_reviews(outcome_body(indicator, outcome), indicator,
                          await ieqas_review.load(session, tenant, indicator))
     body["students"] = await _student_info(session, tenant, body)
@@ -207,5 +214,4 @@ async def put_review(
         await ieqas_review.put(session, tenant, indicator, body.stage, body.value, body.note, user)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    reviews = await ieqas_review.load(session, tenant, indicator)
-    return _with_reviews(outcome_body(indicator, outcome), indicator, reviews)
+    return await _detail_body(session, tenant, indicator, outcome)

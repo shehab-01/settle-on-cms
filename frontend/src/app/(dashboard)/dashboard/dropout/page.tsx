@@ -75,7 +75,7 @@ export default function Page() {
 }
 
 function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
-  const who = (no: string) => detail.students[no];
+  const who = (no: string) => detail.students?.[no];
   const columns: RosterColumn<DropoutClaimRow>[] = [
     { label: "연번", render: (_, i) => i + 1 },
     { label: "연도/학기", render: (r) => termLabel(r.term) },
@@ -128,7 +128,7 @@ function checks(detail: IndicatorDetail<DropoutClaimRow>): Check[] {
     });
     for (const r of rows) {
       if (r.code === 3 && !r.has_evidence) {
-        out.push({ tone: "check", text: `${detail.students[r.student_no]?.name || r.student_no}: 소명 내용이 기타라 증빙 필요` });
+        out.push({ tone: "check", text: `${detail.students?.[r.student_no]?.name || r.student_no}: 소명 내용이 기타라 증빙 필요` });
       }
     }
   }

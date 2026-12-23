@@ -198,7 +198,7 @@ function basisTerm(detail: IndicatorDetail<LangRow>): string {
 }
 
 function Roster({ tab, detail }: { tab: Tab; detail: IndicatorDetail<LangRow> }) {
-  const who = (no: string) => detail.students[no];
+  const who = (no: string) => detail.students?.[no];
   const term = (r: LangRow) => (tab === "new" ? termLabel(who(r.student_no)?.admission_term) : basisTerm(detail));
   const claim = (r: LangRow) => (r.claim_code ? `${CIRCLED[r.claim_code] ?? r.claim_code} 소명` : "");
   const columns: RosterColumn<LangRow>[] = [

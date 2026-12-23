@@ -93,6 +93,16 @@ def test_api(run_db) -> None:
                 assert (await client.put("/ieqas/indicators/tuition/review",
                                          json={"stage": "middle", "value": "1"})).status_code == 422
 
+                # the screen shows the save reply as is: it must be the GET body, 명단 students included
+                for key in review.INDICATORS:
+                    saved = await client.put(f"/ieqas/indicators/{key}/review", json={"stage": "after", "value": "50"})
+                    assert saved.status_code == 200, (key, saved.text)
+                    loaded = (await client.get(f"/ieqas/indicators/{key}")).json()
+                    assert saved.json() == loaded, key
+                    assert loaded["students"] or not (loaded.get("rows") or loaded.get("attendance")), key
+                assert (await client.get("/ieqas/indicators/tuition")).json()["students"]  # the sample has rows
+                await client.put("/ieqas/indicators/tuition/review", json={"stage": "after", "value": ""})
+
                 listed = (await client.get("/ieqas/indicators")).json()
                 tuition = next(i for i in listed if i["indicator"] == "tuition")
                 assert tuition["before"]["review"]["value"] == "97.22" and tuition["after"]["review"] is None

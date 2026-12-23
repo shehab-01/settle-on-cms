@@ -210,7 +210,8 @@ export type IndicatorDetail<Row = unknown> = {
   attendance?: LawAttendance[];
   population?: string[];
   excluded_leavers?: string[];
-  students: Record<string, StudentInfo>;
+  /** form (1) values of the 명단 students; optional so a reply without it cannot break a screen */
+  students?: Record<string, StudentInfo>;
 };
 
 export type MissingList = {

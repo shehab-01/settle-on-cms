@@ -187,7 +187,7 @@ function termOf(day: string | undefined): string {
 
 function Roster({ detail }: { detail: Detail }) {
   const programs = Object.fromEntries((detail.programs ?? []).map((p) => [p.program_id, p]));
-  const who = (no: string) => detail.students[no];
+  const who = (no: string) => detail.students?.[no];
   const columns: RosterColumn<LawAttendance>[] = [
     { label: "연번", render: (_, i) => i + 1 },
     { label: "성명", render: (r) => who(r.student_no)?.name ?? "" },
@@ -255,7 +255,7 @@ function checks(detail: Detail): Check[] {
     if (r.counted_before || r.counted_after) continue;
     const reasons = r.reasons.filter((x) => !x.startsWith("중복") && x !== "운영현황(양식 9)에 없는 프로그램");
     if (reasons.length) {
-      out.push({ tone: "excluded", text: `${detail.students[r.student_no]?.name || r.student_no}: ${reasons.join(", ")}, 이수로 인정하지 않음` });
+      out.push({ tone: "excluded", text: `${detail.students?.[r.student_no]?.name || r.student_no}: ${reasons.join(", ")}, 이수로 인정하지 않음` });
     }
   }
   return [...out, ...warningChecks(detail.after)];

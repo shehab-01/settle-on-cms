@@ -96,7 +96,7 @@ export default function Page() {
 
 function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
   const rows = detail.rows ?? [];
-  const who = (no: string): StudentInfo | undefined => detail.students[no];
+  const who = (no: string): StudentInfo | undefined => detail.students?.[no];
   const columns: RosterColumn<TuitionRow>[] = [
     { label: "1) 연번", render: (_, i) => i + 1 },
     { label: "2) 학기", render: (r) => termLabel(r.semester) },
@@ -170,7 +170,7 @@ function checks(detail: IndicatorDetail<TuitionRow>): Check[] {
   if (missing.length) out.push({ tone: "error", text: `미입력 행 ${missing.length}건: 채우면 판정이 확정됩니다` });
   for (const r of rows) {
     for (const w of r.warnings) {
-      out.push({ tone: "check", text: `${detail.students[r.student_no]?.name || r.student_no} (${termLabel(r.semester)}): ${w}` });
+      out.push({ tone: "check", text: `${detail.students?.[r.student_no]?.name || r.student_no} (${termLabel(r.semester)}): ${w}` });
     }
   }
   const terms = rows.map((r) => r.semester);
