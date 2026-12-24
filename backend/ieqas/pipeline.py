@@ -117,6 +117,18 @@ def missing_list(data: TenantData, calc: Calculation, ctx: CalcContext) -> list[
                                       i["program_id"] or ""))
 
 
+def optional_list(data: TenantData, calc: Calculation) -> list[dict]:
+    """Blank items that hold nothing back because they are read one way (납부방식 = 완납, 복학일 = 학적변동일): shown on
+    보완 입력 so the school can correct them."""
+    tuition = calc.outcomes.get(Indicator.TUITION)
+    out = []
+    for row in tuition.rows if tuition is not None else ():
+        s = data.students.get(row.student_no)
+        out += [{**missing.MissingItem(missing.FORM_TUITION, f, row.student_no, row.semester).as_dict(),
+                 "name": s.name if s else None, "indicators": [], "indicator_labels": []} for f in row.optional]
+    return sorted(out, key=lambda i: (i["field"], i["student_no"], i["semester"]))
+
+
 def jsonable(value):
     if isinstance(value, Decimal):
         return format(value, "f")

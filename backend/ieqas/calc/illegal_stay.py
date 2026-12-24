@@ -4,8 +4,9 @@
 school's 법무부 count if it has one, else an estimate from form (5) — distinct students confirmed in the
 12 months up to 2026-04-01 (default 5). 불법체류자 cannot be removed by 소명, so 소명 전 = 소명 후.
 
-Size bands below 150 (전문대 30) judge the head count; larger bands judge the rate. 신규·모니터링: when the dropout
-indicator passes, the alternative rate (3%, under 200 students 4%) is allowed. 실태조사 bands mark 부실.
+Size bands below 150 (전문대 30) judge the head count; larger bands judge the rate. When the dropout indicator passes,
+the alternative rate (3%, under 200 students 4%) is allowed for a track whose rule ILLEGAL_STAY_ALT is Y (모니터링).
+실태조사 bands mark 부실.
 """
 
 from __future__ import annotations
@@ -71,7 +72,8 @@ def compute_illegal_stay(records: list[IllegalStayIn], students: dict[str, Stude
     primary = rules.tier("ILLEGAL_STAY", enrolled, variant="primary")
     judgment = _judge(primary, count, rate)
     applied, alt = primary, None
-    if judgment == Judgment.NOT_MET and dropout_passed and rules.has("ILLEGAL_STAY", variant="alt"):
+    alt_allowed = rules.has("ILLEGAL_STAY_ALT") and rules.text("ILLEGAL_STAY_ALT") == "Y"
+    if judgment == Judgment.NOT_MET and dropout_passed and alt_allowed:
         alt = rules.tier("ILLEGAL_STAY", enrolled, variant="alt")
         if _judge(alt, count, rate) == Judgment.MET:
             judgment, applied = Judgment.MET, alt

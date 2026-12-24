@@ -109,7 +109,7 @@ def test_illegal_primary_bands(school_type: str, enrolled: int, count: int, judg
 )
 def test_illegal_alternative_rate_after_dropout_pass(enrolled: int, count: int, passed: bool, judgment: str,
                                                   rule: str) -> None:
-    out = _ill("new", "univ4", enrolled, count, dropout_passed=passed)
+    out = _ill("monitoring", "univ4", enrolled, count, dropout_passed=passed)
     assert out.before.judgment == judgment
     assert out.before.detail["rule"] == rule
 

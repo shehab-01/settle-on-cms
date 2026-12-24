@@ -105,6 +105,7 @@ class ExemptionRecord(Base, YearScoped, TimestampMixin):
     source: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'upload'"))
     term: Mapped[str | None] = mapped_column(String(10))  # 중도탈락 소명자 연도/학기
     pretest_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # 언어 ③ 사전평가 점수 (WO-R4)
+    completed_on: Mapped[date | None] = mapped_column(Date)  # 언어 신입 ⑤ 어학연수 수료일
 
     __table_args__ = (
         CheckConstraint(_in("indicator", ("lang_new", "lang_enrolled", "dropout", "law_edu")),
@@ -417,6 +418,30 @@ class TenantBackup(Base, CreatedAtMixin):
     __table_args__ = (
         CheckConstraint(_in("reason", ("reset",)), name="ck_tenant_backup_reason"),
         Index("ix_tenant_backups_tenant", "tenant_id", "created_at"),
+    )
+
+
+class SupplementInput(Base, YearScoped, TimestampMixin):
+    """A value typed on 보완 입력 (migration 0037). The form row holds it too, and that is what the calculation reads;
+    this record says which values were typed, so an upload can tell what it is about to replace."""
+
+    __tablename__ = "supplement_inputs"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    source: Mapped[str] = mapped_column(String(2), nullable=False)  # form number: 1, 6, 9
+    field: Mapped[str] = mapped_column(String(40), nullable=False)  # form column key
+    student_no: Mapped[str | None] = mapped_column(String(20))
+    semester: Mapped[str | None] = mapped_column(String(10))
+    program_id: Mapped[str | None] = mapped_column(String(20))
+    value: Mapped[object] = mapped_column(JSONB, nullable=False)  # as stored in the form row
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "source", "field", "student_no", "semester", "program_id", "eval_year",
+                         name="uq_supplement_input", postgresql_nulls_not_distinct=True),
     )
 
 

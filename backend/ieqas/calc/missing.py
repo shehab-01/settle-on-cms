@@ -37,6 +37,8 @@ FIELD_LABELS = {
     # form (6)
     "billed_amount": "등록금 고지액",
     "refunded": "환불여부",
+    "payment_method": "납부방식",
+    "returned_on": "복학일",
     "scholarship_type": "장학금 구분",
     "scholarship_confirmed": "장학금 지급확정",
     "scholarship_settled": "결산서 반영",

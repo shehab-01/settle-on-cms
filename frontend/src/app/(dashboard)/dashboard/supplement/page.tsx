@@ -20,11 +20,12 @@ import {
 } from "@/lib/api/ieqas-inputs";
 import { cn } from "@/lib/utils";
 
-const SOURCES: { source: MissingSource; title: string }[] = [
+const SOURCES: { source: MissingSource; title: string; optional?: boolean }[] = [
   { source: "1", title: "학생 기본정보 (양식 1)" },
   { source: "6", title: "등록금·장학금 (양식 6)" },
   { source: "9", title: "법령교육 운영 (양식 9)" },
   { source: "10", title: "내국인 집계" },
+  { source: "6", title: "확인할 항목 (양식 6)", optional: true },
 ];
 
 const YN = ["Y", "N"];
@@ -45,6 +46,7 @@ const FIELD_INPUT: Record<string, FieldInput> = {
   status_changed_on: { kind: "date" },
   billed_amount: { kind: "number", unit: "원" },
   refunded: { kind: "select", options: YN },
+  payment_method: { kind: "select", options: ["완납", "분할", "일부"] },
   returned_on: { kind: "date" },
   scholarship_type: {
     kind: "select",
@@ -197,8 +199,9 @@ export default function SupplementPage() {
   }, [data]);
 
   const fieldLabel = (source: string, field: string) => data?.fields?.[source]?.[field] ?? field;
+  const optional = data?.optional ?? [];
   const visible = (data?.items ?? []).filter((r) => !filter || r.indicators.includes(filter));
-  const filled = (data?.items ?? []).filter((r) => (values[rowKey(r)] ?? "").trim() !== "");
+  const filled = [...(data?.items ?? []), ...optional].filter((r) => (values[rowKey(r)] ?? "").trim() !== "");
 
   async function save() {
     if (filled.length === 0) return;
@@ -249,15 +252,15 @@ export default function SupplementPage() {
       />
       <LoadState error={error} loading={!data && !error} />
       {data && data.count === 0 && (
-        <SectionCard>
+        <SectionCard className="mb-4">
           <div className="py-6 text-center text-[12.5px] font-semibold text-slate-500">
             미입력 항목이 없습니다. 모든 지표를 확정할 수 있습니다.
           </div>
         </SectionCard>
       )}
-      {data && data.count > 0 && (
+      {data && data.count + optional.length > 0 && (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-2">
+          {data.count > 0 && <div className="mb-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setFilter("")}
@@ -281,10 +284,11 @@ export default function SupplementPage() {
                 {labels[key] ?? key} {n}
               </button>
             ))}
-          </div>
+          </div>}
 
-          {SOURCES.map(({ source, title }) => {
-            const rows = visible.filter((r) => r.source === source);
+          {SOURCES.map(({ source, title, optional: isOptional }) => {
+            const section = isOptional ? `${source}-optional` : source;
+            const rows = isOptional ? optional : visible.filter((r) => r.source === source);
             if (rows.length === 0) return null;
             if (source === "10") {
               return (
@@ -300,14 +304,20 @@ export default function SupplementPage() {
               );
             }
             const fields = Array.from(new Set(rows.map((r) => r.field)));
-            const shown = showAll[source] ? rows : rows.slice(0, ROW_LIMIT);
+            const shown = showAll[section] ? rows : rows.slice(0, ROW_LIMIT);
             return (
               <SectionCard
-                key={source}
+                key={section}
                 title={title}
                 className="mb-4"
                 action={<span className="text-[11.5px] font-semibold text-slate-400">{rows.length}건</span>}
               >
+                {isOptional && (
+                  <Notice tone="info" className="mb-3 mt-0">
+                    비워 두어도 지표는 확정됩니다. 납부방식이 비어 있으면 완납으로, 복학일이 비어 있으면 양식 1의 학적변동일로 봅니다. 분할·일부
+                    납부한 학생과, 기준학기보다 먼저 납부하고 복학한 학생만 입력하세요.
+                  </Notice>
+                )}
                 <div className="mb-3">
                   <BulkFill
                     fields={fields}
@@ -330,7 +340,7 @@ export default function SupplementPage() {
                     <thead className="bg-slate-50 text-slate-500">
                       <tr>
                         {[source === "9" ? "프로그램ID" : "학번", ...(source === "9" ? [] : ["이름"]),
-                          ...(source === "6" ? ["학기"] : []), "항목", "입력", "막는 지표"].map((h) => (
+                          ...(source === "6" ? ["학기"] : []), "항목", "입력", ...(isOptional ? [] : ["막는 지표"])].map((h) => (
                           <th key={h} className="border-b border-slate-200 px-2.5 py-1.5 text-left font-bold">
                             {h}
                           </th>
@@ -362,25 +372,27 @@ export default function SupplementPage() {
                               />
                               {problem && <div className="mt-1 text-[11px] font-semibold text-red">{problem}</div>}
                             </td>
-                            <td className="px-2.5 py-1.5">
-                              <div className="flex flex-wrap gap-1">
-                                {r.indicator_labels.map((l) => (
-                                  <Pill key={l} tone="orange">
-                                    {l}
-                                  </Pill>
-                                ))}
-                              </div>
-                            </td>
+                            {!isOptional && (
+                              <td className="px-2.5 py-1.5">
+                                <div className="flex flex-wrap gap-1">
+                                  {r.indicator_labels.map((l) => (
+                                    <Pill key={l} tone="orange">
+                                      {l}
+                                    </Pill>
+                                  ))}
+                                </div>
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
-                {rows.length > ROW_LIMIT && !showAll[source] && (
+                {rows.length > ROW_LIMIT && !showAll[section] && (
                   <button
                     type="button"
-                    onClick={() => setShowAll((cur) => ({ ...cur, [source]: true }))}
+                    onClick={() => setShowAll((cur) => ({ ...cur, [section]: true }))}
                     className="mt-2 text-[11.5px] font-bold text-blue hover:underline"
                   >
                     나머지 {rows.length - ROW_LIMIT}건 더 보기

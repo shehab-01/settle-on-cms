@@ -181,7 +181,8 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
             data.law_attendance.append(LawAttendanceIn(len(data.law_attendance) + 1, c.student_no, "", True, True,
                                                        has_evidence, c.code, c.other_reason, has_row=False))
             continue
-        claim = LangClaimIn(c.student_no, c.code, c.status, c.other_reason, has_evidence, c.pretest_score)
+        claim = LangClaimIn(c.student_no, c.code, c.status, c.other_reason, has_evidence, c.pretest_score,
+                            c.completed_on)
         (data.claims_new if c.indicator == Indicator.LANG_NEW else data.claims_enrolled).append(claim)
 
     data.attendance = {

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
 
@@ -44,6 +45,7 @@ class ClaimIn(BaseModel):
     other_reason: str | None = Field(default=None, max_length=2000)
     term: str | None = Field(default=None, max_length=20)
     pretest_score: Decimal | None = None  # 언어 ③ 사전평가 점수 (WO-R4)
+    completed_on: date | None = None  # 언어 신입 ⑤ 어학연수 수료일
 
 
 class RowClaimIn(BaseModel):
@@ -113,7 +115,8 @@ async def claims_put(indicator: str, body: ClaimsPut, dry_run: bool = False, ses
     row_kind = indicator in claims.ROW_CLAIMS
     if (body.rows if row_kind else body.claims) is None:
         raise HTTPException(422, "rows가 필요합니다 (등록금·법령교육)" if row_kind else "claims가 필요합니다")
-    edits = [claims.ClaimEdit(c.student_no, c.code, c.other_reason, c.term, c.pretest_score) for c in body.claims or []]
+    edits = [claims.ClaimEdit(c.student_no, c.code, c.other_reason, c.term, c.pretest_score,
+                              c.completed_on) for c in body.claims or []]
     rows = [claims.RowClaim(r.student_no, r.key, r.reason, r.memo) for r in body.rows or []]
     label = LABELS.get(indicator, indicator)
     try:

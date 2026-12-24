@@ -98,6 +98,7 @@ class TuitionRow:
     warnings: list[str] = field(default_factory=list)
     is_claim: bool = False
     missing: list[str] = field(default_factory=list)  # 미입력 items (form column keys) of a row that would count
+    optional: list[str] = field(default_factory=list)  # blank items that are read one way and may be corrected
     # as entered, for the A-3 세부현황 명단 (form columns 6~8)
     paid_date: date | None = None
     scholarship_amount: int = 0
@@ -186,6 +187,8 @@ def classify_records(
         if returned_on is not None and end is not None and returned_on <= end and rec.paid_date is not None:
             if window is not None and rec.paid_date < window:
                 exclude("기준학기 이전 납부 후 복학", WAIVE_EARLY_RETURN)
+        paid_early = window is not None and rec.paid_date is not None and rec.paid_date < window
+        ask_return = paid_early and rec.returned_on is None and not hard and set(soft) <= {WAIVE_EARLY_RETURN}
 
         counted_scholarship = 0
         amount = rec.scholarship_amount or 0
@@ -216,6 +219,9 @@ def classify_records(
 
         waived = rec.is_claim and not locked
         would_count = not hard and (not soft or waived)
+        # 납부방식 blank = 완납 (CEO, 2026-12-24). 복학일 blank = form (1)'s 학적변동일; it matters only when paid early.
+        optional = (["payment_method"] if rec.payment_method is None and would_count else []) + (
+            ["returned_on"] if ask_return else [])
         hard += gap_reasons
         eligible = not hard and not soft
         countable = eligible or (waived and not hard)
@@ -248,6 +254,7 @@ def classify_records(
                 warnings=warnings,
                 is_claim=rec.is_claim,
                 missing=gaps if would_count else [],
+                optional=optional,
                 paid_date=rec.paid_date,
                 scholarship_amount=rec.scholarship_amount or 0,
                 scholarship_paid_date=rec.scholarship_paid_date,

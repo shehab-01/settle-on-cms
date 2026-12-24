@@ -19,7 +19,7 @@ const GROUPS: [string, string[]][] = [
   ["법령교육 운영 · 내국인 집계", ["law_education_sessions", "domestic_tuition_inputs"]],
   ["소명 · 소명 증빙", ["exemption_records", "claim_evidence_files"]],
   ["공시값 · 공시 증빙", ["disclosure_values", "disclosure_imports", "disclosure_evidence_files"]],
-  ["대학 검토 값 · 업로드 이력", ["ieqas_review_values", "upload_batches"]],
+  ["대학 검토 값 · 보완 입력 · 업로드 이력", ["ieqas_review_values", "supplement_inputs", "upload_batches"]],
   ["올해 지표 결과", ["indicator_results", "verdict_results"]],
 ];
 

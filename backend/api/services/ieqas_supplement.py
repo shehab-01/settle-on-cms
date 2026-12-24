@@ -2,7 +2,7 @@
 
 Values typed on the screen go through the same column parsers as the official form uploads
 (``ieqas_upload.SPECS``), so "Y", "2025-09-01", "학부" or "2026년도 1학기" mean what they mean in a file.
-Each change is audited; the caller recalculates.
+Each change is audited and kept in ``supplement_inputs``; the caller recalculates.
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import context_for, load_data, load_ruleset
 from api.services.ieqas_upload import SPECS
 from ieqas.calc.missing import FIELD_LABELS, FORM_LAW_PROGRAMS, FORM_STUDENTS, FORM_TUITION
-from ieqas.pipeline import calculate, missing_list
-from models import AuditLog, LawEducationSession, Student, Tenant, TuitionRecord
+from ieqas.calc.tuition import PAYMENT_FULL, PAYMENT_PARTIAL, PAYMENT_SPLIT
+from ieqas.pipeline import calculate, missing_list, optional_list
+from models import AuditLog, LawEducationSession, Student, SupplementInput, Tenant, TuitionRecord
 
 # source form → field (form column key) → (DB column, convert the parsed core value to the stored value)
 _same = lambda v: v  # noqa: E731
@@ -33,6 +34,8 @@ FIELDS = {
     FORM_TUITION: {
         "billed_amount": ("billed_amount", _same),
         "refunded": ("refunded", _same),
+        "payment_method": ("payment_method",
+                           lambda v: v if v in (PAYMENT_FULL, PAYMENT_SPLIT, PAYMENT_PARTIAL) else None),
         "returned_on": ("returned_on", _same),
         "scholarship_type": ("scholarship_type", _same),
         "scholarship_confirmed": ("scholarship_confirmed", _same),
@@ -57,12 +60,14 @@ async def missing(session: AsyncSession, tenant: Tenant) -> dict:
     rules = await load_ruleset(session, tenant)
     ctx = context_for(tenant, rules)
     data = await load_data(session, tenant, rules)
-    items = missing_list(data, calculate(data, ctx), ctx)
+    calc = calculate(data, ctx)
+    items = missing_list(data, calc, ctx)
     counts: dict[str, int] = {}
     for item in items:
         for key in item["indicators"]:
             counts[key] = counts.get(key, 0) + 1
     return {"count": len(items), "by_indicator": counts, "items": items,
+            "optional": optional_list(data, calc),  # hold nothing back: read as 완납 / 학적변동일 until corrected
             "fields": {src: {f: FIELD_LABELS.get(f, f) for f in fields} for src, fields in FIELDS.items()}}
 
 
@@ -130,8 +135,17 @@ async def apply(session: AsyncSession, tenant: Tenant, items: list[dict], user=N
         changes.append(_Change(row, column, getattr(row, column), value, item))
     if problems:
         raise SupplementError(problems)
+    typed = {_key(t): t for t in await session.scalars(select(SupplementInput).where(
+        SupplementInput.tenant_id == tenant.id))}
     for c in changes:
         setattr(c.row, c.column, c.after)
+        key = _key(SupplementInput(
+            source=c.item["source"], field=c.item["field"], student_no=getattr(c.row, "student_no", None),
+            semester=getattr(c.row, "semester", None), program_id=getattr(c.row, "session_no", None)))
+        if key not in typed:
+            typed[key] = SupplementInput(tenant_id=tenant.id, **dict(zip(KEY, key, strict=True)))
+            session.add(typed[key])
+        typed[key].value, typed[key].updated_by = _plain(c.after), getattr(user, "id", None)
         session.add(AuditLog(
             tenant_id=tenant.id, actor_user_id=getattr(user, "id", None), action="IEQAS_SUPPLEMENT",
             target_type=c.row.__tablename__, target_id=str(c.row.id),
@@ -140,6 +154,13 @@ async def apply(session: AsyncSession, tenant: Tenant, items: list[dict], user=N
         ))
     await session.flush()
     return len(changes)
+
+
+KEY = ("source", "field", "student_no", "semester", "program_id")
+
+
+def _key(t: SupplementInput) -> tuple:
+    return tuple(getattr(t, k) for k in KEY)
 
 
 def _plain(value):

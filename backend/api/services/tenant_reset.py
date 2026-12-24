@@ -2,7 +2,7 @@
 
 What a reset deletes (``RESET_TABLES``): the uploaded forms and everything entered or computed from them —
 students and their rows, 법령교육 운영, 내국인 집계, 소명 and 증빙 files, 공시 values, imports and their 증빙,
-대학 검토 값, upload batches, and the results. Only the current 평가연도: a table with ``eval_year`` keeps its other years
+대학 검토 값, 보완 입력 records, upload batches, and the results. Only the current 평가연도: a table with ``eval_year`` keeps its other years
 (비자, 비자 변경 and 상담 records have no year and are all deleted).
 
 What it keeps: 대학 기준 설정 (the tenant row), users, rules and school overrides, 학과 → 계열, saved column
@@ -51,6 +51,7 @@ RESET_TABLES = (
     "disclosure_values",
     "disclosure_imports",
     "ieqas_review_values",
+    "supplement_inputs",
     "upload_batches",
     "verdict_results",
     "indicator_results",

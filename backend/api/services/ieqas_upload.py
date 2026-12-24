@@ -32,7 +32,7 @@ from decimal import Decimal
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,7 +41,7 @@ from api.timefmt import kst_text, now_utc
 from api.services.ieqas_recalc import context_for, load_ruleset, load_students, recalculate_quietly
 from api.services.upload import header_fingerprint
 from ieqas.calc.missing import FIELD_LABELS
-from ieqas.calc.tuition import PAYMENT_FULL, TuitionRecordIn, classify_records
+from ieqas.calc.tuition import TuitionRecordIn, classify_records
 from ieqas.core.decimal_utils import won_to_thousand
 from ieqas.core.terms import normalize_term, term_label
 from ieqas.domain import (
@@ -80,7 +80,7 @@ from models.domain import (
 )
 from database import Base
 from models.foundation import AuditLog, Tenant
-from models.ieqas import DeptFieldMap, ExemptionRecord, LanguageScore
+from models.ieqas import DeptFieldMap, ExemptionRecord, LanguageScore, SupplementInput
 from models.operations import UploadBatch, UploadMappingProfile
 
 CLAIM_MARK = "소명"
@@ -248,6 +248,7 @@ class RowCheck:
     billed: int = 0  # tuition: 고지액 and the scholarship the classifier counted (won)
     scholarship: int = 0
     missing: list[str] = field(default_factory=list)  # 미입력 items (WO-18): fill in after confirming
+    optional: list[str] = field(default_factory=list)  # blank items read one way, e.g. 납부방식 = 완납
 
     @property
     def values(self) -> dict:
@@ -366,7 +367,7 @@ def _mapping_info(a: Analysis) -> dict:
 def _tuition_in(row_no: int, v: dict) -> TuitionRecordIn:
     return TuitionRecordIn(
         row_no=row_no, student_no=v["student_no"], semester=v["semester"], billed_amount=v.get("billed_amount"),
-        paid_date=v.get("paid_date"), payment_method=v.get("payment_method") or PAYMENT_FULL,
+        paid_date=v.get("paid_date"), payment_method=v.get("payment_method"),
         refunded_or_leave=bool(v.get("refunded_or_leave")), scholarship_amount=v.get("scholarship_amount") or 0,
         scholarship_type=v.get("scholarship_type"), scholarship_paid_date=v.get("scholarship_paid_date"),
         note=v.get("note"), **note_claim(Indicator.TUITION, v.get("note")), refunded=v.get("refunded"),
@@ -432,6 +433,7 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
             for r, c in zip(valid, classified, strict=True):
                 r.included_before, r.included_after, r.reasons = c.included_before, c.included_after, c.reasons
                 r.billed, r.scholarship, r.missing = c.billed_amount, c.counted_scholarship, c.missing
+                r.optional = c.optional
                 r.parsed.warnings.extend(w for w in c.warnings if w not in r.parsed.warnings)
 
     manual = 0
@@ -540,6 +542,13 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
     if r.get("claim_reasons"):
         warnings.append(f"지금 입력된 소명 사유·메모 {r['claim_reasons']}건이 지워지고 이 파일의 비고 내용으로 바뀝니다 "
                         "(증빙 파일은 유지)")
+    r["payment_unknown"] = sum(1 for row in a.rows if "payment_method" in row.optional)
+    # shown only: nothing is lost by confirming, so it needs no checkbox
+    r["notices"] = [f"납부방식 미확인 {r['payment_unknown']}건: 비어 있어 완납으로 보고 계산합니다. "
+                    "분할·일부 납부는 확정 후 보완 입력에서 고치세요"] if r["payment_unknown"] else []
+    r["supplements"] = await _replaced_supplements(session, tenant, a)
+    if r["supplements"]:
+        warnings.append(f"보완 입력값 {r['supplements']}건이 파일 값으로 바뀝니다")
     r["content_hash"] = content_hash(a)
     applied = await _applied_batch(session, tenant, a.form.code)
     r["file_name"] = a.file_name
@@ -552,6 +561,31 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
         warnings.append(f"이미 반영된 파일과 내용이 같습니다 ({r['same_as']['datetime']} {r['same_as']['uploader']} 업로드). "
                         "다시 반영하면 그 뒤 화면에서 고친 값(보완 입력·소명 입력)은 지워집니다")
     r["warnings"], r["needs_ack"] = warnings, bool(warnings)
+
+
+async def _replaced_supplements(session: AsyncSession, tenant: Tenant, a: Analysis) -> int:
+    """How many values typed on 보완 입력 this file would change: still in the form's rows, and blank, different or
+    without a row in the file."""
+    from api.services.ieqas_supplement import FIELDS, _plain as plain  # it imports this module
+
+    typed = (await session.scalars(select(SupplementInput).where(
+        SupplementInput.tenant_id == tenant.id, SupplementInput.source == a.form.code))).all()
+    if not typed:
+        return 0
+    model, key = {"1": (Student, ("student_no",)), "6": (TuitionRecord, ("student_no", "semester")),
+                  "9": (LawEducationSession, ("session_no",))}[a.form.code]
+    new = ([_student_row(tenant, r.values, ()) for r in a.valid_rows] if a.form.code == "1"
+           else _models(a.form, tenant, a.valid_rows))
+    after = {tuple(v[k] for k in key): v for v in new}
+    before = {tuple(getattr(row, k) for k in key): row for row in await session.scalars(select(model).where(
+        model.tenant_id == tenant.id))}
+    changed = 0
+    for t in typed:
+        k = (t.program_id,) if a.form.code == "9" else (t.student_no, t.semester)[:len(key)]
+        column = FIELDS[t.source][t.field][0]
+        if k in before and plain(getattr(before[k], column)) == t.value:  # else an earlier upload replaced it
+            changed += k not in after or plain(after[k][column]) != t.value
+    return changed
 
 
 def _result(r: RowCheck) -> str:
@@ -773,7 +807,7 @@ def _models(form: OfficialForm, tenant: Tenant, rows: list[RowCheck]) -> list[di
             out.append({"_model": TuitionRecord, **t, "row_no": n, "student_no": v["student_no"],
                         "semester": v["semester"], "billed_amount": v.get("billed_amount"),
                         "tuition_paid": v.get("paid_amount") if v.get("paid_amount") is not None else v.get("legacy_paid"),
-                        "paid_date": v.get("paid_date"), "payment_method": v.get("payment_method") or PAYMENT_FULL,
+                        "paid_date": v.get("paid_date"), "payment_method": v.get("payment_method"),  # blank = 완납, but shown as 미확인
                         "refunded_or_leave": bool(v.get("refunded_or_leave")), "refunded": v.get("refunded"),
                         "returned_on": v.get("returned_on"), "scholarship": v.get("scholarship_amount") or 0,
                         "scholarship_type": v.get("scholarship_type"),
@@ -820,12 +854,14 @@ async def _existing_count(session: AsyncSession, tenant: Tenant, code: str) -> i
     return total
 
 
-async def _pretest_scores(session: AsyncSession, tenant: Tenant) -> dict[tuple[str, str, int], Decimal]:
-    """사전평가 점수 typed on the 소명 screen (WO-R4). Form (2) has no column for it, so a re-upload that keeps the
-    student's 소명 code keeps the score."""
-    return {(r.indicator, r.student_no, r.code): r.pretest_score for r in (await session.scalars(
+async def _claim_details(session: AsyncSession, tenant: Tenant) -> dict[tuple[str, str, int], dict]:
+    """사전평가 점수 (WO-R4) and 어학연수 수료일 typed on the 소명 screen. Form (2) has no column for them, so a
+    re-upload that keeps the student's 소명 code keeps them."""
+    return {(r.indicator, r.student_no, r.code): {"pretest_score": r.pretest_score, "completed_on": r.completed_on}
+            for r in (await session.scalars(
         select(ExemptionRecord).where(*_scope_where(ExemptionRecord, tenant),
-                                      ExemptionRecord.pretest_score.is_not(None)))).all()}
+                                      or_(ExemptionRecord.pretest_score.is_not(None),
+                                          ExemptionRecord.completed_on.is_not(None))))).all()}
 
 
 async def _insert(session: AsyncSession, values: list[dict]) -> None:
@@ -909,7 +945,7 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
         deleted = 0
         for model in _REPLACED[code]:
             deleted += (await session.execute(delete(model).where(*_scope_where(model, tenant)))).rowcount
-        scores = await _pretest_scores(session, tenant) if code == "2" else {}
+        details = await _claim_details(session, tenant) if code == "2" else {}
         if code in CLAIM_INDICATORS:
             deleted += (await session.execute(delete(ExemptionRecord).where(
                 *_scope_where(ExemptionRecord, tenant),
@@ -917,7 +953,8 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
         values = _models(a.form, tenant, a.valid_rows)
         for v in values:  # one shape for every row of the insert
             if code == "2" and v["_model"] is ExemptionRecord:
-                v["pretest_score"] = scores.get((v["indicator"], v["student_no"], v["code"]))
+                v.update(details.get((v["indicator"], v["student_no"], v["code"]),
+                                     {"pretest_score": None, "completed_on": None}))
         inserted = len(values)
         await _insert(session, values)
         replaced = {"insert": inserted, "update": 0, "delete": deleted}

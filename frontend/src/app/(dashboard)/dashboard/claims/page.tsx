@@ -42,6 +42,7 @@ const STATUS: Record<string, { text: string; tone: PillTone }> = {
   excluded_new: { text: "분모 제외", tone: "blue" },
   not_new: { text: "신입생 아님", tone: "red" },
   requirement_not_met: { text: "요건 미달", tone: "red" },
+  completion_out: { text: "인정 기간 밖", tone: "red" },
   no_evidence: { text: "미반영", tone: "red" },
   rejected: { text: "불인정", tone: "red" },
   outside: { text: "대상 아님", tone: "slate" },
@@ -51,7 +52,7 @@ const STATUS: Record<string, { text: string; tone: PillTone }> = {
 /** One wording for a 소명 without its 증빙, on every tab (WO-R1). */
 const NEEDS_EVIDENCE = "증빙 필요";
 
-type CodeDraft = Record<string, { code: number; other_reason: string; term: string; pretest: string }>;
+type CodeDraft = Record<string, { code: number; other_reason: string; term: string; pretest: string; completed: string }>;
 type RowDraft = Record<string, { reason: number | null; memo: string }>;
 type Draft = { codes: CodeDraft; rows: RowDraft };
 
@@ -62,7 +63,7 @@ function draftOf(screen: ClaimScreen): Draft {
   const rows: RowDraft = {};
   for (const r of screen.rows) {
     if (screen.kind === "code" && r.code != null) {
-      codes[r.student_no] = { code: r.code, other_reason: r.other_reason ?? "", term: r.term ?? "", pretest: r.pretest_score ?? "" };
+      codes[r.student_no] = { code: r.code, other_reason: r.other_reason ?? "", term: r.term ?? "", pretest: r.pretest_score ?? "", completed: r.completed_on ?? "" };
     }
     if (screen.kind === "row" && r.claimed) rows[rowKey(r)] = { reason: r.reason ?? null, memo: r.memo ?? "" };
   }
@@ -88,6 +89,7 @@ function bodyOf(kind: ClaimScreen["kind"], draft: Draft): ClaimsBody {
         other_reason: c.other_reason.trim() || null,
         term: c.term.trim() || null,
         pretest_score: c.pretest && Number.isFinite(Number(c.pretest)) ? c.pretest : null,
+        completed_on: c.completed || null,
       }),
     ),
   };
@@ -101,6 +103,11 @@ function sameDraft(a: Draft, b: Draft): boolean {
 /** 사전평가 점수 under this student's minimum: shown, never blocks the save (WO-R4). */
 function below(d: CodeDraft[string], r: ClaimRow): boolean {
   return d.pretest !== "" && !!r.pretest_min && Number(d.pretest) < Number(r.pretest_min);
+}
+
+/** 어학연수 수료일 outside this student's 인정 기간: saved, but the 소명 is not counted. */
+function outsidePeriod(d: CodeDraft[string], r: ClaimRow): boolean {
+  return !!d.completed && !!r.completion_from && !!r.completion_to && (d.completed < r.completion_from || d.completed > r.completion_to);
 }
 
 /** What a row 소명 still needs before it can be saved, or null (the server checks the same). */
@@ -319,11 +326,11 @@ export default function ClaimsPage() {
     setDraft((d) => {
       const codes = { ...d.codes };
       if (code === null) delete codes[no];
-      else codes[no] = { ...(codes[no] ?? { other_reason: "", term: "", pretest: "" }), code };
+      else codes[no] = { ...(codes[no] ?? { other_reason: "", term: "", pretest: "", completed: "" }), code };
       return { ...d, codes };
     });
   }
-  function setCodeField(no: string, field: "other_reason" | "term" | "pretest", value: string) {
+  function setCodeField(no: string, field: "other_reason" | "term" | "pretest" | "completed", value: string) {
     setDraft((d) => (d.codes[no] ? { ...d, codes: { ...d.codes, [no]: { ...d.codes[no], [field]: value } } } : d));
   }
   function toggleRow(k: string) {
@@ -417,6 +424,12 @@ export default function ClaimsPage() {
             <div className="mt-2 text-[11px] font-medium text-slate-500">
               사전평가 점수로 소명하면 아래 표에서 {codeMark(screen.indicator, screen.pretest_code)}을 고르고 점수를 입력하세요. 기준보다 낮으면
               &ldquo;기준 미달&rdquo;로 표시하며 저장은 됩니다. 사회통합프로그램 단계로 소명하면 점수를 비워 두세요.
+            </div>
+          )}
+          {screen.completion_code !== null && (
+            <div className="mt-1 text-[11px] font-medium text-slate-500">
+              {codeMark(screen.indicator, screen.completion_code)}은 어학연수 수료일을 함께 입력하세요. 입학일 직전 2년 이내에 수료해야 인정하며, 비어 있으면
+              &ldquo;수료일 확인 필요&rdquo;로 표시합니다.
             </div>
           )}
           {screen.english_scores.length > 0 && (
@@ -578,6 +591,23 @@ export default function ClaimsPage() {
                                 {r.pretest_min && <span className="font-medium text-slate-400">기준 {r.pretest_min}점</span>}
                               </label>
                             )}
+                            {d && screen.completion_code !== null && d.code === screen.completion_code && (
+                              <label className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                                어학연수 수료일
+                                <input
+                                  type="date"
+                                  value={d.completed}
+                                  onChange={(e) => setCodeField(r.student_no, "completed", e.target.value)}
+                                  aria-label={`${r.student_no} 어학연수 수료일`}
+                                  className={cn("h-7 rounded border bg-white px-1.5 tabular-nums", !d.completed || outsidePeriod(d, r) ? "border-orange" : "border-slate-200")}
+                                />
+                                {r.completion_from && r.completion_to && (
+                                  <span className="font-medium text-slate-400">
+                                    인정 {r.completion_from} ~ {r.completion_to}
+                                  </span>
+                                )}
+                              </label>
+                            )}
                             {isCouncilCode(screen.indicator, d?.code) && (
                               <div className="mt-0.5">
                                 <Pill tone="amber">{COUNCIL_TEXT}</Pill>
@@ -623,6 +653,11 @@ export default function ClaimsPage() {
                         {d && d.code === screen.pretest_code && below(d, r) && (
                           <div className="mt-0.5">
                             <Pill tone="amber">기준 미달</Pill>
+                          </div>
+                        )}
+                        {d && screen.completion_code !== null && d.code === screen.completion_code && !d.completed && (
+                          <div className="mt-0.5">
+                            <Pill tone="amber">수료일 확인 필요</Pill>
                           </div>
                         )}
                         {kind === "code" && sel && r.claim_status && r.claim_status !== "counted" && r.notes?.length ? (

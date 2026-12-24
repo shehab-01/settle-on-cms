@@ -33,7 +33,7 @@ from ieqas.calc.common import (
 from ieqas.calc.formulas import lang_ratio
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
 from ieqas.core.decimal_utils import floor_int, format_decimal, to_decimal
-from ieqas.core.terms import normalize_term, term_start
+from ieqas.core.terms import months_before, normalize_term, term_start
 from ieqas.domain import (
     CEFR_ORDER,
     ENGLISH_TEST_LABELS,
@@ -61,6 +61,7 @@ CLAIM_OVER_CAP = "over_cap"  # 자체평가 상한 초과
 CLAIM_EXCLUDED_NEW = "excluded_new"  # 재학 ② 신입생 → 소명 후 분모에서 제외
 CLAIM_NOT_NEW = "not_new"  # 재학 ② but not a 신입생
 CLAIM_REQUIREMENT_NOT_MET = "requirement_not_met"  # 재학 ① 요건 미달
+CLAIM_COMPLETION_OUT = "completion_out"  # 자체평가: 어학연수 수료일이 인정 기간 밖
 CLAIM_NO_EVIDENCE = "no_evidence"  # 증빙이 없으면 반영하지 않는 설정에서 증빙 없음
 CHECK_MET, CHECK_NOT_MET, CHECK_UNKNOWN = "met", "not_met", "unknown"
 _DIGITS = re.compile(r"\d+")
@@ -84,6 +85,7 @@ class LangClaimIn:
     other_reason: str | None = None
     has_evidence: bool = False  # an attached file or the upload's 증빙 ID
     pretest_score: Decimal | None = None  # 사회통합프로그램 사전평가 점수, for the 사전평가 code only (WO-R4)
+    completed_on: date | None = None  # 어학연수 수료일, for the 자체평가 code only
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,8 @@ class LangStudentRow:
     pretest_score: Decimal | None = None  # 사전평가 점수 of the 소명 (WO-R4)
     pretest_min: Decimal | None = None  # what this student needs
     pretest_below: bool = False  # 기준 미달: shown, the 소명 still counts
+    completed_on: date | None = None  # 어학연수 수료일 of a 자체평가 소명
+    completion_check: str | None = None  # met | not_met (not counted) | unknown (확인 필요, still counted)
 
 
 @dataclass
@@ -393,6 +397,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
         if claim is not None:
             row.claim_code, row.claim_evidence, row.claim_reason = claim.code, claim.has_evidence, claim.other_reason
             _pretest(row, claim, students[row.student_no], Indicator.LANG_NEW, rules)
+            _completion(row, claim, students[row.student_no], rules)
         if row.met_by is not None:
             row.counted_after = row.met_by
             if claim is not None:
@@ -400,6 +405,9 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
                 row.notes.append(f"이미 충족: 소명 코드 {claim.code} 미반영")
             continue
         if claim is None or _blocked(row, claim, evidence):
+            continue
+        if row.completion_check == CHECK_NOT_MET:  # does not use up the 상한
+            row.claim_status = CLAIM_COMPLETION_OUT
             continue
         if claim.code == cap_code:
             if capped >= cap:
@@ -426,6 +434,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
         value.warnings.extend(override_warnings)
     after.warnings.extend(claim_warnings)
     after.warnings.extend(_pretest_warnings(rows))
+    after.warnings.extend(_completion_warnings(rows))
     after.detail["claims"] = _summary(rows)
     if over_cap:
         after.warnings.append(f"자체평가(코드 {cap_code}) 소명 {over_cap}명이 상한({cap}명)을 넘어 반영하지 않았습니다")
@@ -548,6 +557,46 @@ def _pretest(row: LangStudentRow, claim: LangClaimIn, student: StudentIn, indica
 def _pretest_warnings(rows: list[LangStudentRow]) -> list[str]:
     below = sum(1 for r in rows if r.pretest_below)
     return [f"사전평가 점수가 기준에 못 미치는 소명이 {below}명 있습니다. 증빙을 확인하세요"] if below else []
+
+
+def completion_code(indicator: str, rules: RuleSet) -> int | None:
+    """The 소명 code that takes an 어학연수 수료일 (신입 자체평가), or None."""
+    if indicator != Indicator.LANG_NEW or not rules.has("LANG_CAP_COMPLETION_MONTHS"):
+        return None
+    return int(rules.number("LANG_CAP_CODE"))
+
+
+def completion_window(student: StudentIn, rules: RuleSet) -> tuple[date, date] | None:
+    """When the 어학연수 must have been completed: up to two years before 입학일, 입학일 included."""
+    admitted = student.admission_date or term_start(student.admission_term)
+    if admitted is None:
+        return None
+    return months_before(admitted, int(rules.number("LANG_CAP_COMPLETION_MONTHS"))), admitted
+
+
+def _completion(row: LangStudentRow, claim: LangClaimIn, student: StudentIn, rules: RuleSet) -> None:
+    if claim.code != completion_code(Indicator.LANG_NEW, rules):
+        return
+    row.completed_on, window = claim.completed_on, completion_window(student, rules)
+    if claim.completed_on is None or window is None:
+        row.completion_check = CHECK_UNKNOWN
+        row.notes.append("어학연수 수료일 확인 필요")
+        return
+    start, end = window
+    if start <= claim.completed_on <= end:
+        row.completion_check = CHECK_MET
+        return
+    row.completion_check = CHECK_NOT_MET
+    why = "입학일 이후 수료" if claim.completed_on > end else "입학일 직전 2년보다 이전 수료"
+    row.notes.append(f"어학연수 수료일 {claim.completed_on.isoformat()}: {why}라서 인정하지 않습니다 "
+                     f"(인정 기간 {start.isoformat()} ~ {end.isoformat()})")
+
+
+def _completion_warnings(rows: list[LangStudentRow]) -> list[str]:
+    unknown = sum(1 for r in rows if r.completion_check == CHECK_UNKNOWN and r.claim_status == CLAIM_COUNTED)
+    out = sum(1 for r in rows if r.claim_status == CLAIM_COMPLETION_OUT)
+    return ([f"어학연수 수료일이 없는 소명 {unknown}명: 확인 필요 (소명 입력에서 수료일을 적으세요)"] if unknown else []) + (
+        [f"어학연수 수료일이 인정 기간 밖인 소명 {out}명은 반영하지 않았습니다"] if out else [])
 
 
 def _blocked(row: LangStudentRow, claim: LangClaimIn, evidence: EvidenceRule) -> bool:

@@ -239,6 +239,8 @@ export type MissingAll = {
   count: number;
   by_indicator: Record<string, number>;
   items: MissingRow[];
+  /** blank items that hold nothing back: 납부방식 (read as 완납), 복학일 of an early payment (read as 학적변동일) */
+  optional: MissingRow[];
   /** source form → field → label, for the fields 보완 입력 can fill */
   fields: Record<string, Record<string, string>>;
 };

@@ -173,6 +173,8 @@ export type ReplaceNotice = {
   summary: string;
   warnings: string[];
   needs_ack: boolean;
+  /** shown before 확정, no checkbox: 납부방식 미확인 N건 */
+  notices?: string[];
   same_as: { datetime: string; uploader: string } | null;
   /** wireframe 14: 현재 적용 중 / 새 파일 */
   file_name: string;

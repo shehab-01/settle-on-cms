@@ -637,6 +637,11 @@ function ReplaceCard({
     >
       <div className="font-bold">{notice.summary}</div>
       {notice.existing > 0 && <Comparison notice={notice} />}
+      {(notice.notices ?? []).map((n) => (
+        <div key={n} className="mt-1 font-semibold">
+          {n}
+        </div>
+      ))}
       {warned && (
         <>
           <ul className="mt-1 list-disc pl-4 font-semibold">

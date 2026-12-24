@@ -57,6 +57,10 @@ export type ClaimRow = {
   pretest_score?: string | null;
   pretest_min?: string | null;
   pretest_below?: boolean;
+  /** 언어 신입 ⑤: 어학연수 수료일, and the period in which it is accepted for this student */
+  completed_on?: string | null;
+  completion_from?: string | null;
+  completion_to?: string | null;
   outside?: boolean;
   column?: string;
   met_by?: string | null;
@@ -88,6 +92,8 @@ export type ClaimScreen = {
   english_scores: { test: string; minimum: string; period: string }[];
   /** 언어: the 소명 code that takes a 사전평가 점수 (WO-R4) */
   pretest_code: number | null;
+  /** 언어 신입: the 소명 code that takes an 어학연수 수료일 */
+  completion_code: number | null;
   before: Stage;
   after: Stage;
   summary: { total: number; counted: number; no_evidence?: number; pending?: number } | null;
@@ -96,7 +102,7 @@ export type ClaimScreen = {
   ieqas?: { ok: boolean; label?: string; error?: string };
 };
 
-export type ClaimEdit = { student_no: string; code: number; other_reason?: string | null; term?: string | null; pretest_score?: string | null };
+export type ClaimEdit = { student_no: string; code: number; other_reason?: string | null; term?: string | null; pretest_score?: string | null; completed_on?: string | null };
 export type RowClaim = { student_no: string; key: string; reason?: number | null; memo?: string | null };
 export type ClaimsBody = { claims?: ClaimEdit[]; rows?: RowClaim[] };
 
