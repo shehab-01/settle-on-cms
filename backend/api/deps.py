@@ -94,9 +94,9 @@ NOT_OF_A_YEAR = (
     "/ieqas/form-check",  # itself: 대학 검토 값 저장
     "/indicators/history/import",  # itself: the years are in the file
     "/tenant/config",  # itself: the current 평가연도 can still be changed
-    "/tenant/years",  # 연도 시작, 마감 and 해제 name their year
+    "/tenant/years",  # 연도 시작, 마감, 해제, 승격 and 초안 삭제 name their year
 )
-CLOSING_ROUTES = ("/tenant/years/{year}/close", "/tenant/years/{year}/reopen")
+ALONE = "/tenant/years"  # these wait until no other request of the school is writing
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -113,7 +113,7 @@ async def _use_chosen_year(request: Request, session: AsyncSession, tenant_id) -
         raise HTTPException(status_code=422, detail=f"{YEAR_HEADER} must be a year")
     path = request.scope["route"].path
     if write:  # before anything is read, so nothing read is older than a 마감 that has just finished
-        await years.hold(session, tenant_id, alone=path in CLOSING_ROUTES)
+        await years.hold(session, tenant_id, alone=path.startswith(ALONE))
     try:
         if raw is None:
             await years.leave(session, tenant_id)  # a no-op: only the tests use one session for several requests

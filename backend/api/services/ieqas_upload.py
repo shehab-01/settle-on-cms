@@ -237,8 +237,8 @@ def describe_forms(year: int) -> list[dict]:
     return out
 
 
-def template_bytes(form: OfficialForm, year: int) -> bytes:
-    return spec_workbook(form.spec, UPLOAD_ROW_LIMIT, year)
+def template_bytes(form: OfficialForm, year: int, draft: bool = False) -> bytes:
+    return spec_workbook(form.spec, UPLOAD_ROW_LIMIT, year, draft)
 
 
 # ───────────── analysis ─────────────

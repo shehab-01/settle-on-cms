@@ -34,7 +34,7 @@ from models.rule_engine import IndicatorResult
 router = APIRouter(prefix="/indicators", tags=["indicators"])
 
 from api.config import tenant_eval_year
-from api.services.years import empty_years, overview
+from api.services.years import not_in_history, on_draft, overview
 
 # 지표명(정규화) → indicator_code
 NAME_TO_CODE = {
@@ -108,7 +108,7 @@ async def indicator_history_years(
             .distinct()
         )
     ).scalars().all()
-    for y in await empty_years(session, tenant):
+    for y in await not_in_history(session, tenant):
         verdicts.pop(y, None)
     years = sorted(set(verdicts) | set(legacy_years), reverse=True)
 
@@ -118,7 +118,10 @@ async def indicator_history_years(
     out: list[HistYearRow] = []
     for y in years:
         if y in verdicts:
-            out.append(_verdict_row(verdicts[y]))
+            row = _verdict_row(verdicts[y])
+            if y == tenant.eval_year and on_draft(session):
+                row.badge_label, row.badge_tone = "초안", "slate"
+            out.append(row)
             continue
         s = await certification_summary(session, tenant_id=tenant_id, eval_year=y)
         mandatory = s["mandatory"]["passed"]
@@ -218,10 +221,10 @@ async def indicator_trends(
         )
     ).all()
 
-    empty = await empty_years(session, await session.get(Tenant, tenant_id))
+    left_out = await not_in_history(session, await session.get(Tenant, tenant_id))
     picked: dict[tuple[str, int], tuple] = {}
     for code, applicant_type, year, value, passed, stage in rows:
-        if stage is not None and year in empty:
+        if stage is not None and year in left_out:
             continue
         key = code if not applicant_type else f"{code}_{applicant_type}"
         if stage is None and (key, year) in picked:
@@ -291,8 +294,9 @@ async def import_history(
                 detail=f"필수 열이 없습니다: 지표 / 평가연도 / 산출값 (missing '{req}')",
             )
 
-    active_year = await tenant_eval_year(session, tenant_id)
-    closed = {y["year"] for y in (await overview(session, tenant_id))["years"] if y["closed"]}
+    school = await overview(session, tenant_id)
+    active_year = min(await tenant_eval_year(session, tenant_id), school["current"])  # also while a 초안 is open
+    closed = {y["year"] for y in school["years"] if y["closed"]}
     imported = 0
     errors: list[dict] = []
     for n, row in enumerate(rows[1:], start=2):

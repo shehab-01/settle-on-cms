@@ -2,7 +2,8 @@
 
 :func:`check` counts what still has to be settled. ``required`` items must be 0 (소명 사유 미입력, 소명 증빙 없음, 공시
 불일치 without a 사유); ``warning`` items (no 공시값, 확정 불가 지표) only have to be seen and ticked (the CEO's answer 7).
-진행 중 승격 (WO-Y9) and the final report (WO-21~) use the same check.
+진행 중 승격 (WO-Y9, ``api/services/draft.py``) uses the same check, and also needs the 공시값 and the year before closed;
+the final report (WO-21~) will use it too.
 
 :func:`close` keeps a copy of the year's data, results and rules as the next 마감 차수, and the year is read-only from then
 on: ``api/deps.py`` refuses its changes, and it is calculated with the rules it was closed with (``years.frozen``).
@@ -79,7 +80,8 @@ async def items_for(session: AsyncSession, tenant: Tenant, calc: Calculation) ->
     reason = Item("claim_reason", REQUIRED, "소명 사유 미입력", "건", CLAIMS)
     evidence = Item("claim_evidence", REQUIRED, "소명 증빙 없음", "명", CLAIMS)
     mismatch = Item("disclosure_reason", REQUIRED, "공시 불일치 사유 없음", "건", DISCLOSURES)
-    no_value = Item("disclosure_missing", WARNING, "공시값 없음", "건", DISCLOSURES)
+    # a 초안 is promoted only after the 공시자료 have been compared (WO-Y9); a 마감 without them is possible
+    no_value = Item("disclosure_missing", REQUIRED if years.on_draft(session) else WARNING, "공시값 없음", "건", DISCLOSURES)
     open_ = Item("undetermined", WARNING, "확정 불가 지표", "개", "/dashboard/supplement")
     for key, outcome in calc.outcomes.items():
         if outcome is None:  # the track has no such indicator
@@ -101,17 +103,36 @@ async def items_for(session: AsyncSession, tenant: Tenant, calc: Calculation) ->
 async def check(session: AsyncSession, tenant_id, year: int) -> dict:
     """점검: what stands between the year and its 마감."""
     tenant = await _on(session, tenant_id, year)
-    return await _check(session, tenant, await compute(session, tenant))
+    return await check_of(session, tenant, await compute(session, tenant))
 
 
-async def _check(session: AsyncSession, tenant: Tenant, calc: Calculation) -> dict:
+async def check_of(session: AsyncSession, tenant: Tenant, calc: Calculation) -> dict:
     items = [i.body() for i in await items_for(session, tenant, calc)]
     students = await session.scalar(select(func.count()).select_from(Student).where(Student.tenant_id == tenant.id))
     if not students:
         items.insert(0, {"key": "roster", "level": REQUIRED, "label": "학생 명단 없음", "unit": "건", "count": 1,
                          "href": "/dashboard/upload", "parts": []})
-    return {"year": tenant.eval_year, "ready": not any(i["count"] for i in items if i["level"] == REQUIRED),
+    draft = years.on_draft(session)
+    if draft:
+        open_ = not await years.is_closed(session, tenant.id, tenant.eval_year - 1)
+        items.append({"key": "previous_open", "level": REQUIRED, "label": f"{tenant.eval_year - 1} 평가연도 마감 안 함",
+                      "unit": "건", "count": int(open_), "href": "/dashboard/settings", "parts": []})
+    return {"year": tenant.eval_year, "draft": draft, "ready": not any(i["count"] for i in items if i["level"] == REQUIRED),
             "items": items}
+
+
+def ensure_passed(found: dict, acknowledged: set[str], action: str) -> list[dict]:
+    """Refuse the ``action`` unless every required item is at 0 and every open warning was ticked. Returns what is
+    still open."""
+    def text(items) -> str:
+        return ", ".join(f"{i['label']} {i['count']}{i['unit']}" for i in items)
+
+    left = [i for i in found["items"] if i["count"]]
+    if not found["ready"]:
+        raise YearError(f"먼저 해결해야 {action} 수 있습니다: " + text(i for i in left if i["level"] == REQUIRED))
+    if unseen := [i for i in left if i["key"] not in acknowledged]:
+        raise YearError("확인 체크가 필요합니다: " + text(unseen))
+    return left
 
 
 async def close(session: AsyncSession, tenant_id, year: int, acknowledged: set[str], user=None) -> YearClosing:
@@ -119,15 +140,10 @@ async def close(session: AsyncSession, tenant_id, year: int, acknowledged: set[s
     tenant = await _on(session, tenant_id, year)
     if await years.is_closed(session, tenant_id, year):
         raise YearError(f"{year} 평가연도는 이미 마감되었습니다")
+    if years.on_draft(session):
+        raise YearError(f"{year} 평가연도는 초안입니다. 진행 중으로 올린 뒤에 마감할 수 있습니다")
     calc = await recalculate(session, tenant)
-    found = await _check(session, tenant, calc)
-    left = [i for i in found["items"] if i["count"]]
-    if not found["ready"]:
-        raise YearError("먼저 해결해야 마감할 수 있습니다: " + ", ".join(
-            f"{i['label']} {i['count']}{i['unit']}" for i in left if i["level"] == REQUIRED))
-    if unseen := [i for i in left if i["key"] not in acknowledged]:
-        raise YearError("확인 체크가 필요합니다: " + ", ".join(
-            f"{i['label']} {i['count']}{i['unit']}" for i in unseen))
+    left = ensure_passed(await check_of(session, tenant, calc), acknowledged, "마감할")
 
     rules = await load_ruleset(session, tenant)
     kept = {"school": {f: getattr(tenant, f) for f in SCHOOL_PROFILE}, "settings": years.snapshot(tenant),

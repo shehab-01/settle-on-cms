@@ -72,25 +72,44 @@ export async function updateTenantConfig(
 
 export type YearInfo = {
   year: number;
-  /** current = the school's 평가연도; input = another year with its own data; not_started = a past year it could enter */
-  state: "current" | "input" | "not_started";
+  /** current = the school's 평가연도; draft = the next year's 초안;
+   * input = another year with its own data; not_started = a past year it could enter */
+  state: "current" | "draft" | "input" | "not_started";
   track: TenantConfig["track"] | null;
   /** 마감: read-only */
   closed: boolean;
 };
-export type Years = { current: number; years: YearInfo[] };
+export type Years = {
+  current: number;
+  years: YearInfo[];
+  /** the year 새 연도 시작 would make a 초안 of, with the 재학생 it takes over; null while there is one */
+  next: { year: number; students: number } | null;
+};
 
 /** The years of the 평가연도 selector, newest first (WO-Y1). */
 export async function getYears(): Promise<Years> {
   return (await axiosInstance.get<Years>("/tenant/years")).data;
 }
 
-/** Start entering a past year on the track it applied for (WO-Y3). */
-export async function startYear(year: number, track: TenantConfig["track"]): Promise<Years> {
-  return (await axiosInstance.post<Years>("/tenant/years", { year, track })).data;
+/** Start entering a past year on the track it applied for (WO-Y3), or the next one as a 초안 (WO-Y6). */
+export async function startYear(
+  body: { year: number } & Pick<TenantConfig, "track"> &
+    Partial<Pick<TenantConfig, "tuition_basis_option" | "law_basis_option">>,
+): Promise<Years> {
+  return (await axiosInstance.post<Years>("/tenant/years", body)).data;
 }
 
-/** 점검 before a 마감 (WO-R2): a `required` item must be 0, a `warning` only has to be ticked. */
+/** The 초안 becomes the school's current 평가연도 (WO-Y9). */
+export async function promoteYear(year: number, acknowledged: string[]): Promise<Years> {
+  return (await axiosInstance.post<Years>(`/tenant/years/${year}/promote`, { acknowledged })).data;
+}
+
+/** 초안 삭제 (WO-Y10); the server backs it up first. */
+export async function deleteDraft(year: number): Promise<Years> {
+  return (await axiosInstance.delete<Years>(`/tenant/years/${year}`)).data;
+}
+
+/** 점검 before a 마감 or a 승격 (WO-R2): a `required` item must be 0, a `warning` only has to be ticked. */
 export type YearCheckItem = {
   key: string;
   level: "required" | "warning";
@@ -100,7 +119,7 @@ export type YearCheckItem = {
   href: string;
   parts: { label: string; count: number; href: string }[];
 };
-export type YearCheck = { year: number; ready: boolean; items: YearCheckItem[] };
+export type YearCheck = { year: number; draft: boolean; ready: boolean; items: YearCheckItem[] };
 
 /** One 마감 차수 of a year. */
 export type YearClosing = {

@@ -36,7 +36,7 @@ import {
   type UploadRequest,
 } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
-import { useClosedYear, usePastYear } from "@/stores/year-store";
+import { draftMarked, useClosedYear, useOtherYear } from "@/stores/year-store";
 
 const ACCEPT = ".xlsx,.xls,.csv";
 const MAX_ERRORS_SHOWN = 10;
@@ -91,7 +91,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   const official = isOfficialSlug(slug);
   // a closed year takes no file; the 비자 file is not kept by year, so the current year still takes it
   const closed = useClosedYear();
-  const past = usePastYear();
+  const past = useOtherYear();
   const locked = closed !== null && (past !== null || slug !== "visa" || type === DISCLOSURE_TYPE);
 
   function reset() {
@@ -170,7 +170,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     setBusy("errors");
     try {
       const base = file.name.replace(/\.[^.]+$/, "");
-      await downloadErrorRows(slug, file, request(customMapping), `오류행_${base}.xlsx`);
+      await downloadErrorRows(slug, file, request(customMapping), draftMarked(`오류행_${base}.xlsx`));
     } catch (e) {
       setError(e instanceof Error ? e.message : "오류 행을 내려받지 못했습니다.");
     } finally {

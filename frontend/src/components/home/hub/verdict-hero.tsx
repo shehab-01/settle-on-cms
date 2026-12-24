@@ -6,7 +6,7 @@ import { TenantLink as Link } from "@/components/common/tenant-link";
 import { DETAIL_HREF, fmtRatio, judgmentLook, marginText, TRACK_LABEL, verdictSummary } from "@/components/ieqas/format";
 import { useOwnVerdict } from "@/components/ieqas/use-verdict";
 import type { IndicatorKey, Verdict, VerdictItem } from "@/lib/api/ieqas";
-import { usePastYear } from "@/stores/year-store";
+import { useOtherYear } from "@/stores/year-store";
 
 // 교육부 모니터링 제출 마감 — CEO 디자인 기준값(7/31). Client-side countdown only.
 function ddayToSubmission(evalYear?: number | null): { days: number; label: string } {
@@ -63,7 +63,7 @@ export function VerdictHero() {
   const { verdict, error } = useOwnVerdict();
 
   const dday = ddayToSubmission(verdict?.eval_year);
-  const past = usePastYear();
+  const past = useOtherYear();
   const items = verdict ? verdict.detail.items.filter((i) => i.key !== "language") : [];
 
   return (

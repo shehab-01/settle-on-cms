@@ -1,6 +1,7 @@
 import type { AxiosRequestConfig } from "axios";
 
 import { axiosInstance } from "@/lib/api/client";
+import { draftMarked } from "@/stores/year-store";
 
 /**
  * 서식 검증 (WO-10, X-05, backend POST /ieqas/form-check): the school's own filled 02 workbook against SettleOn,
@@ -102,7 +103,7 @@ export async function downloadFilledForms(evalYear: number): Promise<void> {
   const url = URL.createObjectURL(res.data);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `SettleOn_02_${evalYear}.zip`;
+  a.download = draftMarked(`SettleOn_02_${evalYear}.zip`);
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -1,6 +1,6 @@
 """Notification bell — derived live from existing data (no table).
 
-Actionable alerts assembled from: 체류만료 임박(visa_records), 고위험 학생(risk engine),
+Actionable alerts assembled from: a new year without a 평가연도 (from 1월 1일, WO-Y6), 체류만료 임박(visa_records), 고위험 학생(risk engine),
 불법체류율 미충족 + 공인언어능력 미충족 (the v2.3 calculation, 소명 후). Empty tenant → no alerts.
 """
 
@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id
 from api.services.home import ieqas_counts
 from api.services.risk import compute_risk_map
-from api.services.years import on_roster
+from api.services.years import on_roster, year_to_start
 from database import get_db
 from models import Tenant
 from models.domain import VisaRecord
@@ -44,6 +44,17 @@ async def list_notifications(
 ) -> list[Notification]:
     today = date.today()
     notes: list[Notification] = []
+
+    if (year := await year_to_start(session, tenant_id)) is not None:  # WO-Y6: asks, makes nothing
+        notes.append(
+            Notification(
+                id="new-year",
+                text=f"{year} 연도를 시작할까요?",
+                time="대학 기준 설정의 새 연도 시작에서 초안으로 만듭니다",
+                dot=WATCH,
+                href="/dashboard/settings#year-management",
+            )
+        )
 
     visa_soon = int(
         await session.scalar(

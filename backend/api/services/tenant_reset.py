@@ -136,9 +136,9 @@ async def clear(session: AsyncSession, tenant: Tenant) -> dict[str, int]:
     return deleted
 
 
-async def reset(session: AsyncSession, tenant: Tenant, user_id) -> tuple[dict[str, int], TenantBackup]:
+async def reset(session: AsyncSession, tenant: Tenant, user_id, reason: str = "reset") -> tuple[dict[str, int], TenantBackup]:
     """Back up, then delete. Both happen in the caller's transaction."""
-    b = await backup(session, tenant, user_id)
+    b = await backup(session, tenant, user_id, reason)
     return await clear(session, tenant), b
 
 

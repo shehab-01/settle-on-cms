@@ -8,6 +8,9 @@ school, without touching the current one. The raw data follow through ``models/y
 session shows the other year and its settings, so every service that reads ``tenant.track`` or ``tenant.eval_year`` works
 unchanged; a changed setting is written to that year's ``tenant_years`` row, never to ``tenants``.
 
+**A 초안** (WO-Y6–Y10; ``api/services/draft.py``) is the next year, prepared while the current one is still open. It is
+worked on like any other year (:func:`choose`); :func:`on_draft` tells the places that must say so.
+
 **A closed year** (WO-U7; ``api/services/closing.py`` closes and reopens it) is read-only: ``api/deps.py`` refuses a
 request that would change it. It keeps the 판정 기준, the 학과 → 계열 map and the school's profile it was closed with
 (:func:`frozen`), whatever happens to them later.
@@ -17,13 +20,15 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Numeric, event, func, inspect, select
+from sqlalchemy import Numeric, event, func, inspect, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
+from api.timefmt import KST
 from models import AuditLog, IndicatorResult, RuleConfig, Student, Tenant, TenantYear, YearClosing
 from models.years import CHOSEN
 
@@ -41,6 +46,7 @@ YEAR_NUMBERS = (
     "video30_rule_text",
 )
 SCHOOL_PROFILE = ("name", "school_type", "sido", "region", "course_type")  # the school's own; a closed year keeps them
+DRAFT = "draft"  # tenant_years.state
 VIEW = "year_view"  # session.info key: the YearView of the year this session works on
 
 
@@ -191,6 +197,11 @@ def is_chosen(session: AsyncSession) -> bool:
     return VIEW in session.info
 
 
+def on_draft(session: AsyncSession) -> bool:
+    """The session works on the school's 초안 (never the current year), whose files must say so (WO-Y8)."""
+    return VIEW in session.info and session.info[VIEW].row.state == DRAFT
+
+
 async def leave(session: AsyncSession, tenant_id) -> None:
     """Back to the current year."""
     if VIEW not in session.info:
@@ -219,19 +230,63 @@ async def choose(session: AsyncSession, tenant_id, year: int) -> None:
 
 async def overview(session: AsyncSession, tenant_id) -> dict:
     """The years of the 평가연도 selector, newest first: the current one, the others the school has, and past years it
-    could start (their 판정 기준 are stored). ``state``: current | input | not_started; ``closed``: read-only."""
+    could start (their 판정 기준 are stored). ``state``: current | draft | input | not_started; ``closed``: read-only.
+    ``next``: the year 새 연도 시작 would make a 초안 of, and how many 재학생 it would take; None once it is there."""
     t = Tenant.__table__.c
     current, course, track = (await session.execute(
         select(t.eval_year, t.course_type, t.track).where(t.id == tenant_id))).one()
     years = {current: {"year": current, "state": "current", "track": track}}
     for row in await session.scalars(select(TenantYear).where(TenantYear.tenant_id == tenant_id)):
-        years.setdefault(row.eval_year, {"year": row.eval_year, "state": "input", "track": row.settings.get("track")})
+        years.setdefault(row.eval_year, {"year": row.eval_year, "state": row.state or "input",
+                                          "track": row.settings.get("track")})
     for year in await session.scalars(select(RuleConfig.year).where(
             RuleConfig.tenant_id.is_(None), RuleConfig.course_type == course, RuleConfig.year < current).distinct()):
         years.setdefault(year, {"year": year, "state": "not_started", "track": None})
     closed = set(await session.scalars(select(YearClosing.eval_year).where(
         YearClosing.tenant_id == tenant_id, YearClosing.reopened_at.is_(None))))
-    return {"current": current, "years": [{**years[y], "closed": y in closed} for y in sorted(years, reverse=True)]}
+    following = None
+    if (year := await next_year(session, tenant_id)) is not None:
+        following = {"year": year, "students": await session.scalar(
+            select(func.count()).select_from(Student.__table__).where(*enrolled(tenant_id, current)))}
+    return {"current": current, "next": following,
+            "years": [{**years[y], "closed": y in closed} for y in sorted(years, reverse=True)]}
+
+
+def enrolled(tenant_id, year: int) -> list:
+    """The 재학생 of a year (휴학 is not 재학), for statements on the ``students`` table."""
+    s = Student.__table__.c
+    return [s.tenant_id == tenant_id, s.eval_year == year, s.academic_status == "ENROLLED"]
+
+
+async def next_year(session: AsyncSession, tenant_id) -> int | None:
+    """The year the school could start as a 초안: the one after the current, while there is no 초안."""
+    t = Tenant.__table__.c
+    year = 1 + await session.scalar(select(t.eval_year).where(t.id == tenant_id))
+    taken = await session.scalar(select(TenantYear.id).where(
+        TenantYear.tenant_id == tenant_id, or_(TenantYear.eval_year == year, TenantYear.state == DRAFT)).limit(1))
+    return year if taken is None else None
+
+
+def today() -> date:
+    return datetime.now(KST).date()
+
+
+async def year_to_start(session: AsyncSession, tenant_id) -> int | None:
+    """The new year has begun and the school has no 평가연도 for it yet: only a reminder, nothing is made (WO-Y6)."""
+    year = await next_year(session, tenant_id)
+    return year if year is not None and today() >= date(year, 1, 1) else None
+
+
+async def refuse_skipping_the_draft(session: AsyncSession, tenant: Tenant, year: int) -> None:
+    """A later 평가연도 becomes the current one through its 초안 (WO-Y7), not by typing the year. A school without a
+    single student may still set the year it begins with."""
+    if year <= tenant.eval_year:
+        return
+    row = await session.scalar(select(TenantYear).where(TenantYear.tenant_id == tenant.id, TenantYear.eval_year == year))
+    if row is not None and row.state == DRAFT:
+        raise YearError(f"{year} 평가연도는 초안입니다. 초안을 열어 '진행 중으로 올리기'를 쓰세요")
+    if row is None and await session.scalar(select(Student.id).where(Student.tenant_id == tenant.id).limit(1)):
+        raise YearError("새 평가연도는 평가연도 관리의 '새 연도 시작'으로 만드세요")
 
 
 async def start(session: AsyncSession, tenant_id, year: int, track: str) -> TenantYear:
@@ -255,14 +310,16 @@ def certification_for(track: str) -> str:
     return "CERTIFIED" if track == "monitoring" else "NOT_CERTIFIED"
 
 
-async def empty_years(session: AsyncSession, tenant: Tenant) -> set[int]:
-    """Calculated years without a single student (only opened, or left again), for the history lists. The year being
-    worked on is never one of them."""
+async def not_in_history(session: AsyncSession, tenant: Tenant) -> set[int]:
+    """Calculated years the history lists leave out: those without a single student (only opened, or left again) and the
+    초안. The year being worked on is never one of them."""
     s, r = Student.__table__.c, IndicatorResult.__table__.c
     calculated = set(await session.scalars(select(r.eval_year).where(r.tenant_id == tenant.id, r.stage.is_not(None))
                                            .distinct()))
     filled = set(await session.scalars(select(s.eval_year).where(s.tenant_id == tenant.id).distinct()))
-    return calculated - filled - {tenant.eval_year}
+    drafts = set(await session.scalars(select(TenantYear.eval_year).where(
+        TenantYear.tenant_id == tenant.id, TenantYear.state == DRAFT)))
+    return (calculated - filled | drafts) - {tenant.eval_year}
 
 
 def on_roster(model):

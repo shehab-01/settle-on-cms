@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/ieqas-checks";
 import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
-import { useClosedYear } from "@/stores/year-store";
+import { draftMarked, useClosedYear } from "@/stores/year-store";
 
 const STATUS: Record<CellCheckStatus, { text: string; tone: PillTone }> = {
   match: { text: "일치", tone: "green" },
@@ -123,7 +123,7 @@ function Result({ report }: { report: FormCheck }) {
 
   function download() {
     downloadCsv(
-      `서식검증_${report.file_name.replace(/\.[^.]+$/, "")}.csv`,
+      draftMarked(`서식검증_${report.file_name.replace(/\.[^.]+$/, "")}.csv`),
       ["지표", "단계", "구분", "항목", "셀", "SettleOn", "학교 서식", "결과", "비고"],
       report.rows.map((r) => [
         r.indicator_label,

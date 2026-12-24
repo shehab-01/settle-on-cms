@@ -1,5 +1,6 @@
 import type { PillTone } from "@/components/common/pill";
 import type { IndicatorKey, Judgment, Stage, Track, Verdict, VerdictValue } from "@/lib/api/ieqas";
+import { draftMarked } from "@/stores/year-store";
 
 export const TRACK_LABEL: Record<Track, string> = {
   new: "신규 인증",
@@ -137,9 +138,9 @@ export function warningChecks(stage: Stage | null | undefined): Check[] {
   }));
 }
 
-/** "등록금_세부현황.csv" → "등록금_세부현황_2025.csv" (WO-Y5: downloads name their 평가연도). */
+/** "등록금_세부현황.csv" → "등록금_세부현황_2025.csv" (WO-Y5: downloads name their 평가연도, and that it is a 초안). */
 export function withYear(filename: string, year: number): string {
-  return filename.replace(/(\.[a-z]+)$/, `_${year}$1`);
+  return draftMarked(filename.replace(/(\.[a-z]+)$/, `_${year}$1`));
 }
 
 /** CSV with a BOM so Excel opens Korean text correctly. */

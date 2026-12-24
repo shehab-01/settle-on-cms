@@ -17,11 +17,13 @@ export function clearChosenYear(): void {
   if (typeof window !== "undefined") window.sessionStorage.removeItem(KEY);
 }
 
-/** Open another year (null: back to the current one). Reloads the page, so nothing of the old year stays on it. */
-export function openYear(year: number | null): void {
+/** Open another year (null: back to the current one), on this page or on ``path``. Loads the page anew, so nothing of the
+ * old year stays on it. */
+export function openYear(year: number | null, path?: string): void {
   if (year === null) clearChosenYear();
   else window.sessionStorage.setItem(KEY, String(year));
-  window.location.reload();
+  if (path && path !== window.location.pathname) window.location.assign(path);
+  else window.location.reload();
 }
 
 /** 2025 → "25", as the forms write "25년도 2학기" */

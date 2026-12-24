@@ -4,33 +4,35 @@ import * as React from "react";
 
 import { Pill } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
-import { TenantLink as Link } from "@/components/common/tenant-link";
 import { TRACK_LABEL } from "@/components/ieqas/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  checkYear,
   closeYear,
   downloadClosing,
   getClosings,
   reopenYear,
-  type YearCheck,
-  type YearCheckItem,
   type YearClosing,
 } from "@/lib/api/tenant";
-import { cn } from "@/lib/utils";
+import { openYear } from "@/lib/eval-year";
 import { useAuthStore } from "@/stores/auth-store";
-import { useClosedYear, usePastYear, useYearStore } from "@/stores/year-store";
+import { useClosedYear, useDraftYear, useOtherYear, useYearStore } from "@/stores/year-store";
+
+import { DraftPanel } from "./draft-panel";
+import { StartYear } from "./start-year";
+import { CheckList, message, Tick, useYearCheck, WarningTicks } from "./year-check";
 
 const fmtTime = (s: string) => new Date(s).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
-/** 평가연도 관리 (WO-Y4, R2; wireframe v4 F): 점검 → 마감 of the year on the screen, 마감 해제, and the 마감 history. */
+/** 평가연도 관리 (WO-Y4, Y6, R2; wireframe v4 F): 점검 → 마감 → 새 연도 시작 of the year on the screen, 마감 해제, and the 마감
+ * history. While the 초안 is on the screen: its 승격 and 삭제. */
 export function YearManagement() {
   const year = useYearStore((s) => s.year);
-  const past = usePastYear();
+  const past = useOtherYear();
   const closed = useClosedYear() !== null;
+  const draft = useDraftYear();
   const canManage = useAuthStore((s) => s.canManageUsers);
+  const card = React.useRef<HTMLDivElement>(null);
   const [closings, setClosings] = React.useState<YearClosing[]>([]);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -40,27 +42,67 @@ export function YearManagement() {
       .catch((e) => setError(message(e, "마감 이력을 불러오지 못했습니다.")));
   }, []);
 
+  React.useEffect(() => {
+    if (year === null || window.location.hash !== "#year-management") return;
+    const t = setTimeout(() => card.current?.scrollIntoView({ block: "start" }), 600); // after the form above has loaded
+    return () => clearTimeout(t);
+  }, [year]);
+
   if (year === null) return null;
-  const state = closed ? "마감" : past === null ? "진행 중" : "지난 연도 입력 중";
+  const state = closed ? "마감" : draft !== null ? "초안" : past === null ? "진행 중" : "지난 연도 입력 중";
 
   return (
-    <SectionCard
-      title="평가연도 관리"
-      className="mb-4"
-      action={
-        <Pill tone={closed ? "slate" : past === null ? "blue" : "amber"}>
-          {year} · {state}
-        </Pill>
-      }
-    >
-      {closed ? (
-        <Closed year={year} closing={closings.find((c) => c.year === year && !c.reopened_at)} canManage={canManage} />
-      ) : (
-        <Open year={year} canManage={canManage} />
-      )}
-      {error && <p className="mt-3 text-[11.5px] font-semibold text-red">{error}</p>}
-      <History closings={closings} canManage={canManage} />
-    </SectionCard>
+    <div ref={card} id="year-management" className="scroll-mt-24">
+      <SectionCard
+        title="평가연도 관리"
+        className="mb-4"
+        action={
+          <Pill tone={closed ? "slate" : past === null ? "blue" : "amber"}>
+            {year} · {state}
+          </Pill>
+        }
+      >
+        {draft !== null ? (
+          <DraftPanel year={draft} />
+        ) : closed ? (
+          <Closed year={year} closing={closings.find((c) => c.year === year && !c.reopened_at)} canManage={canManage} />
+        ) : (
+          <Open year={year} canManage={canManage} />
+        )}
+        {past === null && <NewYear />}
+        {error && <p className="mt-3 text-[11.5px] font-semibold text-red">{error}</p>}
+        <History closings={closings} canManage={canManage} />
+      </SectionCard>
+    </div>
+  );
+}
+
+/** Step 3 (WO-Y6): the next year begins as a 초안, also before this one is closed. */
+function NewYear() {
+  const next = useYearStore((s) => s.next);
+  const draft = useYearStore((s) => s.years.find((y) => y.state === "draft"));
+  const [starting, setStarting] = React.useState(false);
+  if (!next && !draft) return null;
+  return (
+    <div className="mt-2">
+      <Step n={3} title="새 연도 시작">
+        <p className="text-[11.5px] font-medium leading-relaxed text-slate-500">
+          {draft
+            ? `${draft.year} 초안이 있습니다. 초안에서 점검을 통과하면 진행 중으로 올릴 수 있습니다.`
+            : "재학생 명단만 가져오고 나머지는 비웁니다. 이 연도를 마감하지 않아도 초안(확인용)으로 먼저 만들 수 있습니다."}
+        </p>
+        {draft ? (
+          <Button size="sm" variant="outline" className="mt-3" onClick={() => openYear(draft.year)}>
+            {draft.year} 초안 열기
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" className="mt-3" onClick={() => setStarting(true)}>
+            {next?.year} 새 연도 시작
+          </Button>
+        )}
+      </Step>
+      {starting && next && <StartYear year={next.year} students={next.students} onClose={() => setStarting(false)} />}
+    </div>
   );
 }
 
@@ -76,53 +118,12 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-function CheckRow({ item }: { item: YearCheckItem }) {
-  const left = item.count > 0;
-  const parts = item.parts.length > 1 ? item.parts : [];
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-[12px]">
-      <Pill tone={!left ? "green" : item.level === "required" ? "red" : "amber"}>
-        {left ? `${item.count.toLocaleString("ko-KR")}${item.unit}` : "0"}
-      </Pill>
-      <span className="font-semibold text-slate-700">{item.label}</span>
-      {left &&
-        (parts.length ? (
-          parts.map((p) => (
-            <Link key={p.label} href={p.href} className="text-[11.5px] font-semibold text-blue hover:underline">
-              {p.label} {p.count} ›
-            </Link>
-          ))
-        ) : (
-          <Link href={item.href} className="text-[11.5px] font-semibold text-blue hover:underline">
-            {item.parts[0]?.label ?? "바로 가기"} ›
-          </Link>
-        ))}
-    </li>
-  );
-}
-
 function Open({ year, canManage }: { year: number; canManage: boolean }) {
-  const [found, setFound] = React.useState<YearCheck | null>(null);
-  const [ticked, setTicked] = React.useState<Record<string, boolean>>({});
+  const checking = useYearCheck(year);
   const [sure, setSure] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-
-  const check = React.useCallback(() => {
-    setError(null);
-    setFound(null);
-    setTicked({});
-    setSure(false);
-    checkYear(year)
-      .then(setFound)
-      .catch((e) => setError(message(e, "점검하지 못했습니다.")));
-  }, [year]);
-  React.useEffect(check, [check]);
-
-  const required = (found?.items ?? []).filter((i) => i.level === "required");
-  const warnings = (found?.items ?? []).filter((i) => i.level === "warning" && i.count > 0);
-  const open = required.reduce((n, i) => n + i.count, 0);
-  const allowed = !!found?.ready && sure && warnings.every((w) => ticked[w.key]);
+  const { found, warnings } = checking;
 
   async function close() {
     setBusy(true);
@@ -139,23 +140,7 @@ function Open({ year, canManage }: { year: number; canManage: boolean }) {
   return (
     <div className="space-y-2">
       <Step n={1} title="점검">
-        {!found ? (
-          <p className="text-[11.5px] font-medium text-slate-400">{error ? "점검 결과가 없습니다." : "점검하는 중…"}</p>
-        ) : (
-          <>
-            <p className={cn("text-[11.5px] font-semibold", found.ready ? "text-green" : "text-red")}>
-              {found.ready ? "마감을 막는 항목이 없습니다." : `해결 필요 ${open.toLocaleString("ko-KR")}건: 0건이 되어야 마감할 수 있습니다.`}
-            </p>
-            <ul className="mt-1">
-              {[...required, ...warnings].map((i) => (
-                <CheckRow key={i.key} item={i} />
-              ))}
-            </ul>
-          </>
-        )}
-        <button type="button" onClick={check} disabled={busy} className="mt-1 text-[11.5px] font-bold text-slate-500 underline underline-offset-2 hover:text-blue">
-          다시 점검
-        </button>
+        <CheckList checking={checking} action="마감할" disabled={busy} />
       </Step>
 
       <Step n={2} title={`${year} 마감`}>
@@ -167,12 +152,7 @@ function Open({ year, canManage }: { year: number; canManage: boolean }) {
         ) : (
           found?.ready && (
             <div className="mt-2 space-y-1.5">
-              {warnings.map((w) => (
-                <Tick key={w.key} checked={!!ticked[w.key]} disabled={busy} onChange={(on) => setTicked((t) => ({ ...t, [w.key]: on }))}>
-                  {w.label} {w.count}
-                  {w.unit} ({w.parts.map((p) => p.label).join(", ")})인 채로 마감합니다.
-                </Tick>
-              ))}
+              <WarningTicks checking={checking} action="마감합니다." disabled={busy} />
               <Tick checked={sure} disabled={busy} onChange={setSure}>
                 점검 결과를 확인했습니다. 마감 뒤에 고치려면 사유를 적고 마감을 해제해야 합니다.
               </Tick>
@@ -181,26 +161,12 @@ function Open({ year, canManage }: { year: number; canManage: boolean }) {
         )}
         {error && <p className="mt-2 text-[11.5px] font-semibold text-red">{error}</p>}
         {canManage && (
-          <Button size="sm" className="mt-3" onClick={close} disabled={!allowed || busy}>
+          <Button size="sm" className="mt-3" onClick={close} disabled={!checking.passed || !sure || busy}>
             {busy ? "보관하고 마감하는 중…" : `${year} 마감`}
           </Button>
         )}
       </Step>
     </div>
-  );
-}
-
-function Tick({ checked, disabled, onChange, children }: {
-  checked: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="flex cursor-pointer items-start gap-2 text-[12px] font-semibold text-slate-700">
-      <input type="checkbox" className="mt-0.5" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span>{children}</span>
-    </label>
   );
 }
 

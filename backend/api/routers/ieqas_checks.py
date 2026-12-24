@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path, PurePath
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
@@ -100,9 +101,9 @@ async def post_template_check(
     ))
     await session.flush()
     if download:
-        name = f"SettleOn_02_{report['eval_year']}.zip"
+        name = f"SettleOn_02_{report['eval_year']}{'_초안' if years.on_draft(session) else ''}.zip"
         return Response(payload, media_type="application/zip",
-                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
     for t in report["tracks"]:
         t.pop("workbook")  # a server path, gone with the temp folder
     return report

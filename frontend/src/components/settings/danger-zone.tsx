@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { downloadTenantBackup, getResetPreview, resetTenantData, type TenantBackup } from "@/lib/api/tenant";
 import { useAuthStore } from "@/stores/auth-store";
-import { useClosedYear, usePastYear, useYear } from "@/stores/year-store";
+import { useClosedYear, useOtherYear, useYear } from "@/stores/year-store";
 
 const CONFIRM_WORD = "초기화";
 
@@ -33,7 +33,7 @@ const fmtTime = (s: string | null) => (s ? new Date(s).toLocaleString("ko-KR", {
  */
 export function DangerZone() {
   const year = useYear();
-  const past = usePastYear();
+  const past = useOtherYear();
   const closed = useClosedYear() !== null;
   const canManage = useAuthStore((s) => s.canManageUsers);
   const [open, setOpen] = React.useState(false);
@@ -146,12 +146,12 @@ export function DangerZone() {
 
       {backups.length > 0 && (
         <div className="mt-4">
-          <div className="mb-1.5 text-[11.5px] font-bold text-slate-600">초기화 백업</div>
+          <div className="mb-1.5 text-[11.5px] font-bold text-slate-600">삭제 전 백업</div>
           <div className="divide-y divide-slate-100 rounded-md border border-slate-100 text-[11.5px]">
             {backups.map((b) => (
               <div key={b.id} className="flex items-center justify-between px-3 py-1.5">
                 <span className="text-slate-600">
-                  {fmtTime(b.created_at)} · {b.rows.toLocaleString("ko-KR")}건 · {fmtSize(b.size_bytes)}
+                  {fmtTime(b.created_at)} · {b.reason === "draft" ? "초안 삭제" : "초기화"} · {b.rows.toLocaleString("ko-KR")}건 · {fmtSize(b.size_bytes)}
                 </span>
                 <button type="button" onClick={() => downloadTenantBackup(b)} className="font-semibold text-blue hover:underline">
                   내려받기 (.json.gz)

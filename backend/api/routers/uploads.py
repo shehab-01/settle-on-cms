@@ -42,7 +42,7 @@ from api.services.ieqas_inputs import import_label
 from api.services.ieqas_inputs import imports_with_status as disclosure_imports
 from api.services.upload import analyze, commit_records, save_mapping_profile
 from api.services.upload_schemas import resolve_spec
-from api.services.years import is_chosen, is_closed
+from api.services.years import is_chosen, is_closed, on_draft
 from api.timefmt import kst_text
 from database import get_db
 from models.foundation import Tenant, User
@@ -148,7 +148,9 @@ async def official_template(template: str, session: AsyncSession = Depends(get_d
     if form is None:
         raise HTTPException(status_code=404, detail=f"no official form for '{template}'")
     year = (await _tenant(session, tenant_id)).eval_year
-    return _xlsx(official.template_bytes(form, year), f"양식{form.code}_{form.spec.title}_{year}.xlsx")
+    draft = on_draft(session)
+    return _xlsx(official.template_bytes(form, year, draft),
+                 f"양식{form.code}_{form.spec.title}_{year}{'_초안' if draft else ''}.xlsx")
 
 
 @router.post("/{template}/errors")
@@ -164,7 +166,8 @@ async def official_error_rows(
     if form is None:
         raise HTTPException(status_code=404, detail=f"no official form for '{template}'")
     analysis = await _official_analysis(form, file, mapping, options, None, None, session, tenant_id)
-    return _xlsx(official.errors_workbook(analysis), f"오류행_양식{form.code}_{form.spec.title}.xlsx")
+    return _xlsx(official.errors_workbook(analysis), f"오류행_양식{form.code}_{form.spec.title}"
+                                                       f"{'_초안' if on_draft(session) else ''}.xlsx")
 
 
 def _parse_mapping(raw: str | None) -> dict[str, int | None] | None:

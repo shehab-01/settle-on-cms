@@ -36,7 +36,7 @@ import {
 } from "@/lib/api/ieqas-inputs";
 import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
-import { useClosedYear } from "@/stores/year-store";
+import { useClosedYear, useDraftYear } from "@/stores/year-store";
 
 const INDICATORS: { key: DisclosureIndicator; label: string; form: string }[] = [
   { key: "lang_enrolled", label: "언어 재학 (소명 전)", form: "4-바-1" },
@@ -81,6 +81,7 @@ function signed(n: number | null): string {
 function SourceCard({ imports, compare }: { imports: DisclosureImportRow[]; compare: DisclosureCompareFull }) {
   const used = imports.filter((r) => r.in_use);
   const typed = INDICATORS.filter(({ key }) => compare[key]?.source === "manual");
+  const draft = useDraftYear() !== null;
   const empty = INDICATORS.every(({ key }) => !compare[key] || compare[key]?.status === "missing" || compare[key]?.status === "not_applicable");
   return (
     <SectionCard title="대학알리미 공시값" className="mb-4">
@@ -99,6 +100,7 @@ function SourceCard({ imports, compare }: { imports: DisclosureImportRow[]; comp
           ))}
           {empty && (
             <div>
+              {draft && <b>공시 전입니다. </b>}
               공시값을 아직 올리지 않았습니다. 엑셀 업로드에서 &ldquo;(10) 대학알리미 공시값&rdquo;을 올리면 대조가 시작됩니다.
             </div>
           )}
@@ -114,6 +116,7 @@ function SourceCard({ imports, compare }: { imports: DisclosureImportRow[]; comp
 // ───────────── 대조 결과 ─────────────
 
 function CompareTable({ compare }: { compare: DisclosureCompareFull }) {
+  const draft = useDraftYear() !== null; // before the 공시 there is nothing to compare with (WO-Y8)
   const rows: React.ReactNode[] = [];
   for (const ind of INDICATORS) {
     const entry = compare[ind.key];
@@ -129,7 +132,11 @@ function CompareTable({ compare }: { compare: DisclosureCompareFull }) {
             {entry.status === "missing" ? `${ind.form} 공시값을 엑셀 업로드에서 올리세요. 파일이 없으면 아래 보조에서 직접 입력합니다` : "이 학교 유형·트랙에는 대조하지 않습니다"}
           </td>
           <td className="px-2.5 py-2">
-            <Pill tone={STATUS[entry.status].tone}>{STATUS[entry.status].text}</Pill>
+            {draft && entry.status === "missing" ? (
+              <Pill tone="slate">공시 전 · 대조 안 함</Pill>
+            ) : (
+              <Pill tone={STATUS[entry.status].tone}>{STATUS[entry.status].text}</Pill>
+            )}
           </td>
           <td className="px-2.5 py-2 text-slate-400">—</td>
         </tr>,

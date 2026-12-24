@@ -2,10 +2,12 @@
 
 GET /tenant/config  — current baseline that every judgment resolves against.
 GET /tenant/years   — the 평가연도 selector: current, other and startable years (WO-Y1).
-POST /tenant/years  — start entering a past year on a track (WO-Y3).
+POST /tenant/years  — start entering a past year on a track (WO-Y3), or the next one as a 초안 (WO-Y6).
 GET  /tenant/years/{year}/check   — 점검 before a 마감 (WO-R2).
 POST /tenant/years/{year}/close   — 마감, with the warnings that were ticked (WO-U7, Y4; school admin).
 POST /tenant/years/{year}/reopen  — 마감 해제 with a reason (WO-Y3; school admin).
+POST /tenant/years/{year}/promote — a 초안 becomes the current 평가연도 (WO-Y9; school admin).
+DELETE /tenant/years/{year}       — 초안 삭제 (WO-Y10).
 GET  /tenant/years/closings       — every 마감 차수; /{id}/copy downloads its data (school admin, audited).
 PUT /tenant/config  — update the baseline, then recalc every indicator so the
                       whole dashboard reflects the new school_type / cert status /
@@ -33,7 +35,7 @@ from sqlalchemy.orm import undefer
 from api.deps import get_current_tenant_id, require_active, require_tenant_admin
 from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import load_ruleset, recalculate_quietly
-from api.services import closing, years
+from api.services import closing, draft, years
 from api.services.years import YEAR_SETTINGS, has_rules, switch_year
 from database import get_db
 from models.domain import Student
@@ -206,6 +208,8 @@ def _validate(field: str, value: str, allowed: set[str]) -> None:
 class StartYear(BaseModel):
     year: int
     track: str
+    tuition_basis_option: str | None = None  # a new year chooses its 기준일 too; None: as the current year
+    law_basis_option: str | None = None
 
 
 @router.get("/years")
@@ -217,14 +221,22 @@ async def get_years(session: AsyncSession = Depends(get_db), tenant_id=Depends(g
 async def start_year(body: StartYear, session: AsyncSession = Depends(get_db),
                      tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
     _validate("track", body.track, TRACKS)
+    basis = {f: v for f in ("tuition_basis_option", "law_basis_option") if (v := getattr(body, f)) is not None}
+    for field, value in basis.items():
+        _validate(field, value, BASIS_OPTIONS)
+    after = {"eval_year": body.year, "track": body.track, **basis}
     try:
-        await years.start(session, tenant_id, body.year, body.track)
+        if body.year > (await years.overview(session, tenant_id))["current"]:
+            after["students"] = await draft.start(session, tenant_id, body.year, body.track, basis)
+            summary = f"새 연도 초안 시작: {body.year} (재학생 {after['students']}명)"
+        else:
+            await years.start(session, tenant_id, body.year, body.track)
+            summary = f"지난 연도 입력 시작: {body.year}"
     except years.YearError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     session.add(AuditLog(
         tenant_id=tenant_id, actor_user_id=user.id, action="EVAL_YEAR_START", target_type="tenant",
-        target_id=str(tenant_id), meta={"summary": f"지난 연도 입력 시작: {body.year}", "before": None,
-                                        "after": {"eval_year": body.year, "track": body.track}}))
+        target_id=str(tenant_id), meta={"summary": summary, "before": None, "after": after}))
     await session.commit()  # get_db commits after the response is sent: the screen opens the year at once
     return await years.overview(session, tenant_id)
 
@@ -298,6 +310,34 @@ async def reopen_year(year: int, body: ReopenYear, session: AsyncSession = Depen
     return await years.overview(session, user.tenant_id)
 
 
+@router.post("/years/{year}/promote")
+async def promote_year(year: int, body: CloseYear, session: AsyncSession = Depends(get_db),
+                       user: User = Depends(require_tenant_admin)) -> dict:
+    try:
+        found = await draft.promote(session, user.tenant_id, year, set(body.acknowledged))
+    except years.YearError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    _audit_year(session, user, year, "EVAL_YEAR_PROMOTE", f"{year} 평가연도 초안을 진행 중으로 올림",
+                {"state": "draft"}, {"state": "current", "warnings": [
+                    {k: i[k] for k in ("key", "label", "count", "unit")} for i in found["items"] if i["count"]]})
+    await session.commit()
+    return await years.overview(session, user.tenant_id)
+
+
+@router.delete("/years/{year}")
+async def delete_draft(year: int, session: AsyncSession = Depends(get_db),
+                       tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
+    try:
+        deleted, backup = await draft.delete(session, tenant_id, year, user)
+    except years.YearError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    _audit_year(session, user, year, "EVAL_YEAR_DRAFT_DELETE",
+                f"{year} 평가연도 초안 삭제: {sum(deleted.values())}건 (백업 {backup.id})",
+                {"rows": deleted}, {"backup_id": str(backup.id), "backup_sha256": backup.sha256})
+    await session.commit()
+    return await years.overview(session, tenant_id)
+
+
 @router.get("/config", response_model=TenantConfig)
 async def get_config(
     session: AsyncSession = Depends(get_db),
@@ -334,6 +374,10 @@ async def put_config(
             raise HTTPException(status_code=422, detail="eval_year out of range")
         if not await has_rules(session, tenant, body.eval_year):
             raise HTTPException(status_code=422, detail=f"{body.eval_year} 평가연도의 판정 기준이 아직 없습니다")
+        try:
+            await years.refuse_skipping_the_draft(session, tenant, body.eval_year)
+        except years.YearError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         await switch_year(session, tenant, body.eval_year)
         # the form sends every field: one the user did not change must not overwrite the other year's own value
         body = TenantConfigUpdate(**{f: getattr(body, f) for f in body.model_fields_set

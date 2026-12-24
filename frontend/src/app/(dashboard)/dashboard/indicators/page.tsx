@@ -6,7 +6,9 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Pill, type PillTone } from "@/components/common/pill";
 import { YearEditable } from "@/components/common/year-editable";
+import { SectionCard } from "@/components/common/section-card";
 import { TenantLink as Link } from "@/components/common/tenant-link";
+import { DraftPanel } from "@/components/settings/draft-panel";
 import {
   DETAIL_HREF,
   formCode,
@@ -31,6 +33,7 @@ import {
 } from "@/lib/api/ieqas";
 import { updateTenantConfig } from "@/lib/api/tenant";
 import { cn } from "@/lib/utils";
+import { useDraftYear } from "@/stores/year-store";
 
 const TRACKS: Track[] = ["new", "monitoring", "survey"];
 
@@ -46,6 +49,7 @@ const ROW_LABEL: Partial<Record<IndicatorKey, string>> = {
 /** 트랙별 종합 판정 (WO-11, wireframe screens 1–3): the school's own track, and the other two as previews. */
 export default function Page() {
   const [config, reloadConfig] = useSchool();
+  const draft = useDraftYear();
   const [track, setTrack] = React.useState<Track | null>(null);
   const [verdicts, setVerdicts] = React.useState<Partial<Record<Track, Verdict>>>({});
   const [error, setError] = React.useState<string | null>(null);
@@ -119,6 +123,12 @@ export default function Page() {
           에서 정하며, 다른 트랙은 미리보기입니다.
         </span>
       </div>
+
+      {draft !== null && (
+        <SectionCard title="초안을 진행 중으로 올리기" className="mb-4">
+          <DraftPanel year={draft} />
+        </SectionCard>
+      )}
 
       <LoadState error={error} loading={!verdict && !error} />
 

@@ -401,7 +401,7 @@ class VerdictResult(Base):
 
 
 class TenantBackup(Base, CreatedAtMixin):
-    """A gzip JSON snapshot of the rows a data reset deletes, taken before it (WO §7 위험 구역: 자동 백업)."""
+    """A gzip JSON snapshot of the rows a data reset (WO §7 위험 구역: 자동 백업) or a 초안 삭제 deletes, taken before it."""
 
     __tablename__ = "tenant_backups"
 
@@ -417,7 +417,7 @@ class TenantBackup(Base, CreatedAtMixin):
     )
 
     __table_args__ = (
-        CheckConstraint(_in("reason", ("reset",)), name="ck_tenant_backup_reason"),
+        CheckConstraint(_in("reason", ("reset", "draft")), name="ck_tenant_backup_reason"),
         Index("ix_tenant_backups_tenant", "tenant_id", "created_at"),
     )
 
@@ -470,7 +470,7 @@ class UploadUndo(Base, YearScoped, CreatedAtMixin):
 class TenantYear(Base, TimestampMixin):
     """The 신청 트랙, 기준일 and 규모 values of a year the school is not working on now (WO-Y2, migration 0036).
     The current year's values are on ``tenants``; ``api/services/years.py`` moves them. A row of the current year is
-    what it held when the school last left it."""
+    what it held when the school last left it. ``state`` 'draft' is the 초안 of the next year (WO-Y7, migration 0040)."""
 
     __tablename__ = "tenant_years"
 
@@ -478,8 +478,13 @@ class TenantYear(Base, TimestampMixin):
     tenant_id: Mapped[uuid.UUID] = _tenant()
     eval_year: Mapped[int] = mapped_column(Integer, nullable=False)
     settings: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    state: Mapped[str | None] = mapped_column(String(10))
 
-    __table_args__ = (UniqueConstraint("tenant_id", "eval_year", name="uq_tenant_year"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "eval_year", name="uq_tenant_year"),
+        CheckConstraint("state = 'draft'", name="ck_tenant_year_state"),
+        Index("uq_tenant_year_draft", "tenant_id", unique=True, postgresql_where=text("state = 'draft'")),
+    )
 
 
 class YearClosing(Base):

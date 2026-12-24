@@ -90,7 +90,7 @@ def test_a_past_year_is_started_with_its_own_track_and_no_numbers(run_db) -> Non
 
             assert (await client.post("/tenant/years", json={"year": 2025, "track": "new"})).status_code == 200
             assert (await client.post("/tenant/years", json={"year": 2025, "track": "new"})).status_code == 409
-            for year in (2027, 2024):  # 2027 is the next year (초안, stage 5); 2024 has no 판정 기준
+            for year in (2028, 2024):  # 2027 is the next year (초안, test_year_draft_db.py); 2024 has no 판정 기준
                 assert (await client.post("/tenant/years", json={"year": year, "track": "new"})).status_code == 409
 
             past = (await client.get("/tenant/config", headers=PAST)).json()

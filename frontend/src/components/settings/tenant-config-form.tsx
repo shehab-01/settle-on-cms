@@ -7,7 +7,7 @@ import { getTenantConfig, updateTenantConfig, type SchoolType, type TenantConfig
 import { HelpTip } from "@/components/ieqas/help-tip";
 import { basisTexts } from "@/lib/eval-year";
 import { cn } from "@/lib/utils";
-import { usePastYear, useYearStore } from "@/stores/year-store";
+import { useOtherYear, useYearStore } from "@/stores/year-store";
 
 const TRACKS: { value: TenantConfig["track"]; label: string; rule: string }[] = [
   { value: "new", label: "신규 인증", rule: "기본요건 + 3개 영역 각 2/3" },
@@ -82,7 +82,7 @@ function Heading({ children }: { children: React.ReactNode }) {
 
 /** 대학 기준 설정 (WO-01, wireframe screen 12): track, school, basis options and sizes. Saving recalculates. */
 export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig) => void }) {
-  const past = usePastYear();
+  const past = useOtherYear();
   const [config, setConfig] = React.useState<TenantConfig | null>(null);
   const [form, setForm] = React.useState<Form | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -230,7 +230,7 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
         </Field>
         <Field
           label={past === null ? "현재 평가연도" : "평가연도"}
-          hint={past === null ? "모든 사용자의 기본 연도입니다. 지난 연도 자료는 화면 위의 평가연도에서 여세요" : "지난 연도를 보는 중에는 바꿀 수 없습니다"}
+          hint={past === null ? "모든 사용자의 기본 연도입니다. 다음 연도는 아래 평가연도 관리에서 시작하고, 지난 연도는 화면 위의 평가연도에서 여세요" : "다른 연도를 보는 중에는 바꿀 수 없습니다"}
         >
           <input
             className={field}
