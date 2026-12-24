@@ -53,8 +53,8 @@ class DeptFieldRow(BaseModel):
 class LangDisclosure(BaseModel):
     """공시값 4-바-1 학위과정 언어능력 (재학 소명 전)."""
 
-    title_year: int = 2026
-    base_year: int = 2026
+    title_year: int | None = None  # None: the 평가연도's own (``inputs.disclosure_years``)
+    base_year: int | None = None
     enrolled_degree: int | None = Field(default=None, ge=0)
     enrolled_grad: int | None = Field(default=None, ge=0)
     topik_degree: int | None = Field(default=None, ge=0)
@@ -69,8 +69,8 @@ class LangDisclosure(BaseModel):
 class DropoutDisclosure(BaseModel):
     """공시값 4-바-2 학위과정 재적·중도탈락 + C-1 소명 값."""
 
-    title_year: int = 2026
-    base_year: int = 2025
+    title_year: int | None = None
+    base_year: int | None = None
     enrolled: int | None = Field(default=None, ge=0)
     dropped: int | None = Field(default=None, ge=0)
     claimed_enrolled: int | None = Field(default=None, ge=0)
@@ -250,6 +250,8 @@ async def put_disclosure(indicator: str, body: dict, session: AsyncSession = Dep
     except ValidationError as exc:
         raise HTTPException(422, exc.errors(include_url=False, include_context=False)) from exc
     tenant = await _tenant(session, tenant_id)
+    for field, year in (await inputs.disclosure_years(session, tenant, indicator)).items():
+        data[field] = data[field] or year
     try:
         before, after = await inputs.put_disclosure(session, tenant, indicator, data)
     except inputs.InputError as exc:

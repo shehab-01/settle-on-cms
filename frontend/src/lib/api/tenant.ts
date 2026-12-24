@@ -70,6 +70,24 @@ export async function updateTenantConfig(
   return res.data;
 }
 
+export type YearInfo = {
+  year: number;
+  /** current = the school's 평가연도; input = another year with its own data; not_started = a past year it could enter */
+  state: "current" | "input" | "not_started";
+  track: TenantConfig["track"] | null;
+};
+export type Years = { current: number; years: YearInfo[] };
+
+/** The years of the 평가연도 selector, newest first (WO-Y1). */
+export async function getYears(): Promise<Years> {
+  return (await axiosInstance.get<Years>("/tenant/years")).data;
+}
+
+/** Start entering a past year on the track it applied for (WO-Y3). */
+export async function startYear(year: number, track: TenantConfig["track"]): Promise<Years> {
+  return (await axiosInstance.post<Years>("/tenant/years", { year, track })).data;
+}
+
 /** Destructive — wipe this tenant's uploaded + computed data (keeps baseline). */
 export type TenantBackup = {
   id: string;

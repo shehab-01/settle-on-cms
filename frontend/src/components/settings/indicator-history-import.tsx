@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { SectionCard } from "@/components/common/section-card";
 import { Button } from "@/components/ui/button";
+import { useYear } from "@/stores/year-store";
 import {
   importIndicatorHistory,
   type HistoryImportResult,
@@ -15,6 +16,7 @@ import {
  * the current year is computed by recalc, not imported. Feeds the 추이 charts.
  */
 export function IndicatorHistoryImport() {
+  const year = useYear();
   const [file, setFile] = React.useState<File | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState<HistoryImportResult | null>(null);
@@ -39,7 +41,7 @@ export function IndicatorHistoryImport() {
       <p className="mb-3 text-xs leading-relaxed text-slate-500">
         과거 연도의 지표 산출값(엑셀)을 업로드하면 대시보드 추이 차트에 반영됩니다.
         열: <b>지표</b> · <b>평가연도</b> · <b>구분</b>(공인언어능력만 신입/재학) ·
-        <b> 산출값</b> · <b>통과여부</b>. 현재 평가연도(2026)는 업로드 데이터로 자동
+        <b> 산출값</b> · <b>통과여부</b>. 현재 평가연도({year})는 업로드 데이터로 자동
         계산되므로 <b>과거 연도만</b> 입력하세요.
       </p>
 

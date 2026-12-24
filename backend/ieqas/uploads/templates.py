@@ -14,7 +14,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from ieqas.settings import UPLOAD_ROW_LIMIT
-from ieqas.uploads.forms import FORMS, FormSpec
+from ieqas.uploads.forms import FORMS, FormSpec, for_year
 from ieqas.uploads.reader import UploadError
 
 
@@ -29,12 +29,15 @@ def template_workbook(code: str, row_limit: int = UPLOAD_ROW_LIMIT) -> bytes:
     return spec_workbook(spec_for(code), row_limit)
 
 
-def spec_workbook(spec: FormSpec, row_limit: int = UPLOAD_ROW_LIMIT) -> bytes:
-    """``template_workbook`` for a given spec (the CMS adds its own columns to some forms)."""
+def spec_workbook(spec: FormSpec, row_limit: int = UPLOAD_ROW_LIMIT, year: int | None = None) -> bytes:
+    """``template_workbook`` for a given spec (the CMS adds its own columns to some forms). ``year``: written for that
+    평가연도, which the title names (WO-Y5)."""
+    if year is not None:
+        spec = for_year(spec, year)
     wb = Workbook()
     ws = wb.active
     ws.title = f"양식{spec.code}"
-    ws["A1"] = f"양식 ({spec.code}) {spec.title}"
+    ws["A1"] = f"양식 ({spec.code}) {spec.title}" + (f" · 평가연도 {year}" if year is not None else "")
     ws["A1"].font = Font(bold=True, size=13)
     ws["A2"] = spec.description
     header_fill = PatternFill("solid", fgColor="DDE7F3")

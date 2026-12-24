@@ -27,6 +27,7 @@ from sqlalchemy import Table, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import eval_year_for
+from api.services.years import is_chosen
 from database import Base
 from models import Tenant, TenantBackup
 
@@ -65,6 +66,11 @@ def _table(name: str) -> Table:
     return Base.metadata.tables[name]
 
 
+def _tables(session: AsyncSession) -> list[str]:
+    """A past year's reset leaves what is not kept by year (비자, 상담): it belongs to the school's current work."""
+    return [n for n in RESET_TABLES if not is_chosen(session) or "eval_year" in _table(n).c]
+
+
 def _where(table: Table, tenant: Tenant) -> list:
     clauses = [table.c.tenant_id == tenant.id]
     if "eval_year" in table.c:
@@ -87,7 +93,7 @@ def _plain(value):
 async def counts(session: AsyncSession, tenant: Tenant) -> dict[str, int]:
     """Rows a reset would delete, per table (shown before confirming and kept in the audit log)."""
     out = {}
-    for name in RESET_TABLES:
+    for name in _tables(session):
         table = _table(name)
         out[name] = await session.scalar(select(func.count()).select_from(table).where(*_where(table, tenant))) or 0
     return out
@@ -96,7 +102,7 @@ async def counts(session: AsyncSession, tenant: Tenant) -> dict[str, int]:
 async def backup(session: AsyncSession, tenant: Tenant, user_id, reason: str = "reset") -> TenantBackup:
     """Snapshot every row a reset deletes (gzip JSON, bytes as base64)."""
     tables: dict[str, list[dict]] = {}
-    for name in RESET_TABLES:
+    for name in _tables(session):
         table = _table(name)
         rows = (await session.execute(select(table).where(*_where(table, tenant)))).mappings().all()
         tables[name] = [{k: _plain(v) for k, v in row.items()} for row in rows]
@@ -115,7 +121,7 @@ async def backup(session: AsyncSession, tenant: Tenant, user_id, reason: str = "
 async def clear(session: AsyncSession, tenant: Tenant) -> dict[str, int]:
     """Delete the reset's rows (no backup, audit logs kept). Returns the rows deleted per table."""
     deleted = {}
-    for name in RESET_TABLES:
+    for name in _tables(session):
         table = _table(name)
         deleted[name] = (await session.execute(delete(table).where(*_where(table, tenant)))).rowcount or 0
     await session.flush()

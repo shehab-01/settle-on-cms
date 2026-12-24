@@ -1,5 +1,7 @@
 import axios, { AxiosError, AxiosResponse } from "axios";
 
+import { chosenYear, YEAR_HEADER } from "@/lib/eval-year";
+
 /**
  * Canonical axios instance.
  *
@@ -24,6 +26,16 @@ function onPublicPage(): boolean {
   const path = window.location.pathname;
   return PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 }
+
+// The 평가연도 chosen on the screen; /tenant/years and /auth describe the school and the user, not a year.
+axiosInstance.interceptors.request.use((request) => {
+  const year = chosenYear();
+  const url = request.url ?? "";
+  if (year !== null && !url.startsWith("/tenant/years") && !url.startsWith("/auth/")) {
+    request.headers.set(YEAR_HEADER, String(year));
+  }
+  return request;
+});
 
 axiosInstance.interceptors.response.use(
   (response: AxiosResponse) => response,

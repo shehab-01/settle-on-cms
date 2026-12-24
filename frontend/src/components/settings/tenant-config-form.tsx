@@ -5,7 +5,9 @@ import * as React from "react";
 import { SectionCard } from "@/components/common/section-card";
 import { getTenantConfig, updateTenantConfig, type SchoolType, type TenantConfig, type TenantConfigUpdate } from "@/lib/api/tenant";
 import { HelpTip } from "@/components/ieqas/help-tip";
+import { basisTexts } from "@/lib/eval-year";
 import { cn } from "@/lib/utils";
+import { usePastYear, useYearStore } from "@/stores/year-store";
 
 const TRACKS: { value: TenantConfig["track"]; label: string; rule: string }[] = [
   { value: "new", label: "신규 인증", rule: "기본요건 + 3개 영역 각 2/3" },
@@ -80,6 +82,7 @@ function Heading({ children }: { children: React.ReactNode }) {
 
 /** 대학 기준 설정 (WO-01, wireframe screen 12): track, school, basis options and sizes. Saving recalculates. */
 export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig) => void }) {
+  const past = usePastYear();
   const [config, setConfig] = React.useState<TenantConfig | null>(null);
   const [form, setForm] = React.useState<Form | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -126,6 +129,7 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
       setConfig(res.config);
       setForm(toForm(res.config));
       onSaved?.(res.config);
+      useYearStore.getState().load().catch(() => undefined); // the current year may have changed
       setMessage({
         tone: res.ieqas?.ok === false ? "err" : "ok",
         text:
@@ -156,11 +160,14 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
       : "저장하면 판정합니다";
   const students = config.student_count;
   const disabled = saving;
+  const shared = saving || past !== null; // the school's own fields change only from the current year
+  const basis = basisTexts(config.eval_year ?? 2026);
 
   return (
     <SectionCard className="mb-4">
       <div className="mb-4 text-[11.5px] font-medium text-slate-500">
         변경 내용은 감사 로그에 기록됩니다. 저장 즉시 모든 지표가 다시 계산됩니다.
+        {past !== null && ` 지금은 ${past}년 설정입니다. 학교명·학교유형·소재지는 모든 연도에 함께 쓰여 현재 연도에서만 바꿀 수 있습니다.`}
       </div>
 
       <Heading>1. 신청 트랙</Heading>
@@ -192,14 +199,14 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
       <Heading>2. 학교 정보</Heading>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="학교명">
-          <input className={field} value={form.name} onChange={(e) => set("name", e.target.value)} disabled={disabled} />
+          <input className={field} value={form.name} onChange={(e) => set("name", e.target.value)} disabled={shared} />
         </Field>
         <Field label="학교유형" hint="전문대학 · 대학원대학 선택 가능">
           <select
             className={field}
             value={form.school_type}
             onChange={(e) => set("school_type", e.target.value as SchoolType)}
-            disabled={disabled}
+            disabled={shared}
           >
             {SCHOOL_TYPES.map((s) => (
               <option key={s.value} value={s.value}>
@@ -212,7 +219,7 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
           label="소재지 (시·도)"
           hint={`수도권 자동 판정: ${capitalText}`}
         >
-          <select className={field} value={form.sido} onChange={(e) => set("sido", e.target.value)} disabled={disabled}>
+          <select className={field} value={form.sido} onChange={(e) => set("sido", e.target.value)} disabled={shared}>
             {!form.sido && <option value="">선택하세요</option>}
             {config.sido_choices.map((s) => (
               <option key={s} value={s}>
@@ -221,13 +228,16 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
             ))}
           </select>
         </Field>
-        <Field label="평가연도">
+        <Field
+          label={past === null ? "현재 평가연도" : "평가연도"}
+          hint={past === null ? "모든 사용자의 기본 연도입니다. 지난 연도 자료는 화면 위의 평가연도에서 여세요" : "지난 연도를 보는 중에는 바꿀 수 없습니다"}
+        >
           <input
             className={field}
             type="number"
             value={form.eval_year}
             onChange={(e) => set("eval_year", e.target.value)}
-            disabled={disabled}
+            disabled={shared}
           />
         </Field>
         <Field label="등록금 기준일 옵션" hint="두 학기에 같은 옵션을 적용합니다 (혼용 불가)">
@@ -237,8 +247,8 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
             onChange={(e) => set("tuition_basis_option", e.target.value as Form["tuition_basis_option"])}
             disabled={disabled}
           >
-            <option value="option1">{"선택1 · '25 2학기 10.1. / '26 1학기 4.1."}</option>
-            <option value="option2">{"선택2 · '25 2학기 12.31. / '26 1학기 6.30."}</option>
+            <option value="option1">선택1 · {basis.tuition.option1}</option>
+            <option value="option2">선택2 · {basis.tuition.option2}</option>
           </select>
         </Field>
         <Field label="법령교육 기준일 옵션">
@@ -248,8 +258,8 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
             onChange={(e) => set("law_basis_option", e.target.value as Form["law_basis_option"])}
             disabled={disabled}
           >
-            <option value="option1">{"선택1 · '25.4.1 재학 · '25.3.1~'26.2.28"}</option>
-            <option value="option2">{"선택2 · '26.4.1 재학 · '26.3.1~'26.8.31"}</option>
+            <option value="option1">선택1 · {basis.law.option1.day} 재학 · {basis.law.option1.period}</option>
+            <option value="option2">선택2 · {basis.law.option2.day} 재학 · {basis.law.option2.period}</option>
           </select>
         </Field>
         <Field label="NEW TEPS 환산 기준" hint="영어트랙 신입 성적 판정 (U-01)">

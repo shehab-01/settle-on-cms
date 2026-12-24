@@ -17,6 +17,8 @@ import {
 } from "@/components/ieqas/indicator-shell";
 import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
 import type { IndicatorDetail, Stage, StudentInfo, TuitionRow } from "@/lib/api/ieqas";
+import { basisTexts, y2 } from "@/lib/eval-year";
+import { useYear } from "@/stores/year-store";
 
 const CELLS: [key: string, label: string, input?: boolean][] = [
   ["b", "1) 외국인 유학생 수"],
@@ -34,6 +36,8 @@ function cells(stage: Stage) {
 /** 외국인 유학생 등록금 부담률 (WO-04, WO-19, wireframe screen 4): the A-3 form's layout. */
 export default function Page() {
   const [config, reloadConfig] = useSchool();
+  const year = useYear();
+  const basis = basisTexts(year).tuition;
   const { detail, setDetail, error, reload } = useIndicator<TuitionRow>("tuition");
 
   function basisSaved() {
@@ -54,8 +58,8 @@ export default function Page() {
         config={config}
         onSaved={basisSaved}
         options={[
-          { value: "option1", label: "선택1", detail: "'25 2학기 10.1. / '26 1학기 4.1." },
-          { value: "option2", label: "선택2", detail: "'25 2학기 12.31. / '26 1학기 6.30." },
+          { value: "option1", label: "선택1", detail: basis.option1 },
+          { value: "option2", label: "선택2", detail: basis.option2 },
         ]}
         note="두 옵션은 섞어 쓸 수 없습니다. 바꾸면 모든 지표를 다시 계산합니다."
       />
@@ -86,7 +90,7 @@ export default function Page() {
           />
           <Roster detail={detail} />
           <SettleOnChecks
-            checks={checks(detail)}
+            checks={checks(detail, year)}
             basis={`판정 기준: ${config?.is_capital ? "수도권" : "비수도권"} ${detail.after.threshold ?? ""}`}
             result={judgmentLook(detail.after.judgment, detail.after.status)}
             resultText={detail.after.ratio ? `${detail.after.ratio}%` : undefined}
@@ -98,6 +102,7 @@ export default function Page() {
 }
 
 function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
+  const year = useYear();
   const rows = detail.rows ?? [];
   const who = (no: string): StudentInfo | undefined => detail.students?.[no];
   const columns: RosterColumn<TuitionRow>[] = [
@@ -144,12 +149,12 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
       filename="등록금_세부현황.csv"
       muted={(r) => !r.included_before && !r.included_after}
       empty="등록금·장학금 내역(양식 6)을 업로드하면 명단이 표시됩니다."
-      footnote="학기 순(25년도 2학기 → 26년도 1학기), 각 학기 안에서 소명자 먼저 정렬합니다. 장학금이 등록금보다 많아도 보정하지 않고 경고만 합니다."
+      footnote={`학기 순(${y2(year - 1)}년도 2학기 → ${y2(year)}년도 1학기), 각 학기 안에서 소명자 먼저 정렬합니다. 장학금이 등록금보다 많아도 보정하지 않고 경고만 합니다.`}
     />
   );
 }
 
-function checks(detail: IndicatorDetail<TuitionRow>): Check[] {
+function checks(detail: IndicatorDetail<TuitionRow>, year: number): Check[] {
   const rows = detail.rows ?? [];
   const out: Check[] = [];
   const excluded: Record<string, number> = {};
@@ -179,6 +184,6 @@ function checks(detail: IndicatorDetail<TuitionRow>): Check[] {
   }
   const terms = rows.map((r) => r.semester);
   const sorted = terms.every((t, i) => i === 0 || terms[i - 1] <= t);
-  if (rows.length) out.push({ tone: sorted ? "ok" : "check", text: "학기 정렬: 25년도 2학기 → 26년도 1학기" });
+  if (rows.length) out.push({ tone: sorted ? "ok" : "check", text: `학기 정렬: ${y2(year - 1)}년도 2학기 → ${y2(year)}년도 1학기` });
   return [...out, ...warningChecks(detail.after)];
 }

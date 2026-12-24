@@ -7,6 +7,7 @@ The matching key is 학번. Contact details in the old form (1) (연락처, 이�
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
@@ -44,8 +45,30 @@ class FormSpec:
         return next(c for c in self.columns if c.key == key)
 
 
+FORM_YEAR = 2026  # the 평가연도 the texts below are written for; ``for_year`` moves them
+_YEAR_TEXT = re.compile(r"(?<!\d)(20)?(\d\d)(?=년도|\.\d+\.\d|-\d\d-\d\d|\d{5}$)")
+
+
+def _move(value, years: int):
+    if isinstance(value, tuple):
+        return tuple(_move(v, years) for v in value)
+    if not isinstance(value, str):
+        return value
+    return _YEAR_TEXT.sub(lambda m: f"{m[1] or ''}{int(m[2]) + years:02d}", value)
+
+
 YN = ("Y", "N")
 TERMS = ("2025년도 2학기", "2026년도 1학기")
+
+
+def for_year(spec: "FormSpec", year: int) -> "FormSpec":
+    """The form's description, examples and 학기 choices for another 평가연도 ("2025년도 2학기", "2025.3.1", 학번)."""
+    if year == FORM_YEAR:
+        return spec
+    n = year - FORM_YEAR
+    return replace(spec, description=_move(spec.description, n), columns=tuple(
+        replace(c, example=_move(c.example, n), choices=_move(c.choices, n), help=_move(c.help, n))
+        for c in spec.columns))
 
 
 def _student_checks(row: dict) -> list[str]:

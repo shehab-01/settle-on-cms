@@ -12,7 +12,9 @@ import { IndicatorHeader, LoadState, MissingNotice, useIndicator, useSchool } fr
 import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
 import { getDisclosureCompare, type IndicatorDetail, type LangRow, type Stage } from "@/lib/api/ieqas";
 import type { TenantConfig } from "@/lib/api/tenant";
+import { y2 } from "@/lib/eval-year";
 import { cn } from "@/lib/utils";
+import { useYear } from "@/stores/year-store";
 
 type Tab = "new" | "enrolled";
 
@@ -104,6 +106,7 @@ function Language() {
   const params = useSearchParams();
   const tab: Tab = params.get("tab") === "enrolled" ? "enrolled" : "new";
   const [config] = useSchool();
+  const year = useYear();
 
   return (
     <>
@@ -113,7 +116,7 @@ function Language() {
         breadcrumb={["인증관리", "공인언어능력", tab === "new" ? "신입" : "재학"]}
         intro={
           tab === "new"
-            ? `기준일: 신입 25-2학기·26-1학기 신·편입. 양식(${formCodes("lang_new")})과 같은 구조입니다.`
+            ? `기준일: 신입 ${y2(year - 1)}-2학기·${y2(year)}-1학기 신·편입. 양식(${formCodes("lang_new")})과 같은 구조입니다.`
             : `기준일: 평가연도 4.1 (정보공시 4-바-1 외국인 유학생 언어능력). 양식(${formCodes("lang_enrolled")})과 같은 구조입니다.`
         }
       />

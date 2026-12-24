@@ -11,6 +11,8 @@ import {
   getOfficialForms,
   type OfficialForm,
 } from "@/lib/api/upload";
+import { withYear } from "@/components/ieqas/format";
+import { useYear } from "@/stores/year-store";
 
 /** Form (3) keeps the old visa upload and its static template in /public/templates. */
 const VISA_TEMPLATE = {
@@ -49,6 +51,7 @@ function rows(forms: OfficialForm[]): TemplateRow[] {
  * from the v2.3 form definitions (with dropdowns and a guide sheet).
  */
 export function UploadArea() {
+  const year = useYear();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const [templates, setTemplates] = React.useState<TemplateRow[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -67,7 +70,7 @@ export function UploadArea() {
     setDownloading(slug);
     setLoadError(null);
     try {
-      await downloadTemplate(slug, fileName);
+      await downloadTemplate(slug, withYear(fileName, year));
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "양식을 내려받지 못했습니다.");
     } finally {

@@ -10,6 +10,8 @@ import { COUNCIL_TEXT, fmtInt, fmtRatio, formCodes, isCouncilCode, judgmentLook,
 import { IndicatorHeader, LoadState, MissingNotice, useIndicator, useSchool } from "@/components/ieqas/indicator-shell";
 import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
 import type { DropoutClaimRow, IndicatorDetail, Stage } from "@/lib/api/ieqas";
+import { y2 } from "@/lib/eval-year";
+import { useYear } from "@/stores/year-store";
 
 const CLAIM_CODE: Record<number, string> = { 1: "1. 2학기 미만 수료자", 2: "2. 편입·재입학", 3: "3. 기타" };
 
@@ -76,6 +78,7 @@ export default function Page() {
 }
 
 function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
+  const year = useYear();
   const who = (no: string) => detail.students?.[no];
   const columns: RosterColumn<DropoutClaimRow>[] = [
     { label: "연번", help: "dropout.seq", render: (_, i) => i + 1 },
@@ -102,7 +105,7 @@ function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
       filename="중도탈락_소명자.csv"
       muted={(r) => !r.counted}
       empty="소명자가 없습니다. 소명자는 소명자 명단(양식 8) 업로드로 입력합니다."
-      footnote="연도/학기는 25년도 1학기 → 25년도 2학기 순으로 기재합니다. 불법체류자는 소명으로 제외할 수 없습니다 (2학기 미만 수료자 예외)."
+      footnote={`연도/학기는 ${y2(year - 1)}년도 1학기 → ${y2(year - 1)}년도 2학기 순으로 기재합니다. 불법체류자는 소명으로 제외할 수 없습니다 (2학기 미만 수료자 예외).`}
     />
   );
 }

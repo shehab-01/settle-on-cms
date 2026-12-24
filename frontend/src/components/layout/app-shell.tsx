@@ -8,8 +8,10 @@ import { activeGroupFromPath } from "@/config/navigation";
 import { splitTenantPath } from "@/lib/tenant-path";
 import { getMe } from "@/lib/api/auth";
 import { useAuthStore } from "@/stores/auth-store";
+import { useYearStore } from "@/stores/year-store";
 import { AppHeader } from "./app-header";
 import { DemoBanner } from "./demo-banner";
+import { YearBanner } from "./year-select";
 import { PrimarySidebar } from "./primary-sidebar";
 import { SecondarySidebar } from "./secondary-sidebar";
 import { QuickActionFab } from "./quick-action-fab";
@@ -50,6 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           me.tenant_name,
         );
         setRealSlug(me.tenant_slug);
+        useYearStore.getState().load().catch(() => undefined); // without it the pages just have no selector
       })
       .catch(() => {
         const next = window.location.pathname + window.location.search;
@@ -82,6 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onOpenHelp={() => setOnboardingOpen(true)}
       />
       <DemoBanner />
+      <YearBanner />
 
       <div className="flex flex-1 overflow-hidden">
         {/* desktop rails */}

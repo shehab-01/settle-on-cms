@@ -1,17 +1,27 @@
-"""A school's 평가연도 (WO-U6, Y2; design WO-U8 stage 1).
+"""A school's 평가연도 (WO-U6, Y1–Y3; design WO-U8 stages 1 and 3).
 
 ``tenants.eval_year`` is the current year. ``models/years.py`` limits every query on the raw data to it; this module
 changes it, together with the settings that belong to a year.
+
+**Working on another year** (the 평가연도 selector): :func:`choose` makes one session work on another year of the
+school, without touching the current one. The raw data follow through ``models/years.py``. The ``Tenant`` object of that
+session shows the other year and its settings, so every service that reads ``tenant.track`` or ``tenant.eval_year`` works
+unchanged; a changed setting is written to that year's ``tenant_years`` row, never to ``tenants``.
 """
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import Numeric, select
+from sqlalchemy import Numeric, event, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
-from models import RuleConfig, Student, Tenant, TenantYear
+from models import AuditLog, IndicatorResult, RuleConfig, Student, Tenant, TenantYear
+from models.years import CHOSEN
 
 # 신청 트랙, 기준일 and 규모: a school may answer these differently each year. Name, 학교 유형 and 소재지 are the school's.
 YEAR_SETTINGS = (
@@ -20,24 +30,43 @@ YEAR_SETTINGS = (
     "total_foreign_count", "new_foreign_override_degree", "new_foreign_override_grad", "illegal_stay_count_official",
     "video30_rule_exists", "video30_rule_text",
 )
+# Numbers of one year: a past year starts without them, as this year's would give it a wrong result unnoticed.
+YEAR_NUMBERS = (
+    "new_student_count", "domestic_avg_net_tuition", "enrolled_foreign_count", "total_foreign_count",
+    "new_foreign_override_degree", "new_foreign_override_grad", "illegal_stay_count_official", "video30_rule_exists",
+    "video30_rule_text",
+)
+VIEW = "year_view"  # session.info key: the YearView of the year this session works on
+
+
+class YearError(ValueError):
+    """The 평가연도 cannot be used; the message is for the user."""
+
+
+def _stored(value):
+    return format(value, "f") if isinstance(value, Decimal) else value
 
 
 def _snapshot(tenant: Tenant) -> dict:
-    values = {f: getattr(tenant, f) for f in YEAR_SETTINGS}
-    return {f: format(v, "f") if isinstance(v, Decimal) else v for f, v in values.items()}
+    return {f: _stored(getattr(tenant, f)) for f in YEAR_SETTINGS}
+
+
+def _values(settings: dict) -> dict:
+    columns = Tenant.__table__.c
+    return {f: Decimal(settings[f]) if settings[f] is not None and isinstance(columns[f].type, Numeric) else settings[f]
+            for f in YEAR_SETTINGS if f in settings}
 
 
 def _restore(tenant: Tenant, settings: dict) -> None:
-    columns = Tenant.__table__.c
-    for f in YEAR_SETTINGS:
-        if f in settings:
-            v = settings[f]
-            setattr(tenant, f, Decimal(v) if v is not None and isinstance(columns[f].type, Numeric) else v)
+    for f, v in _values(settings).items():
+        setattr(tenant, f, v)
 
 
 async def switch_year(session: AsyncSession, tenant: Tenant, year: int) -> None:
     """Make ``year`` the current 평가연도: keep the settings of the year being left, bring back those of ``year``.
     A year the school has not used starts with the settings of the year being left. No data is copied or deleted."""
+    if VIEW in session.info:
+        raise YearError("현재 평가연도를 바꾸려면 먼저 화면의 평가연도를 현재 연도로 되돌리세요")
     if year == tenant.eval_year:
         return
     rows = {r.eval_year: r for r in await session.scalars(select(TenantYear).where(
@@ -58,6 +87,138 @@ async def has_rules(session: AsyncSession, tenant: Tenant, year: int) -> bool:
     return await session.scalar(select(RuleConfig.id).where(
         RuleConfig.year == year, RuleConfig.course_type == tenant.course_type,
         RuleConfig.tenant_id.is_(None)).limit(1)) is not None
+
+
+# ───────────── working on another year (WO-Y1, Y3) ─────────────
+
+
+@dataclass
+class YearView:
+    tenant_id: uuid.UUID
+    year: int
+    row: TenantYear
+    settings: dict
+
+
+def _show(tenant: Tenant, view: YearView | None) -> None:
+    """Give the loaded school the chosen year's values, as if they had come from the database (nothing to save)."""
+    if view is None or tenant.id != view.tenant_id:
+        return
+    for f, v in _values(view.settings).items():
+        set_committed_value(tenant, f, v)
+    set_committed_value(tenant, "eval_year", view.year)
+
+
+@event.listens_for(Tenant, "load")
+def _on_load(tenant, context) -> None:
+    _show(tenant, context.session.info.get(VIEW))
+
+
+@event.listens_for(Tenant, "refresh")
+def _on_refresh(tenant, context, _attrs) -> None:
+    _show(tenant, context.session.info.get(VIEW))
+
+
+@event.listens_for(Session, "before_flush")
+def _save_to_the_year(session, _context, _instances) -> None:
+    """While another year is chosen, its settings go to its own row and the audit log names the year."""
+    view = session.info.get(VIEW)
+    if view is None:
+        return
+    for obj in list(session.dirty):
+        if not isinstance(obj, Tenant) or obj.id != view.tenant_id:
+            continue
+        attrs = inspect(obj).attrs
+        if attrs.eval_year.history.has_changes():
+            raise YearError("다른 평가연도를 보는 중에는 현재 평가연도를 바꿀 수 없습니다")
+        changed = {f: getattr(obj, f) for f in YEAR_SETTINGS if attrs[f].history.has_changes()}
+        if changed:
+            view.settings = {**view.settings, **{f: _stored(v) for f, v in changed.items()}}
+            view.row.settings = view.settings
+            for f, v in changed.items():
+                set_committed_value(obj, f, v)
+    for obj in session.new:
+        if isinstance(obj, AuditLog) and obj.tenant_id == view.tenant_id and "eval_year" not in (obj.meta or {}):
+            meta = dict(obj.meta or {})
+            if meta.get("summary"):
+                meta["summary"] = f"[{view.year}] {meta['summary']}"
+            obj.meta = {**meta, "eval_year": view.year}
+
+
+def is_chosen(session: AsyncSession) -> bool:
+    """The session works on another year than the school's current one."""
+    return VIEW in session.info
+
+
+async def leave(session: AsyncSession, tenant_id) -> None:
+    """Back to the current year."""
+    if VIEW not in session.info:
+        return
+    await session.flush()
+    session.info.pop(VIEW), session.info.pop(CHOSEN)
+    tenant = await session.get(Tenant, tenant_id)
+    await session.refresh(tenant)
+
+
+async def choose(session: AsyncSession, tenant_id, year: int) -> None:
+    """Make this session work on ``year``; the school's current year stays as it is."""
+    await leave(session, tenant_id)
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None or year == tenant.eval_year:
+        return
+    row = await session.scalar(select(TenantYear).where(TenantYear.tenant_id == tenant_id, TenantYear.eval_year == year))
+    if row is None:
+        raise YearError(f"{year} 평가연도는 아직 시작하지 않았습니다. 화면 위의 평가연도에서 다시 고르세요")
+    await session.flush()
+    view = YearView(tenant_id, year, row, dict(row.settings))
+    session.info[VIEW], session.info[CHOSEN] = view, year
+    _show(tenant, view)
+
+
+async def overview(session: AsyncSession, tenant_id) -> dict:
+    """The years of the 평가연도 selector, newest first: the current one, the others the school has, and past years it
+    could start (their 판정 기준 are stored). ``state``: current | input | not_started."""
+    t = Tenant.__table__.c
+    current, course, track = (await session.execute(
+        select(t.eval_year, t.course_type, t.track).where(t.id == tenant_id))).one()
+    years = {current: {"year": current, "state": "current", "track": track}}
+    for row in await session.scalars(select(TenantYear).where(TenantYear.tenant_id == tenant_id)):
+        years.setdefault(row.eval_year, {"year": row.eval_year, "state": "input", "track": row.settings.get("track")})
+    for year in await session.scalars(select(RuleConfig.year).where(
+            RuleConfig.tenant_id.is_(None), RuleConfig.course_type == course, RuleConfig.year < current).distinct()):
+        years.setdefault(year, {"year": year, "state": "not_started", "track": None})
+    return {"current": current, "years": [years[y] for y in sorted(years, reverse=True)]}
+
+
+async def start(session: AsyncSession, tenant_id, year: int, track: str) -> TenantYear:
+    """Start entering a past year (WO-Y3). It takes the school's basis options, but none of this year's numbers."""
+    await leave(session, tenant_id)
+    offered = {y["year"]: y["state"] for y in (await overview(session, tenant_id))["years"]}
+    if offered.get(year) != "not_started":
+        raise YearError(f"{year} 평가연도는 새로 시작할 수 없습니다" if year not in offered else
+                        f"{year} 평가연도는 이미 있습니다")
+    tenant = await session.get(Tenant, tenant_id)
+    settings = {**_snapshot(tenant), **dict.fromkeys(YEAR_NUMBERS), "track": track,
+                "certification_status": certification_for(track)}
+    row = TenantYear(tenant_id=tenant_id, eval_year=year, settings=settings)
+    session.add(row)
+    await session.flush()
+    return row
+
+
+def certification_for(track: str) -> str:
+    """The old 인증상태 the pre-v2.3 pages read, kept in step with the track."""
+    return "CERTIFIED" if track == "monitoring" else "NOT_CERTIFIED"
+
+
+async def empty_years(session: AsyncSession, tenant: Tenant) -> set[int]:
+    """Calculated years without a single student (only opened, or left again), for the history lists. The year being
+    worked on is never one of them."""
+    s, r = Student.__table__.c, IndicatorResult.__table__.c
+    calculated = set(await session.scalars(select(r.eval_year).where(r.tenant_id == tenant.id, r.stage.is_not(None))
+                                           .distinct()))
+    filled = set(await session.scalars(select(s.eval_year).where(s.tenant_id == tenant.id).distinct()))
+    return calculated - filled - {tenant.eval_year}
 
 
 def on_roster(model):

@@ -137,6 +137,11 @@ export function warningChecks(stage: Stage | null | undefined): Check[] {
   }));
 }
 
+/** "등록금_세부현황.csv" → "등록금_세부현황_2025.csv" (WO-Y5: downloads name their 평가연도). */
+export function withYear(filename: string, year: number): string {
+  return filename.replace(/(\.[a-z]+)$/, `_${year}$1`);
+}
+
 /** CSV with a BOM so Excel opens Korean text correctly. */
 export function downloadCsv(filename: string, header: string[], rows: (string | number | null | undefined)[][]) {
   const esc = (v: string | number | null | undefined) => {

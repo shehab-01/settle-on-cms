@@ -10,6 +10,9 @@ What it does not cover: Core statements on ``Model.__table__`` / ``Base.metadata
 Those name ``eval_year`` themselves; an insert without it fails (the column is NOT NULL, without a default).
 
 ``execution_options(all_years=True)`` reads every year.
+
+A request may work on another year than the school's current one (WO-Y1, Y3): ``session.info[CHOSEN]`` names it, and
+the filter uses that year instead. ``api/services/years.py`` sets it.
 """
 
 from __future__ import annotations
@@ -21,6 +24,9 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, Session, mapped_column, with_loader_criteria
 
 from models.foundation import Tenant
+
+
+CHOSEN = "eval_year"  # session.info key: the 평가연도 this request works on, when it is not the current one
 
 
 class YearScoped:
@@ -39,8 +45,9 @@ def _only_current_year(state) -> None:
         return
     if state.execution_options.get("all_years"):
         return
-    state.statement = state.statement.options(
-        with_loader_criteria(YearScoped, _current_year, include_aliases=True))
+    year = state.session.info.get(CHOSEN)
+    criteria = _current_year if year is None else lambda cls: cls.eval_year == year
+    state.statement = state.statement.options(with_loader_criteria(YearScoped, criteria, include_aliases=True))
 
 
 @event.listens_for(Session, "before_flush")

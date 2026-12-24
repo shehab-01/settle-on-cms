@@ -1,6 +1,8 @@
 """Tenant baseline (대학 기준 설정) — the Rule Engine anchor.
 
 GET /tenant/config  — current baseline that every judgment resolves against.
+GET /tenant/years   — the 평가연도 selector: current, other and startable years (WO-Y1).
+POST /tenant/years  — start entering a past year on a track (WO-Y3).
 PUT /tenant/config  — update the baseline, then recalc every indicator so the
                       whole dashboard reflects the new school_type / cert status /
                       region / enrollment / domestic tuition immediately.
@@ -25,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id, require_active
 from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import load_ruleset, recalculate_quietly
+from api.services import years
 from api.services.years import YEAR_SETTINGS, has_rules, switch_year
 from database import get_db
 from models.domain import Student
@@ -51,6 +54,7 @@ V23_CHOICES = {"track": TRACKS, "tuition_basis_option": BASIS_OPTIONS, "law_basi
 V23_COUNTS = ("enrolled_foreign_count", "total_foreign_count", "new_foreign_override_degree",
               "new_foreign_override_grad", "illegal_stay_count_official")
 V23_FIELDS = (*V23_CHOICES, "law_exclude_leavers", *V23_COUNTS, "video30_rule_exists", "video30_rule_text")
+SHARED = ("name", "school_type", "sido", "region")  # the school's own, the same for every year
 AUDITED = ("name", "school_type", "certification_status", "region", "enrollment_count", "domestic_avg_net_tuition",
            "new_student_count", "eval_year", *V23_FIELDS)
 
@@ -147,7 +151,7 @@ def _apply_v23(tenant: Tenant, body: TenantConfigUpdate, capital: set[str]) -> N
     if body.sido is not None and "sido" in sent:
         tenant.region = "METRO" if body.sido in capital else "NON_METRO"
     if body.track is not None and "track" in sent:
-        tenant.certification_status = "CERTIFIED" if body.track == "monitoring" else "NOT_CERTIFIED"
+        tenant.certification_status = years.certification_for(body.track)
     for field in V23_COUNTS:
         if field in sent:
             value = getattr(body, field)
@@ -184,6 +188,32 @@ def _validate(field: str, value: str, allowed: set[str]) -> None:
         )
 
 
+class StartYear(BaseModel):
+    year: int
+    track: str
+
+
+@router.get("/years")
+async def get_years(session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id)) -> dict:
+    return await years.overview(session, tenant_id)
+
+
+@router.post("/years")
+async def start_year(body: StartYear, session: AsyncSession = Depends(get_db),
+                     tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
+    _validate("track", body.track, TRACKS)
+    try:
+        await years.start(session, tenant_id, body.year, body.track)
+    except years.YearError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    session.add(AuditLog(
+        tenant_id=tenant_id, actor_user_id=user.id, action="EVAL_YEAR_START", target_type="tenant",
+        target_id=str(tenant_id), meta={"summary": f"지난 연도 입력 시작: {body.year}", "before": None,
+                                        "after": {"eval_year": body.year, "track": body.track}}))
+    await session.commit()  # get_db commits after the response is sent: the screen opens the year at once
+    return await years.overview(session, tenant_id)
+
+
 @router.get("/config", response_model=TenantConfig)
 async def get_config(
     session: AsyncSession = Depends(get_db),
@@ -206,6 +236,12 @@ async def put_config(
     if tenant is None:
         raise HTTPException(status_code=404, detail="tenant not found")
     before = {f: _plain(getattr(tenant, f)) for f in AUDITED}
+    if years.is_chosen(session):  # a past year is open: only its own settings can change
+        if body.eval_year is not None and body.eval_year != tenant.eval_year:
+            raise HTTPException(status_code=409, detail="현재 평가연도를 바꾸려면 먼저 화면의 평가연도를 현재 연도로 되돌리세요")
+        if any(getattr(body, f) is not None and getattr(body, f) != before[f] for f in SHARED):
+            raise HTTPException(status_code=409, detail="학교명·학교유형·소재지는 모든 연도에 함께 쓰입니다. "
+                                                        "화면의 평가연도를 현재 연도로 되돌린 뒤 바꾸세요")
     if body.eval_year is not None and body.eval_year != tenant.eval_year:
         if not (2024 <= body.eval_year <= 2100):
             raise HTTPException(status_code=422, detail="eval_year out of range")

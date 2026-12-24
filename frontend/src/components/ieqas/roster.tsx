@@ -4,7 +4,9 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-import { downloadCsv } from "./format";
+import { useYear } from "@/stores/year-store";
+
+import { downloadCsv, withYear } from "./format";
 import { HelpTip, type HelpKey } from "./help-tip";
 
 export type RosterColumn<R> = {
@@ -44,10 +46,11 @@ export function RosterTable<R>({
   actions?: React.ReactNode;
   footnote?: React.ReactNode;
 }) {
+  const year = useYear();
   function download() {
     const formColumns = columns.filter((c) => !c.screenOnly);
     downloadCsv(
-      filename,
+      withYear(filename, year),
       formColumns.map((c) => c.label),
       rows.map((r, i) =>
         formColumns.map((c) => {

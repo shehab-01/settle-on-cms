@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { YearSelect } from "@/components/layout/year-select";
 import { cn } from "@/lib/utils";
 
 type PageHeaderProps = {
@@ -45,7 +46,10 @@ export function PageHeader({
             <p className="mt-[3px] text-xs font-medium text-slate-400">{subtitle}</p>
           )}
         </div>
-        {right && <div className="flex shrink-0 items-center gap-2">{right}</div>}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {right}
+          <YearSelect />
+        </div>
       </div>
     </div>
   );

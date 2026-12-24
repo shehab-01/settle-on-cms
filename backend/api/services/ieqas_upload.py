@@ -56,7 +56,7 @@ from ieqas.domain import (
 )
 from ieqas.settings import UPLOAD_ROW_LIMIT
 from ieqas.uploads import values as V
-from ieqas.uploads.forms import FORMS, Column, FormSpec
+from ieqas.uploads.forms import FORMS, Column, FormSpec, for_year
 from ieqas.uploads.reader import (
     PART_FROM,
     PART_TO,
@@ -216,11 +216,11 @@ def official_form(slug: str) -> OfficialForm | None:
     return OFFICIAL_FORMS.get(slug)
 
 
-def describe_forms() -> list[dict]:
-    """Every official form for the wizard: columns of the blank form, and the wide-layout columns."""
+def describe_forms(year: int) -> list[dict]:
+    """Every official form for the wizard, for a 평가연도: columns of the blank form, and the wide-layout columns."""
     out = []
     for f in OFFICIAL_FORMS.values():
-        spec = f.spec
+        spec = for_year(f.spec, year)
         out.append({
             "code": f.code, "slug": f.slug, "title": spec.title, "description": spec.description,
             "columns": [{"key": c.key, "header": c.header, "required": c.required, "help": c.help,
@@ -231,8 +231,8 @@ def describe_forms() -> list[dict]:
     return out
 
 
-def template_bytes(form: OfficialForm) -> bytes:
-    return spec_workbook(form.spec, UPLOAD_ROW_LIMIT)
+def template_bytes(form: OfficialForm, year: int) -> bytes:
+    return spec_workbook(form.spec, UPLOAD_ROW_LIMIT, year)
 
 
 # ───────────── analysis ─────────────
@@ -519,10 +519,31 @@ async def _applied_batch(session: AsyncSession, tenant: Tenant, code: str) -> Up
         .order_by(UploadBatch.uploaded_at.desc()).limit(1))
 
 
+_TITLE_YEAR = re.compile(r"평가연도\s*(\d{4})")
+
+
+async def _other_year(session: AsyncSession, tenant: Tenant, a: Analysis) -> str | None:
+    """A warning when the file looks like another 평가연도's: the title of our blank form names the year (WO-Y5), and
+    no row of form (6) is in a 산출 학기."""
+    for row in a.located.table[:a.located.header_idx]:
+        for cell in row:
+            found = _TITLE_YEAR.search(str(cell)) if cell is not None else None
+            if found and int(found[1]) != tenant.eval_year:
+                return f"이 파일은 평가연도 {found[1]} 양식입니다. 지금은 평가연도 {tenant.eval_year}에 올리고 있습니다"
+    terms = {r.values.get("semester") for r in a.rows} - {None} if a.form.code == "6" else set()
+    if terms:
+        counted = (await load_ruleset(session, tenant)).items("TUITION_SEMESTERS")
+        if not terms & set(counted):
+            return (f"파일의 학기({', '.join(term_label(t) for t in sorted(terms))})에 평가연도 {tenant.eval_year}의 산출 학기"
+                    f"({', '.join(term_label(t) for t in counted)})가 없습니다. 평가연도를 확인하세요")
+    return None
+
+
 async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
     r = a.replace
     existing, incoming = r["existing"], r["incoming"]
-    warnings: list[str] = []
+    other_year = await _other_year(session, tenant, a)
+    warnings: list[str] = [other_year] if other_year else []
     if r["kind"] == "students":
         r["summary"] = (f"기존 학생 {existing}명이 이 파일의 {incoming}명으로 바뀝니다 "
                         f"(새로 추가 {a.preview['insert']} · 갱신 {a.preview['update']} · 삭제 {r['deleted']})")

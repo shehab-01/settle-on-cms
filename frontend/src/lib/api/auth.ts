@@ -1,4 +1,5 @@
 import { axiosInstance } from "@/lib/api/client";
+import { clearChosenYear } from "@/lib/eval-year";
 import type { UserRole, UserStatus } from "@/types/user";
 
 /** The signed-in user, from GET /auth/me (also returned by login / set-password). */
@@ -27,11 +28,13 @@ export async function getMe(): Promise<Me> {
 }
 
 export async function login(email: string, password: string): Promise<Me> {
+  clearChosenYear(); // the last user's choice; a new session starts on the current year
   return axiosInstance.post<Me>("/auth/login", { email, password }).then((r) => r.data);
 }
 
 export async function logout(): Promise<void> {
   await axiosInstance.post("/auth/logout");
+  clearChosenYear();
 }
 
 /** Always resolves the same way whether or not the email has an account. */

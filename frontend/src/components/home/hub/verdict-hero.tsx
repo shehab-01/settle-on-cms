@@ -6,6 +6,7 @@ import { TenantLink as Link } from "@/components/common/tenant-link";
 import { DETAIL_HREF, fmtRatio, judgmentLook, marginText, TRACK_LABEL, verdictSummary } from "@/components/ieqas/format";
 import { useOwnVerdict } from "@/components/ieqas/use-verdict";
 import type { IndicatorKey, Verdict, VerdictItem } from "@/lib/api/ieqas";
+import { usePastYear } from "@/stores/year-store";
 
 // 교육부 모니터링 제출 마감 — CEO 디자인 기준값(7/31). Client-side countdown only.
 function ddayToSubmission(evalYear?: number | null): { days: number; label: string } {
@@ -62,6 +63,7 @@ export function VerdictHero() {
   const { verdict, error } = useOwnVerdict();
 
   const dday = ddayToSubmission(verdict?.eval_year);
+  const past = usePastYear();
   const items = verdict ? verdict.detail.items.filter((i) => i.key !== "language") : [];
 
   return (
@@ -87,11 +89,13 @@ export function VerdictHero() {
           {error && <div className="mt-2 text-[12px] font-semibold opacity-80">{error}</div>}
         </div>
 
-        <div className="text-right">
-          <div className="mb-1 text-[12px] font-semibold uppercase tracking-[.04em] opacity-70">교육부 제출까지</div>
-          <div className="text-[40px] font-black leading-none tracking-[-1px]">{dday.days}</div>
-          <div className="mt-1.5 text-[12px] font-semibold opacity-75">일 남음 · {dday.label}</div>
-        </div>
+        {past === null && (
+          <div className="text-right">
+            <div className="mb-1 text-[12px] font-semibold uppercase tracking-[.04em] opacity-70">교육부 제출까지</div>
+            <div className="text-[40px] font-black leading-none tracking-[-1px]">{dday.days}</div>
+            <div className="mt-1.5 text-[12px] font-semibold opacity-75">일 남음 · {dday.label}</div>
+          </div>
+        )}
       </div>
 
       {items.length > 0 && (

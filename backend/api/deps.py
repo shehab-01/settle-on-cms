@@ -4,7 +4,9 @@
                             401 (and the cookie is cleared) if missing/invalid.
   require_active         -> same user (kept as the name routers depend on).
   get_current_tenant_id  -> that user's tenant_id; 403 if NULL (operators have
-                            no tenant scope — they belong in /admin).
+                            no tenant scope — they belong in /admin). Also makes the
+                            request work on the 평가연도 chosen on the screen, sent as
+                            the X-Eval-Year header (none: the school's current year).
 
 The session is a signed JWT in the host-only `cms_session` cookie (api/security.py).
 It is re-checked against the database on every request, so deactivating a user
@@ -26,6 +28,7 @@ from api.security import (
     decode_session_token,
     set_session_cookie,
 )
+from api.services import years
 from database import get_db
 from models.foundation import User
 
@@ -79,17 +82,43 @@ async def require_active(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-async def get_current_tenant_id(user: User = Depends(require_active)):
+YEAR_HEADER = "X-Eval-Year"
+
+
+async def _use_chosen_year(request: Request, session: AsyncSession, tenant_id) -> None:
+    raw = request.headers.get(YEAR_HEADER)
+    if raw is None:
+        await years.leave(session, tenant_id)  # a no-op: only the tests use one session for several requests
+        return
+    if not (raw.isascii() and raw.isdigit() and len(raw) == 4):
+        raise HTTPException(status_code=422, detail=f"{YEAR_HEADER} must be a year")
+    try:
+        await years.choose(session, tenant_id, int(raw))
+    except years.YearError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+async def get_current_tenant_id(
+    request: Request,
+    user: User = Depends(require_active),
+    session: AsyncSession = Depends(get_db),
+):
     if user.tenant_id is None:
         raise HTTPException(
             status_code=403,
             detail="operator accounts have no tenant scope; use the operator console (/admin)",
         )
+    await _use_chosen_year(request, session, user.tenant_id)
     return user.tenant_id
 
 
-async def require_tenant_admin(user: User = Depends(require_active)) -> User:
+async def require_tenant_admin(
+    request: Request,
+    user: User = Depends(require_active),
+    session: AsyncSession = Depends(get_db),
+) -> User:
     """A university admin (대학 관리자) acting within their own tenant."""
     if user.role != "admin" or user.tenant_id is None:
         raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다.")
+    await _use_chosen_year(request, session, user.tenant_id)
     return user

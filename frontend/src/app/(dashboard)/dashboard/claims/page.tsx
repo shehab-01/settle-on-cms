@@ -28,7 +28,9 @@ import {
   type ClaimsBody,
   type ClaimTab,
 } from "@/lib/api/ieqas-claims";
+import { y2 } from "@/lib/eval-year";
 import { cn } from "@/lib/utils";
+import { useYear } from "@/stores/year-store";
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
 const codeMark = (indicator: ClaimIndicator, code: number) => (indicator === "dropout" ? String(code) : CIRCLED[code - 1] ?? String(code));
@@ -246,6 +248,7 @@ function Preview({ screen, dirty }: { screen: ClaimScreen; dirty: boolean }) {
 
 export default function ClaimsPage() {
   const [school] = useSchool();
+  const year = useYear();
   const [tabs, setTabs] = React.useState<ClaimTab[]>([]);
   const [active, setActive] = React.useState<ClaimIndicator | null>(null);
   const [saved, setSaved] = React.useState<ClaimScreen | null>(null);
@@ -492,7 +495,7 @@ export default function ClaimsPage() {
           {kind === "row" && (
             <div className="mb-2 text-[11px] font-medium text-slate-500">
               {active === "tuition"
-                ? "소명 전 값에서 빠진 등록금 행입니다. 학기 순(25-2 → 26-1)으로, 각 학기 안에서 소명자를 먼저 보여 줍니다. 사유 목록은 재단 답변 전 임시 목록입니다."
+                ? `소명 전 값에서 빠진 등록금 행입니다. 학기 순(${y2(year - 1)}-2 → ${y2(year)}-1)으로, 각 학기 안에서 소명자를 먼저 보여 줍니다. 사유 목록은 재단 답변 전 임시 목록입니다.`
                 : "소명 전 값에 산입되지 않은 학생과 이수 행입니다. 입학 전 이수 · 사회통합프로그램 5단계 이상 · 조기적응프로그램은 교육시간(60분)과 평가 기간 검사를 건너뜁니다 (2026 편람 신규 42쪽, 모니터링 82쪽, 실태조사 111쪽)."}{" "}
               사유와 메모는 명단 내려받기의 비고(소명자)에 들어갑니다. 양식을 다시 올리면 파일의 비고로 바뀝니다{active === "law_edu" ? " (이수 행이 없는 소명은 유지)" : ""}.
             </div>
@@ -637,7 +640,7 @@ export default function ClaimsPage() {
                                 value={d?.term ?? ""}
                                 onChange={(e) => setCodeField(r.student_no, "term", e.target.value)}
                                 disabled={!d}
-                                placeholder="2025-1"
+                                placeholder={`${year - 1}-1`}
                                 className="h-7 w-20 rounded border border-slate-200 px-1.5 text-[12px] disabled:bg-slate-50"
                               />
                             </td>

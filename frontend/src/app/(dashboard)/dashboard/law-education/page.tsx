@@ -19,12 +19,15 @@ import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
 import officialText from "@/data/official-text.json";
 import type { IndicatorDetail, LawAttendance, LawProgram, Stage } from "@/lib/api/ieqas";
 import { updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
+import { basisTexts } from "@/lib/eval-year";
+import { useYear } from "@/stores/year-store";
 
 type Detail = IndicatorDetail<never>;
 
 /** 한국법령 이해교육 이수율 (WO-05, wireframe screen 7): the B-1 form's layout. One student counts once. */
 export default function Page() {
   const [config, reloadConfig] = useSchool();
+  const basis = basisTexts(useYear()).law;
   const { detail, setDetail, error, reload } = useIndicator<never>("law_edu");
 
   function settingsSaved() {
@@ -45,8 +48,8 @@ export default function Page() {
         config={config}
         onSaved={settingsSaved}
         options={[
-          { value: "option1", label: "선택1", detail: "'25.4.1 재학 외국인 유학생 중 '25.3.1~'26.2.28 이수율" },
-          { value: "option2", label: "선택2", detail: "'26.4.1 재학 외국인 유학생 중 '26.3.1~'26.8.31 이수율" },
+          { value: "option1", label: "선택1", detail: `${basis.option1.day} 재학 외국인 유학생 중 ${basis.option1.period} 이수율` },
+          { value: "option2", label: "선택2", detail: `${basis.option2.day} 재학 외국인 유학생 중 ${basis.option2.period} 이수율` },
         ]}
         note={<LeaversToggle config={config} onSaved={settingsSaved} />}
       />

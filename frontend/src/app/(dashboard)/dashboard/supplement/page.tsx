@@ -21,6 +21,7 @@ import {
   type SupplementItem,
 } from "@/lib/api/ieqas-inputs";
 import { cn } from "@/lib/utils";
+import { useYear } from "@/stores/year-store";
 
 const SOURCES: { source: MissingSource; title: string; optional?: boolean }[] = [
   { source: "1", title: "학생 기본정보 (양식 1)" },
@@ -43,7 +44,7 @@ const FIELD_INPUT: Record<string, FieldInput> = {
   program_level: { kind: "select", options: ["학부", "전문학사", "석사", "박사", "석박사통합", "전문기술석사"] },
   admission_kind: { kind: "select", options: ["신입", "편입", "재입학"] },
   entry_track: { kind: "select", options: ["1.한국어트랙-비예체능계열", "2.한국어트랙-예체능계열", "3.영어트랙"] },
-  admission_term: { kind: "text", placeholder: "예: 2026년도 1학기" },
+  admission_term: { kind: "text", placeholder: "예: {year}년도 1학기" },
   enrollment_status: { kind: "select", options: ["재학", "휴학", "자퇴", "제적", "졸업", "수료"] },
   status_changed_on: { kind: "date" },
   billed_amount: { kind: "number", unit: "원" },
@@ -83,6 +84,7 @@ function ValueInput({
   disabled?: boolean;
   invalid?: boolean;
 }) {
+  const year = useYear();
   const spec = FIELD_INPUT[field] ?? { kind: "text", placeholder: "" };
   const cls = cn(
     "h-8 w-full min-w-[150px] rounded-md border bg-amber-lt px-2 text-[12px] font-semibold text-slate-800 outline-none focus:border-blue focus:bg-white",
@@ -121,7 +123,7 @@ function ValueInput({
     <input
       className={cls}
       value={value}
-      placeholder={spec.placeholder}
+      placeholder={spec.placeholder.replace("{year}", String(year))}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
     />

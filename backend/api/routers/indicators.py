@@ -34,6 +34,7 @@ from models.rule_engine import IndicatorResult
 router = APIRouter(prefix="/indicators", tags=["indicators"])
 
 from api.config import tenant_eval_year
+from api.services.years import empty_years
 
 # 지표명(정규화) → indicator_code
 NAME_TO_CODE = {
@@ -107,6 +108,8 @@ async def indicator_history_years(
             .distinct()
         )
     ).scalars().all()
+    for y in await empty_years(session, tenant):
+        verdicts.pop(y, None)
     years = sorted(set(verdicts) | set(legacy_years), reverse=True)
 
     def _st(ind) -> str:
@@ -215,8 +218,11 @@ async def indicator_trends(
         )
     ).all()
 
+    empty = await empty_years(session, await session.get(Tenant, tenant_id))
     picked: dict[tuple[str, int], tuple] = {}
     for code, applicant_type, year, value, passed, stage in rows:
+        if stage is not None and year in empty:
+            continue
         key = code if not applicant_type else f"{code}_{applicant_type}"
         if stage is None and (key, year) in picked:
             continue

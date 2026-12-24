@@ -42,6 +42,7 @@ from api.services.ieqas_inputs import import_label
 from api.services.ieqas_inputs import imports_with_status as disclosure_imports
 from api.services.upload import analyze, commit_records, save_mapping_profile
 from api.services.upload_schemas import resolve_spec
+from api.services.years import is_chosen
 from api.timefmt import kst_text
 from database import get_db
 from models.foundation import Tenant, User
@@ -66,6 +67,13 @@ _TYPE_LABEL = {
 
 HISTORY_ROWS = 50
 DEFAULT_UPLOADER = "국제처 담당자"
+
+
+def _not_by_year(session: AsyncSession) -> None:
+    """비자 is not kept by year: an old file would overwrite the 체류만료일 the school works with now."""
+    if is_chosen(session):
+        raise HTTPException(status_code=409, detail="비자 자료는 연도별로 나누지 않습니다. 화면의 평가연도를 현재 연도로 "
+                                                    "되돌린 뒤 올리세요")
 
 
 def _require_spec(template: str):
@@ -129,16 +137,18 @@ def _xlsx(content: bytes, file_name: str) -> Response:
 
 
 @router.get("/forms")
-async def official_forms(_user: User = Depends(require_active)):
-    return official.describe_forms()
+async def official_forms(session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id)):
+    return official.describe_forms((await _tenant(session, tenant_id)).eval_year)
 
 
 @router.get("/{template}/template")
-async def official_template(template: str, _user: User = Depends(require_active)):
+async def official_template(template: str, session: AsyncSession = Depends(get_db),
+                            tenant_id=Depends(get_current_tenant_id)):
     form = official.official_form(template)
     if form is None:
         raise HTTPException(status_code=404, detail=f"no official form for '{template}'")
-    return _xlsx(official.template_bytes(form), f"양식{form.code}_{form.spec.title}.xlsx")
+    year = (await _tenant(session, tenant_id)).eval_year
+    return _xlsx(official.template_bytes(form, year), f"양식{form.code}_{form.spec.title}_{year}.xlsx")
 
 
 @router.post("/{template}/errors")
@@ -198,6 +208,7 @@ async def validate_upload(
                                             tenant_id)
         return official.analysis_body(analysis)
     spec = _require_spec(template)
+    _not_by_year(session)
     data = await file.read()
     try:
         result = await analyze(
@@ -251,6 +262,7 @@ async def commit_upload(
         except official.NeedsAcknowledgement as exc:
             raise HTTPException(status_code=409, detail=str(exc))
     spec = _require_spec(template)
+    _not_by_year(session)
     data = await file.read()
     try:
         result = await analyze(

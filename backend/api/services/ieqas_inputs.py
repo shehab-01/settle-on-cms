@@ -197,6 +197,10 @@ async def put_disclosure(session: AsyncSession, tenant: Tenant, indicator: str, 
     return before, {k: data.get(k) for k in keys}
 
 
+def _dotted(d) -> str:
+    return f"{d.year}.{d.month}.{d.day}"
+
+
 def _compare_year(rules, indicator: str) -> int | None:
     """The base year 공시 대조 compares for ``indicator`` (from the rules), or None."""
     if indicator == Indicator.LANG_ENROLLED:
@@ -204,6 +208,12 @@ def _compare_year(rules, indicator: str) -> int | None:
     if rules.has("DROPOUT_PERIOD", param="basis_date"):
         return rules.date("DROPOUT_PERIOD", param="basis_date").year
     return None
+
+
+async def disclosure_years(session: AsyncSession, tenant: Tenant, indicator: str) -> dict[str, int]:
+    """The years a typed 공시값 is for when the screen does not name them."""
+    base = _compare_year(await load_ruleset(session, tenant), indicator)
+    return {"title_year": tenant.eval_year, "base_year": base or tenant.eval_year}
 
 
 async def set_reason(session: AsyncSession, tenant: Tenant, indicator: str, reason: str | None) -> tuple:
@@ -488,8 +498,10 @@ async def _compare_values(session: AsyncSession, tenant: Tenant) -> dict:
         out[drop_key] = {"status": "missing", "base_year": drop_year, "items": []}
     else:
         recount = roster_recount(data.students, ctx)
-        items = [_item("enrolled", "재적 (2025.4.1)", recount["enrolled"], drop.enrolled),
-                 _item("dropped", "중도탈락 (2025.3.1~2026.2.28)", recount["dropped"], drop.dropped)]
+        on, start, end = (_dotted(rules.date("DROPOUT_PERIOD", param=p))
+                          for p in ("basis_date", "window_start", "window_end"))
+        items = [_item("enrolled", f"재적 ({on})", recount["enrolled"], drop.enrolled),
+                 _item("dropped", f"중도탈락 ({start}~{end})", recount["dropped"], drop.dropped)]
         out[drop_key] = {"status": "match" if all(i["match"] for i in items) else "mismatch", "base_year": drop_year,
                          "items": items, "reason": drop.mismatch_reason, "source": drop.source,
                          "source_file": drop.source_file}

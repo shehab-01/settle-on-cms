@@ -438,7 +438,7 @@ OPTIONAL_TUITION = "선택_등록금_보완입력시연용.xlsx"
 
 def write_form(slug: str, rows: list[dict], path: Path) -> None:
     form = up.official_form(slug)
-    wb = load_workbook(io.BytesIO(up.template_bytes(form)))
+    wb = load_workbook(io.BytesIO(up.template_bytes(form, 2026)))
     ws = wb.worksheets[0]
     headers = {str(c.value).replace(" *", "").strip(): c.column for c in ws[3] if c.value}
     for i, row in enumerate(rows, start=5):  # row 4 is the template's 예시 row; the upload skips it
