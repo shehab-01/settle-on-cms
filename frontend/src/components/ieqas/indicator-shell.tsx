@@ -8,6 +8,7 @@ import { TenantLink as Link } from "@/components/common/tenant-link";
 import { getIndicator, type IndicatorDetail, type IndicatorKey, type Track } from "@/lib/api/ieqas";
 import { getTenantConfig, updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
 import { cn } from "@/lib/utils";
+import { useClosedYear } from "@/stores/year-store";
 
 import { TRACK_LABEL } from "./format";
 
@@ -119,6 +120,7 @@ export function BasisOption({
   onSaved: () => void;
   note?: React.ReactNode;
 }) {
+  const closed = useClosedYear() !== null;
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const current = config?.[field];
@@ -154,7 +156,7 @@ export function BasisOption({
               name={field}
               checked={current === o.value}
               onChange={() => choose(o.value)}
-              disabled={saving || !config}
+              disabled={saving || closed || !config}
             />
             {o.label}
             <span className="font-medium text-slate-500">{o.detail}</span>

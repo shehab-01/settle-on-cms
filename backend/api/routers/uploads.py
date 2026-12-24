@@ -42,7 +42,7 @@ from api.services.ieqas_inputs import import_label
 from api.services.ieqas_inputs import imports_with_status as disclosure_imports
 from api.services.upload import analyze, commit_records, save_mapping_profile
 from api.services.upload_schemas import resolve_spec
-from api.services.years import is_chosen
+from api.services.years import is_chosen, is_closed
 from api.timefmt import kst_text
 from database import get_db
 from models.foundation import Tenant, User
@@ -303,7 +303,8 @@ async def upload_history(
     ).scalars().all()
     tenant = await _tenant(session, tenant_id)
     seen: set[str] = set()
-    last = await session.scalar(select(UploadUndo.batch_id).where(UploadUndo.tenant_id == tenant.id))
+    last = None if await is_closed(session, tenant.id, tenant.eval_year) else await session.scalar(
+        select(UploadUndo.batch_id).where(UploadUndo.tenant_id == tenant.id))
     out = []
     for r, used in await disclosure_imports(session, tenant):  # form (10): 대학알리미 공시값 (WO-R9)
         out.append((r.created_at, UploadHistory(

@@ -7,6 +7,10 @@ changes it, together with the settings that belong to a year.
 school, without touching the current one. The raw data follow through ``models/years.py``. The ``Tenant`` object of that
 session shows the other year and its settings, so every service that reads ``tenant.track`` or ``tenant.eval_year`` works
 unchanged; a changed setting is written to that year's ``tenant_years`` row, never to ``tenants``.
+
+**A closed year** (WO-U7; ``api/services/closing.py`` closes and reopens it) is read-only: ``api/deps.py`` refuses a
+request that would change it. It keeps the 판정 기준, the 학과 → 계열 map and the school's profile it was closed with
+(:func:`frozen`), whatever happens to them later.
 """
 
 from __future__ import annotations
@@ -15,12 +19,12 @@ import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import Numeric, event, inspect, select
+from sqlalchemy import Numeric, event, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
-from models import AuditLog, IndicatorResult, RuleConfig, Student, Tenant, TenantYear
+from models import AuditLog, IndicatorResult, RuleConfig, Student, Tenant, TenantYear, YearClosing
 from models.years import CHOSEN
 
 # 신청 트랙, 기준일 and 규모: a school may answer these differently each year. Name, 학교 유형 and 소재지 are the school's.
@@ -36,6 +40,7 @@ YEAR_NUMBERS = (
     "new_foreign_override_degree", "new_foreign_override_grad", "illegal_stay_count_official", "video30_rule_exists",
     "video30_rule_text",
 )
+SCHOOL_PROFILE = ("name", "school_type", "sido", "region", "course_type")  # the school's own; a closed year keeps them
 VIEW = "year_view"  # session.info key: the YearView of the year this session works on
 
 
@@ -47,7 +52,7 @@ def _stored(value):
     return format(value, "f") if isinstance(value, Decimal) else value
 
 
-def _snapshot(tenant: Tenant) -> dict:
+def snapshot(tenant: Tenant) -> dict:
     return {f: _stored(getattr(tenant, f)) for f in YEAR_SETTINGS}
 
 
@@ -73,9 +78,9 @@ async def switch_year(session: AsyncSession, tenant: Tenant, year: int) -> None:
         TenantYear.tenant_id == tenant.id, TenantYear.eval_year.in_((tenant.eval_year, year))))}
     left = rows.get(tenant.eval_year)
     if left is None:
-        session.add(TenantYear(tenant_id=tenant.id, eval_year=tenant.eval_year, settings=_snapshot(tenant)))
+        session.add(TenantYear(tenant_id=tenant.id, eval_year=tenant.eval_year, settings=snapshot(tenant)))
     else:
-        left.settings = _snapshot(tenant)
+        left.settings = snapshot(tenant)
     if year in rows:
         _restore(tenant, rows[year].settings)
     tenant.eval_year = year
@@ -89,6 +94,39 @@ async def has_rules(session: AsyncSession, tenant: Tenant, year: int) -> bool:
         RuleConfig.tenant_id.is_(None)).limit(1)) is not None
 
 
+# ───────────── closed years (WO-U7) ─────────────
+
+
+def closed_text(year: int) -> str:
+    return (f"{year} 평가연도는 마감되어 읽기 전용입니다. 고치려면 대학 기준 설정의 평가연도 관리에서 "
+            "관리자가 마감을 해제해야 합니다")
+
+
+async def hold(session: AsyncSession, tenant_id, *, alone: bool = False) -> None:
+    """Until the end of the transaction: requests that write hold the school together, closing or reopening a year
+    holds it ``alone``. So no upload can end up in a year after its copy was made."""
+    lock = func.pg_advisory_xact_lock if alone else func.pg_advisory_xact_lock_shared
+    await session.execute(select(lock(func.hashtextextended(f"eval_year:{tenant_id}", 0))))
+
+
+def _closed(tenant_id, year: int) -> list:
+    return [YearClosing.tenant_id == tenant_id, YearClosing.eval_year == year, YearClosing.reopened_at.is_(None)]
+
+
+async def is_closed(session: AsyncSession, tenant_id, year: int) -> bool:
+    return await session.scalar(select(YearClosing.id).where(*_closed(tenant_id, year))) is not None
+
+
+async def ensure_open(session: AsyncSession, tenant_id, year: int) -> None:
+    if await is_closed(session, tenant_id, year):
+        raise YearError(closed_text(year))
+
+
+async def frozen(session: AsyncSession, tenant: Tenant) -> dict | None:
+    """What the year being worked on was closed with (school, settings, dept_map, rules); None while it is open."""
+    return await session.scalar(select(YearClosing.frozen).where(*_closed(tenant.id, tenant.eval_year)))
+
+
 # ───────────── working on another year (WO-Y1, Y3) ─────────────
 
 
@@ -98,6 +136,7 @@ class YearView:
     year: int
     row: TenantYear
     settings: dict
+    school: dict  # SCHOOL_PROFILE of a closed year; empty while it is open
 
 
 def _show(tenant: Tenant, view: YearView | None) -> None:
@@ -105,6 +144,8 @@ def _show(tenant: Tenant, view: YearView | None) -> None:
     if view is None or tenant.id != view.tenant_id:
         return
     for f, v in _values(view.settings).items():
+        set_committed_value(tenant, f, v)
+    for f, v in view.school.items():
         set_committed_value(tenant, f, v)
     set_committed_value(tenant, "eval_year", view.year)
 
@@ -170,14 +211,15 @@ async def choose(session: AsyncSession, tenant_id, year: int) -> None:
     if row is None:
         raise YearError(f"{year} 평가연도는 아직 시작하지 않았습니다. 화면 위의 평가연도에서 다시 고르세요")
     await session.flush()
-    view = YearView(tenant_id, year, row, dict(row.settings))
+    kept = await session.scalar(select(YearClosing.frozen["school"]).where(*_closed(tenant_id, year)))
+    view = YearView(tenant_id, year, row, dict(row.settings), kept or {})
     session.info[VIEW], session.info[CHOSEN] = view, year
     _show(tenant, view)
 
 
 async def overview(session: AsyncSession, tenant_id) -> dict:
     """The years of the 평가연도 selector, newest first: the current one, the others the school has, and past years it
-    could start (their 판정 기준 are stored). ``state``: current | input | not_started."""
+    could start (their 판정 기준 are stored). ``state``: current | input | not_started; ``closed``: read-only."""
     t = Tenant.__table__.c
     current, course, track = (await session.execute(
         select(t.eval_year, t.course_type, t.track).where(t.id == tenant_id))).one()
@@ -187,7 +229,9 @@ async def overview(session: AsyncSession, tenant_id) -> dict:
     for year in await session.scalars(select(RuleConfig.year).where(
             RuleConfig.tenant_id.is_(None), RuleConfig.course_type == course, RuleConfig.year < current).distinct()):
         years.setdefault(year, {"year": year, "state": "not_started", "track": None})
-    return {"current": current, "years": [years[y] for y in sorted(years, reverse=True)]}
+    closed = set(await session.scalars(select(YearClosing.eval_year).where(
+        YearClosing.tenant_id == tenant_id, YearClosing.reopened_at.is_(None))))
+    return {"current": current, "years": [{**years[y], "closed": y in closed} for y in sorted(years, reverse=True)]}
 
 
 async def start(session: AsyncSession, tenant_id, year: int, track: str) -> TenantYear:
@@ -198,7 +242,7 @@ async def start(session: AsyncSession, tenant_id, year: int, track: str) -> Tena
         raise YearError(f"{year} 평가연도는 새로 시작할 수 없습니다" if year not in offered else
                         f"{year} 평가연도는 이미 있습니다")
     tenant = await session.get(Tenant, tenant_id)
-    settings = {**_snapshot(tenant), **dict.fromkeys(YEAR_NUMBERS), "track": track,
+    settings = {**snapshot(tenant), **dict.fromkeys(YEAR_NUMBERS), "track": track,
                 "certification_status": certification_for(track)}
     row = TenantYear(tenant_id=tenant_id, eval_year=year, settings=settings)
     session.add(row)

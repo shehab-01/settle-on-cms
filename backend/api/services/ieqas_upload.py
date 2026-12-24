@@ -39,7 +39,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.services import ieqas_vocab as vocab
 from api.services import ieqas_undo as undo
 from api.timefmt import kst_text, now_utc
-from api.services.ieqas_recalc import context_for, load_ruleset, load_students, recalculate_quietly
+from api.services.ieqas_recalc import (
+    context_for,
+    load_dept_map,
+    load_ruleset,
+    load_students,
+    recalculate_quietly,
+)
 from api.services.upload import header_fingerprint
 from ieqas.calc.missing import FIELD_LABELS
 from ieqas.calc.tuition import TuitionRecordIn, classify_records
@@ -82,7 +88,7 @@ from models.domain import (
 )
 from database import Base
 from models.foundation import AuditLog, Tenant
-from models.ieqas import DeptFieldMap, ExemptionRecord, LanguageScore, SupplementInput
+from models.ieqas import ExemptionRecord, LanguageScore, SupplementInput
 from models.operations import UploadBatch, UploadMappingProfile
 
 CLAIM_MARK = "소명"
@@ -387,8 +393,7 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
     code, rows = a.form.code, a.rows
     roster = await _roster(session, tenant)
     if code == "1":
-        dept_map = set(await session.scalars(select(DeptFieldMap.department).where(
-            DeptFieldMap.tenant_id == tenant.id, DeptFieldMap.course_type == tenant.course_type)))
+        dept_map = set(await load_dept_map(session, tenant))
         for r in rows:
             v = r.values
             if v.get("field_group") is None and v.get("department") and v["department"] not in dept_map:

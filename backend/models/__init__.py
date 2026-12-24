@@ -34,6 +34,8 @@ from models.ieqas import (
     UploadUndo,
     TenantYear,
     VerdictResult,
+    YearClosing,
+    YearClosingFile,
 )
 from models.operations import (
     ActionRecord,
@@ -104,4 +106,6 @@ __all__ = [
     "UploadUndo",
     "TenantYear",
     "VerdictResult",
+    "YearClosing",
+    "YearClosingFile",
 ]

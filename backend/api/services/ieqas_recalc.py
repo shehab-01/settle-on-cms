@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import eval_year_for
 from api.services import ieqas_vocab as vocab
+from api.services import years
 from ieqas.calc.dropout import DropoutClaimIn, DropoutDisclosureIn
 from ieqas.calc.illegal_stay import IllegalStayIn
 from ieqas.calc.language import AttendanceIn, LangClaimIn, LanguageScoreIn
@@ -29,7 +30,7 @@ from ieqas.calc.types import CalcContext, StudentIn
 from ieqas.domain import CLAIM_HIDDEN, Indicator, Judgment
 from ieqas.pipeline import Calculation, TenantData, calculate, jsonable, value_detail
 from ieqas.rules.engine import RuleSet
-from ieqas.rules.loader import rule_from_row
+from ieqas.rules.loader import rule_from_row, rule_from_values
 from models import (
     AttendanceRecord,
     ClaimEvidenceFile,
@@ -61,17 +62,21 @@ def _core(mapping, code: str | None) -> str | None:
 
 
 async def load_ruleset(session: AsyncSession, tenant: Tenant, track: str | None = None) -> RuleSet:
-    """The national rules for the school's evaluation year and course, with its own overrides.
+    """The national rules for the school's evaluation year and course, with its own overrides; a closed year uses the
+    ones it was closed with.
 
     ``track`` previews another track (X-04 tabs); by default the school's own.
     """
     year = eval_year_for(tenant)
-    rows = (await session.scalars(select(RuleConfig).where(
-        RuleConfig.year == year,
-        RuleConfig.course_type == tenant.course_type,
-        or_(RuleConfig.tenant_id.is_(None), RuleConfig.tenant_id == tenant.id),
-    ))).all()
-    return RuleSet([rule_from_row(r) for r in rows], track=track or tenant.track,
+    if (kept := await years.frozen(session, tenant)) is not None:
+        rules = [rule_from_values(r) for r in kept["rules"]]
+    else:
+        rules = [rule_from_row(r) for r in await session.scalars(select(RuleConfig).where(
+            RuleConfig.year == year,
+            RuleConfig.course_type == tenant.course_type,
+            or_(RuleConfig.tenant_id.is_(None), RuleConfig.tenant_id == tenant.id),
+        ))]
+    return RuleSet(rules, track=track or tenant.track,
                    school_type=_core(vocab.SCHOOL_TYPE, tenant.school_type),
                    course_type=tenant.course_type, year=year, tenant_id=tenant.id)
 
@@ -95,11 +100,18 @@ def _row_nos(rows) -> list[int]:
     return [r.row_no if r.row_no is not None else i for i, r in enumerate(rows, start=1)]
 
 
+async def load_dept_map(session: AsyncSession, tenant: Tenant) -> dict[str, str]:
+    """학과 → 계열; a closed year has the one it was closed with."""
+    if (kept := await years.frozen(session, tenant)) is not None:
+        return dict(kept["dept_map"])
+    return dict((await session.execute(select(DeptFieldMap.department, DeptFieldMap.field_group).where(
+        DeptFieldMap.tenant_id == tenant.id, DeptFieldMap.course_type == tenant.course_type))).all())
+
+
 async def load_students(session: AsyncSession, tenant: Tenant) -> dict[str, StudentIn]:
     """Form (1) as core inputs; an empty 계열 is filled from the 학과 → 계열 map (#53)."""
     course = tenant.course_type
-    dept_map = dict((await session.execute(select(DeptFieldMap.department, DeptFieldMap.field_group).where(
-        DeptFieldMap.tenant_id == tenant.id, DeptFieldMap.course_type == course))).all())
+    dept_map = await load_dept_map(session, tenant)
     students = (await session.scalars(select(Student).where(
         Student.tenant_id == tenant.id, Student.course_type == course).order_by(Student.student_no))).all()
     return {
@@ -206,6 +218,7 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
 
 async def persist(session: AsyncSession, tenant: Tenant, calc: Calculation) -> None:
     year = eval_year_for(tenant)
+    await years.ensure_open(session, tenant.id, year)
     await session.execute(delete(IndicatorResult).where(
         IndicatorResult.tenant_id == tenant.id,
         IndicatorResult.course_type == tenant.course_type,
@@ -256,13 +269,19 @@ async def recalculate(session: AsyncSession, tenant: Tenant) -> Calculation:
 
 async def recalculate_quietly(session: AsyncSession, tenant_id) -> dict:
     """For the old data-change paths: run v2.3 in a savepoint so a failure here (no rules for the
-    evaluation year, a bad row) never undoes the upload or edit that triggered it.
+    evaluation year, a bad row) never undoes the upload or edit that triggered it. A closed year keeps its results
+    (a 비자 record can still change then, and no indicator reads it).
     """
     try:
         async with session.begin_nested():
             tenant = await session.get(Tenant, tenant_id)
             if tenant is None:
                 return {"ok": False, "error": "tenant not found"}
+            if await years.is_closed(session, tenant_id, eval_year_for(tenant)):
+                kept = await session.scalar(select(VerdictResult).where(
+                    VerdictResult.tenant_id == tenant_id, VerdictResult.course_type == tenant.course_type,
+                    VerdictResult.eval_year == eval_year_for(tenant)))
+                return {"ok": True, "verdict": kept.verdict, "label": kept.detail["label"]}
             calc = await recalculate(session, tenant)
         return {"ok": True, "verdict": calc.verdict.verdict, "label": calc.verdict.label}
     except Exception as exc:  # noqa: BLE001

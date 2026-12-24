@@ -6,7 +6,8 @@
   get_current_tenant_id  -> that user's tenant_id; 403 if NULL (operators have
                             no tenant scope — they belong in /admin). Also makes the
                             request work on the 평가연도 chosen on the screen, sent as
-                            the X-Eval-Year header (none: the school's current year).
+                            the X-Eval-Year header (none: the school's current year),
+                            and refuses a change of a closed year (WO-U7).
 
 The session is a signed JWT in the host-only `cms_session` cookie (api/security.py).
 It is re-checked against the database on every request, so deactivating a user
@@ -30,7 +31,7 @@ from api.security import (
 )
 from api.services import years
 from database import get_db
-from models.foundation import User
+from models.foundation import Tenant, User
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -84,16 +85,42 @@ async def require_active(user: User = Depends(get_current_user)) -> User:
 
 YEAR_HEADER = "X-Eval-Year"
 
+# Changes that are not of a 평가연도, so a closed one does not stop them: everything else is refused (409). A route that
+# checks the year itself is marked "itself".
+NOT_OF_A_YEAR = (
+    "/visa/", "/operations/", "/evidence/", "/history/", "/home/", "/users",  # 비자, 상담·민원, 관리대장, 일정, 사용자
+    "/students/{sno}/visa",
+    "/ieqas/template-check",
+    "/ieqas/form-check",  # itself: 대학 검토 값 저장
+    "/indicators/history/import",  # itself: the years are in the file
+    "/tenant/config",  # itself: the current 평가연도 can still be changed
+    "/tenant/years",  # 연도 시작, 마감 and 해제 name their year
+)
+CLOSING_ROUTES = ("/tenant/years/{year}/close", "/tenant/years/{year}/reopen")
+WRITES = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def of_a_year(path: str, params: dict) -> bool:
+    """A write to the route ``path`` (as declared, e.g. "/ieqas/claims/{indicator}") changes the 평가연도 it works on."""
+    if path.startswith("/uploads/{template}/") and params.get("template") == "visa":
+        return False
+    return not path.startswith(NOT_OF_A_YEAR)
+
 
 async def _use_chosen_year(request: Request, session: AsyncSession, tenant_id) -> None:
-    raw = request.headers.get(YEAR_HEADER)
-    if raw is None:
-        await years.leave(session, tenant_id)  # a no-op: only the tests use one session for several requests
-        return
-    if not (raw.isascii() and raw.isdigit() and len(raw) == 4):
+    raw, write = request.headers.get(YEAR_HEADER), request.method in WRITES
+    if raw is not None and not (raw.isascii() and raw.isdigit() and len(raw) == 4):
         raise HTTPException(status_code=422, detail=f"{YEAR_HEADER} must be a year")
+    path = request.scope["route"].path
+    if write:  # before anything is read, so nothing read is older than a 마감 that has just finished
+        await years.hold(session, tenant_id, alone=path in CLOSING_ROUTES)
     try:
-        await years.choose(session, tenant_id, int(raw))
+        if raw is None:
+            await years.leave(session, tenant_id)  # a no-op: only the tests use one session for several requests
+        else:
+            await years.choose(session, tenant_id, int(raw))
+        if write and of_a_year(path, request.path_params):
+            await years.ensure_open(session, tenant_id, (await session.get(Tenant, tenant_id)).eval_year)
     except years.YearError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

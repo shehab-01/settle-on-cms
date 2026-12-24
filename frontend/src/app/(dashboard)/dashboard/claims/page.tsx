@@ -30,7 +30,7 @@ import {
 } from "@/lib/api/ieqas-claims";
 import { y2 } from "@/lib/eval-year";
 import { cn } from "@/lib/utils";
-import { useYear } from "@/stores/year-store";
+import { useClosedYear, useYear } from "@/stores/year-store";
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
 const codeMark = (indicator: ClaimIndicator, code: number) => (indicator === "dropout" ? String(code) : CIRCLED[code - 1] ?? String(code));
@@ -157,6 +157,7 @@ function EvidenceCell({
   onChanged: () => void;
   setError: (m: string | null) => void;
 }) {
+  const closed = useClosedYear() !== null;
   const input = React.useRef<HTMLInputElement>(null);
   const [busy, setBusy] = React.useState(false);
   async function attach(file: File) {
@@ -189,21 +190,25 @@ function EvidenceCell({
           <button type="button" onClick={() => downloadEvidence(f)} className="max-w-[150px] truncate text-blue hover:underline" title={f.file_name}>
             {f.file_name}
           </button>
-          <button type="button" onClick={() => remove(f.id, f.file_name)} className="text-slate-300 hover:text-red" aria-label="증빙 삭제">
-            <Trash2 className="size-3" />
-          </button>
+          {!closed && (
+            <button type="button" onClick={() => remove(f.id, f.file_name)} className="text-slate-300 hover:text-red" aria-label="증빙 삭제">
+              <Trash2 className="size-3" />
+            </button>
+          )}
         </span>
       ))}
       {row.evidence_ref && !row.evidence.length && <span className="text-slate-500">증빙 ID {row.evidence_ref}</span>}
-      <button
-        type="button"
-        onClick={() => input.current?.click()}
-        disabled={busy}
-        className="flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-blue disabled:opacity-50"
-      >
-        <Paperclip className="size-3" />
-        {busy ? "올리는 중…" : row.evidence.length ? "추가" : "첨부"}
-      </button>
+      {!closed && (
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          disabled={busy}
+          className="flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-blue disabled:opacity-50"
+        >
+          <Paperclip className="size-3" />
+          {busy ? "올리는 중…" : row.evidence.length ? "추가" : "첨부"}
+        </button>
+      )}
       <input
         ref={input}
         type="file"
@@ -249,6 +254,7 @@ function Preview({ screen, dirty }: { screen: ClaimScreen; dirty: boolean }) {
 export default function ClaimsPage() {
   const [school] = useSchool();
   const year = useYear();
+  const closed = useClosedYear() !== null;
   const [tabs, setTabs] = React.useState<ClaimTab[]>([]);
   const [active, setActive] = React.useState<ClaimIndicator | null>(null);
   const [saved, setSaved] = React.useState<ClaimScreen | null>(null);
@@ -264,7 +270,12 @@ export default function ClaimsPage() {
     getClaimTabs()
       .then((t) => {
         setTabs(t);
-        setActive((cur) => cur ?? t[0]?.indicator ?? null);
+        // 점검 links here with ?indicator=…: open that tab on the 소명 already entered
+        const asked = t.find((x) => x.indicator === new URLSearchParams(window.location.search).get("indicator"));
+        setActive((cur) => {
+          if (cur === null && asked) setFilter("claimed");
+          return cur ?? asked?.indicator ?? t[0]?.indicator ?? null;
+        });
       })
       .catch((e) => setError(e instanceof Error ? e.message : "불러오지 못했습니다."));
   }, []);
@@ -544,7 +555,7 @@ export default function ClaimsPage() {
                           <td>{active === "tuition" ? termLabel(r.semester) : r.has_row === false ? "—" : r.program_id}{active === "law_edu" && r.has_row && r.completed === false ? " (미이수)" : ""}</td>
                           <td className="max-w-[320px] text-[11px] text-slate-500">{(r.notes ?? []).join(" · ") || "—"}</td>
                           <td>
-                            <input type="checkbox" checked={sel} onChange={() => toggleRow(rowKey(r))} aria-label={`${r.student_no} 소명`} />
+                            <input type="checkbox" checked={sel} onChange={() => toggleRow(rowKey(r))} disabled={closed} aria-label={`${r.student_no} 소명`} />
                           </td>
                           <td className="bg-amber-lt/60">
                             <select
@@ -552,6 +563,7 @@ export default function ClaimsPage() {
                               onChange={(e) => setRow(rowKey(r), { reason: e.target.value ? Number(e.target.value) : null })}
                               className="h-7 max-w-[210px] rounded border border-slate-200 bg-white px-1 text-[12px] font-semibold"
                               aria-label={`${r.student_no} 소명 사유`}
+                              disabled={closed}
                             >
                               <option value="">선택</option>
                               {screen.reasons.map((x) => (
@@ -566,7 +578,7 @@ export default function ClaimsPage() {
                             <input
                               value={rd?.memo ?? ""}
                               onChange={(e) => setRow(rowKey(r), { memo: e.target.value })}
-                              disabled={!rd}
+                              disabled={!rd || closed}
                               placeholder={rd?.reason === REASON_OTHER ? "메모 (필수)" : active === "tuition" && rd?.reason === 1 ? "지연 사유" : "메모"}
                               aria-label={`${r.student_no} 메모`}
                               className={cn(
@@ -588,6 +600,7 @@ export default function ClaimsPage() {
                               onChange={(e) => setCode(r.student_no, e.target.value ? Number(e.target.value) : null)}
                               className="h-7 max-w-[220px] rounded border border-slate-200 bg-white px-1 text-[12px] font-semibold"
                               aria-label={`${r.student_no} 소명 유형`}
+                              disabled={closed}
                             >
                               <option value="">선택</option>
                               {screen.codes.map((c) => (
@@ -605,6 +618,7 @@ export default function ClaimsPage() {
                                   inputMode="decimal"
                                   placeholder={r.pretest_min ? `${r.pretest_min} 이상` : ""}
                                   aria-label={`${r.student_no} 사전평가 점수`}
+                                  disabled={closed}
                                   className={cn("h-7 w-20 rounded border bg-white px-1.5 text-right tabular-nums", below(d, r) ? "border-orange" : "border-slate-200")}
                                 />
                                 {r.pretest_min && <span className="font-medium text-slate-400">기준 {r.pretest_min}점</span>}
@@ -618,6 +632,7 @@ export default function ClaimsPage() {
                                   value={d.completed}
                                   onChange={(e) => setCodeField(r.student_no, "completed", e.target.value)}
                                   aria-label={`${r.student_no} 어학연수 수료일`}
+                                  disabled={closed}
                                   className={cn("h-7 rounded border bg-white px-1.5 tabular-nums", !d.completed || outsidePeriod(d, r) ? "border-orange" : "border-slate-200")}
                                 />
                                 {r.completion_from && r.completion_to && (
@@ -639,7 +654,7 @@ export default function ClaimsPage() {
                               <input
                                 value={d?.term ?? ""}
                                 onChange={(e) => setCodeField(r.student_no, "term", e.target.value)}
-                                disabled={!d}
+                                disabled={!d || closed}
                                 placeholder={`${year - 1}-1`}
                                 className="h-7 w-20 rounded border border-slate-200 px-1.5 text-[12px] disabled:bg-slate-50"
                               />
@@ -649,7 +664,7 @@ export default function ClaimsPage() {
                             <input
                               value={d?.other_reason ?? ""}
                               onChange={(e) => setCodeField(r.student_no, "other_reason", e.target.value)}
-                              disabled={!d}
+                              disabled={!d || closed}
                               placeholder={d && d.code === lastCode ? "기타 사유 (필수)" : ""}
                               className={cn(
                                 "h-7 w-44 rounded border px-1.5 text-[12px] disabled:bg-slate-50",
@@ -697,7 +712,7 @@ export default function ClaimsPage() {
             </table>
           </div>
 
-          <div className="mt-3 flex items-center gap-2">
+          {!closed && <div className="mt-3 flex items-center gap-2">
             <input
               value={addNo}
               onChange={(e) => setAddNo(e.target.value)}
@@ -708,7 +723,7 @@ export default function ClaimsPage() {
             <button type="button" onClick={addStudent} className="rounded-lg border border-slate-200 px-3 py-[5px] text-[12px] font-bold text-slate-600 hover:border-blue-md">
               추가
             </button>
-          </div>
+          </div>}
 
           <div className="mt-4 text-[11.5px] font-medium text-slate-500">
             소명을 넣어도 소명 전 값은 바뀌지 않고 소명 후 값만 변합니다.
@@ -717,7 +732,7 @@ export default function ClaimsPage() {
             <Preview screen={screen} dirty={dirty} />
           </div>
           {blocker && <div className="mt-2 text-[11.5px] font-semibold text-orange">{blocker}</div>}
-          <div className="mt-3 flex gap-2">
+          {!closed && <div className="mt-3 flex gap-2">
             <button
               type="button"
               onClick={save}
@@ -734,7 +749,7 @@ export default function ClaimsPage() {
             >
               취소
             </button>
-          </div>
+          </div>}
         </SectionCard>
       )}
       {!screen && !error && <div className="py-10 text-center text-xs font-semibold text-slate-400">불러오는 중…</div>}

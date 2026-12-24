@@ -5,6 +5,7 @@ import * as React from "react";
 import { Pill } from "@/components/common/pill";
 import { putReview, type IndicatorDetail, type IndicatorKey, type Stage } from "@/lib/api/ieqas";
 import { cn } from "@/lib/utils";
+import { useClosedYear } from "@/stores/year-store";
 
 import { fmtRatio, judgmentLook, marginText } from "./format";
 import { HelpTip, type HelpKey } from "./help-tip";
@@ -148,6 +149,7 @@ function ReviewBox({
   onSaved?: (detail: IndicatorDetail) => void;
 }) {
   const stored = stage.review?.value ?? "";
+  const closed = useClosedYear() !== null;
   const [value, setValue] = React.useState(stored);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -180,7 +182,7 @@ function ReviewBox({
           placeholder="예: 84.66"
           aria-label={`대학 검토 값 (${stage.stage === "before" ? "소명 전" : "소명 후"})`}
           className="h-[30px] w-full min-w-0 rounded border border-amber/40 bg-white px-2 text-[15px] font-bold tabular-nums text-slate-900 outline-none focus:border-blue"
-          disabled={saving}
+          disabled={saving || closed}
         />
       </div>
       {error && <div className="mt-1 text-[10.5px] font-semibold text-red">{error}</div>}

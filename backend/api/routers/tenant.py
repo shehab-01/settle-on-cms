@@ -3,6 +3,10 @@
 GET /tenant/config  — current baseline that every judgment resolves against.
 GET /tenant/years   — the 평가연도 selector: current, other and startable years (WO-Y1).
 POST /tenant/years  — start entering a past year on a track (WO-Y3).
+GET  /tenant/years/{year}/check   — 점검 before a 마감 (WO-R2).
+POST /tenant/years/{year}/close   — 마감, with the warnings that were ticked (WO-U7, Y4; school admin).
+POST /tenant/years/{year}/reopen  — 마감 해제 with a reason (WO-Y3; school admin).
+GET  /tenant/years/closings       — every 마감 차수; /{id}/copy downloads its data (school admin, audited).
 PUT /tenant/config  — update the baseline, then recalc every indicator so the
                       whole dashboard reflects the new school_type / cert status /
                       region / enrollment / domestic tuition immediately.
@@ -17,21 +21,24 @@ Phase 1-A has no auth; the tenant is the demo resolver (see api/deps).
 
 from __future__ import annotations
 
+import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
-from api.deps import get_current_tenant_id, require_active
+from api.deps import get_current_tenant_id, require_active, require_tenant_admin
 from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import load_ruleset, recalculate_quietly
-from api.services import years
+from api.services import closing, years
 from api.services.years import YEAR_SETTINGS, has_rules, switch_year
 from database import get_db
 from models.domain import Student
 from models.foundation import AuditLog, Tenant, User
+from models.ieqas import YearClosing
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
 
@@ -54,6 +61,7 @@ V23_CHOICES = {"track": TRACKS, "tuition_basis_option": BASIS_OPTIONS, "law_basi
 V23_COUNTS = ("enrolled_foreign_count", "total_foreign_count", "new_foreign_override_degree",
               "new_foreign_override_grad", "illegal_stay_count_official")
 V23_FIELDS = (*V23_CHOICES, "law_exclude_leavers", *V23_COUNTS, "video30_rule_exists", "video30_rule_text")
+V23_CLEARABLE = (*V23_COUNTS, "video30_rule_exists", "video30_rule_text")
 SHARED = ("name", "school_type", "sido", "region")  # the school's own, the same for every year
 AUDITED = ("name", "school_type", "certification_status", "region", "enrollment_count", "domestic_avg_net_tuition",
            "new_student_count", "eval_year", *V23_FIELDS)
@@ -171,6 +179,13 @@ def _plain(value):
     return float(value) if isinstance(value, Decimal) else value
 
 
+def _changes(body: TenantConfigUpdate, now: dict) -> bool:
+    """The request changes a setting other than the current 평가연도 (null clears only a V23_CLEARABLE one)."""
+    sent = {f: getattr(body, f) for f in body.model_fields_set if f != "eval_year"}
+    return any((v or None) != (now[f] or None) if f in V23_CLEARABLE else v is not None and v != now[f]
+               for f, v in sent.items() if f in now)
+
+
 async def _student_count(session: AsyncSession, tenant_id) -> int:
     return int(
         await session.scalar(
@@ -214,6 +229,75 @@ async def start_year(body: StartYear, session: AsyncSession = Depends(get_db),
     return await years.overview(session, tenant_id)
 
 
+class CloseYear(BaseModel):
+    acknowledged: list[str] = []  # keys of the 점검 warnings that were ticked
+
+
+class ReopenYear(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+def _audit_year(session, user: User, year: int, action: str, summary: str, before, after) -> None:
+    session.add(AuditLog(tenant_id=user.tenant_id, actor_user_id=user.id, action=action, target_type="eval_year",
+                         target_id=str(year), meta={"summary": summary, "eval_year": year, "before": before,
+                                                    "after": after}))
+
+
+@router.get("/years/closings")
+async def get_closings(session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id)) -> list[dict]:
+    return await closing.history(session, tenant_id)
+
+
+@router.get("/years/closings/{closing_id}/copy")
+async def download_closing(closing_id: uuid.UUID, session: AsyncSession = Depends(get_db),
+                           user: User = Depends(require_tenant_admin)) -> Response:
+    """The copy made at a 마감 (.json.gz). It holds students' personal data, so each download is audited."""
+    c = await session.scalar(select(YearClosing).options(undefer(YearClosing.content)).where(
+        YearClosing.id == closing_id, YearClosing.tenant_id == user.tenant_id))
+    if c is None:
+        raise HTTPException(status_code=404, detail="마감 보관본을 찾을 수 없습니다")
+    _audit_year(session, user, c.eval_year, "EVAL_YEAR_COPY_DOWNLOAD",
+                f"마감 보관본 내려받기: {c.eval_year} 평가연도 {c.round}차", None, {"sha256": c.sha256})
+    return Response(c.content, media_type="application/gzip", headers={
+        "Content-Disposition": f'attachment; filename="settleon-{c.eval_year}-closing-{c.round}.json.gz"'})
+
+
+@router.get("/years/{year}/check")
+async def check_year(year: int, session: AsyncSession = Depends(get_db),
+                     tenant_id=Depends(get_current_tenant_id)) -> dict:
+    try:
+        return await closing.check(session, tenant_id, year)
+    except years.YearError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/years/{year}/close")
+async def close_year(year: int, body: CloseYear, session: AsyncSession = Depends(get_db),
+                     user: User = Depends(require_tenant_admin)) -> dict:
+    try:
+        c = await closing.close(session, user.tenant_id, year, set(body.acknowledged), user)
+    except years.YearError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    _audit_year(session, user, year, "EVAL_YEAR_CLOSE", f"{year} 평가연도 마감 ({c.round}차): {c.summary['label']}", None,
+                {"round": c.round, "verdict": c.summary["verdict"], "warnings": c.summary["warnings"],
+                 "sha256": c.sha256})
+    await session.commit()  # get_db commits after the response is sent: the screen reloads at once
+    return await years.overview(session, user.tenant_id)
+
+
+@router.post("/years/{year}/reopen")
+async def reopen_year(year: int, body: ReopenYear, session: AsyncSession = Depends(get_db),
+                      user: User = Depends(require_tenant_admin)) -> dict:
+    try:
+        c = await closing.reopen(session, user.tenant_id, year, body.reason, user)
+    except years.YearError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    _audit_year(session, user, year, "EVAL_YEAR_REOPEN", f"{year} 평가연도 마감 해제 ({c.round}차): {c.reopen_reason}",
+                {"round": c.round, "closed": True}, {"closed": False, "reason": c.reopen_reason})
+    await session.commit()
+    return await years.overview(session, user.tenant_id)
+
+
 @router.get("/config", response_model=TenantConfig)
 async def get_config(
     session: AsyncSession = Depends(get_db),
@@ -242,6 +326,9 @@ async def put_config(
         if any(getattr(body, f) is not None and getattr(body, f) != before[f] for f in SHARED):
             raise HTTPException(status_code=409, detail="학교명·학교유형·소재지는 모든 연도에 함께 쓰입니다. "
                                                         "화면의 평가연도를 현재 연도로 되돌린 뒤 바꾸세요")
+    year = body.eval_year if body.eval_year is not None else tenant.eval_year
+    if _changes(body, before) and await years.is_closed(session, tenant_id, year):
+        raise HTTPException(status_code=409, detail=years.closed_text(year))
     if body.eval_year is not None and body.eval_year != tenant.eval_year:
         if not (2024 <= body.eval_year <= 2100):
             raise HTTPException(status_code=422, detail="eval_year out of range")

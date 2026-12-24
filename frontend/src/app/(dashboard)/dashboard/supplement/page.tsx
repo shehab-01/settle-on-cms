@@ -21,7 +21,7 @@ import {
   type SupplementItem,
 } from "@/lib/api/ieqas-inputs";
 import { cn } from "@/lib/utils";
-import { useYear } from "@/stores/year-store";
+import { useClosedYear, useYear } from "@/stores/year-store";
 
 const SOURCES: { source: MissingSource; title: string; optional?: boolean }[] = [
   { source: "1", title: "학생 기본정보 (양식 1)" },
@@ -189,6 +189,7 @@ export default function SupplementPage() {
   const [problems, setProblems] = React.useState<Record<string, string>>({});
   const [filter, setFilter] = React.useState<string>("");
   const [saving, setSaving] = React.useState(false);
+  const locked = useClosedYear() !== null || saving;
   const [message, setMessage] = React.useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [showAll, setShowAll] = React.useState<Record<string, boolean>>({});
 
@@ -339,7 +340,7 @@ export default function SupplementPage() {
                   <BulkFill
                     fields={fields}
                     labels={Object.fromEntries(fields.map((f) => [f, fieldLabel(source, f)]))}
-                    disabled={saving}
+                    disabled={locked}
                     onFill={(field, value) =>
                       setValues((cur) => {
                         const next = { ...cur };
@@ -384,7 +385,7 @@ export default function SupplementPage() {
                                   setValues((cur) => ({ ...cur, [k]: v }));
                                   if (problem) setProblems((cur) => ({ ...cur, [k]: "" }));
                                 }}
-                                disabled={saving}
+                                disabled={locked}
                                 invalid={!!problem}
                               />
                               {problem && <div className="mt-1 text-[11px] font-semibold text-red">{problem}</div>}
@@ -423,7 +424,7 @@ export default function SupplementPage() {
             <button
               type="button"
               onClick={save}
-              disabled={saving || filled.length === 0}
+              disabled={locked || filled.length === 0}
               className="rounded-lg bg-blue px-4 py-[7px] text-[12px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? "저장 중…" : `저장 (${filled.length}건)`}
@@ -435,7 +436,7 @@ export default function SupplementPage() {
                 setProblems({});
                 setMessage(null);
               }}
-              disabled={saving || filled.length === 0}
+              disabled={locked || filled.length === 0}
               className="rounded-lg border border-slate-200 px-4 py-[7px] text-[12px] font-bold text-slate-600 hover:border-blue-md disabled:opacity-50"
             >
               취소

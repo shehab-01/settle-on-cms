@@ -20,7 +20,7 @@ import officialText from "@/data/official-text.json";
 import type { IndicatorDetail, LawAttendance, LawProgram, Stage } from "@/lib/api/ieqas";
 import { updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
 import { basisTexts } from "@/lib/eval-year";
-import { useYear } from "@/stores/year-store";
+import { useClosedYear, useYear } from "@/stores/year-store";
 
 type Detail = IndicatorDetail<never>;
 
@@ -92,6 +92,7 @@ export default function Page() {
 }
 
 function LeaversToggle({ config, onSaved }: { config: TenantConfig | null; onSaved: () => void }) {
+  const closed = useClosedYear() !== null;
   const [saving, setSaving] = React.useState(false);
   async function toggle(value: boolean) {
     setSaving(true);
@@ -109,7 +110,7 @@ function LeaversToggle({ config, onSaved }: { config: TenantConfig | null; onSav
           id="law-exclude-leavers"
           type="checkbox"
           checked={!!config?.law_exclude_leavers}
-          disabled={!config || saving}
+          disabled={!config || saving || closed}
           onChange={(e) => toggle(e.target.checked)}
         />
         <label htmlFor="law-exclude-leavers">기준시점 이후 자퇴·제적·휴학한 학생은 모수에서 제외합니다.</label>

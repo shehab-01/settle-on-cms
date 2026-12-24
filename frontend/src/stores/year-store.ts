@@ -35,6 +35,11 @@ export function useYear(): number {
   return useYearStore((s) => s.year) ?? DEFAULT_YEAR;
 }
 
+/** The 평가연도 on the screen when it is closed (read-only, WO-Y1), else null. */
+export function useClosedYear(): number | null {
+  return useYearStore((s) => (s.years.some((y) => y.year === s.year && y.closed) ? s.year : null));
+}
+
 /** The screen shows another year than the school's current one. */
 export function usePastYear(): number | null {
   return useYearStore((s) => (s.current !== null && s.year !== s.current ? s.year : null));

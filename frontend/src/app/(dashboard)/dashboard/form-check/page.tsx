@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/ieqas-checks";
 import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
+import { useClosedYear } from "@/stores/year-store";
 
 const STATUS: Record<CellCheckStatus, { text: string; tone: PillTone }> = {
   match: { text: "일치", tone: "green" },
@@ -41,6 +42,7 @@ function sheetCell(cell: string): string {
 
 function Upload({ onDone }: { onDone: (report: FormCheck) => void }) {
   const [file, setFile] = React.useState<File | null>(null);
+  const closed = useClosedYear() !== null;
   const [saveReview, setSaveReview] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -86,7 +88,7 @@ function Upload({ onDone }: { onDone: (report: FormCheck) => void }) {
         </button>
         <span className="min-w-0 truncate text-[12px] font-semibold text-slate-700">{file?.name ?? "선택된 파일 없음"}</span>
         <label className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-600">
-          <input type="checkbox" checked={saveReview} onChange={(e) => setSaveReview(e.target.checked)} disabled={busy} />
+          <input type="checkbox" checked={saveReview} onChange={(e) => setSaveReview(e.target.checked)} disabled={busy || closed} />
           대학 검토 값을 이 파일의 값으로 저장
         </label>
         <button

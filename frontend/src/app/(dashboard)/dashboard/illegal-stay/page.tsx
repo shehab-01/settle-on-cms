@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { Pill } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
+import { YearEditable } from "@/components/common/year-editable";
 import { useIndicatorTrends } from "@/components/common/indicator-dashboard";
 import { TrendChartOrEmpty } from "@/components/common/trend-chart";
 import { SettleOnChecks } from "@/components/ieqas/checks";
@@ -88,7 +89,9 @@ export default function Page() {
                 )}
               </dl>
             </div>
-            <OfficialCount config={config} onSaved={saved} />
+            <YearEditable>
+              <OfficialCount config={config} onSaved={saved} />
+            </YearEditable>
           </div>
           <SettleOnChecks checks={warningChecks(stage)} />
           <SectionCard title="연도별 추이">

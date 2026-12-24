@@ -13,6 +13,7 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import yaml
 
@@ -184,6 +185,22 @@ def rule_from_row(row: Any) -> Rule:
     values["variant"] = values["variant"] or ""
     values["param"] = values["param"] or ""
     return Rule(**values)
+
+
+def rule_values(rule: Rule) -> dict[str, Any]:
+    """``rule`` as plain JSON values, to keep with a closed 평가연도 (WO-U7)."""
+    return {k: v if v is None or isinstance(v, str | int) else str(v) for k, v in rule_fields(rule).items()}
+
+
+def rule_from_values(values: dict[str, Any]) -> Rule:
+    """The rule :func:`rule_values` wrote."""
+    out = dict(values)
+    for name in ("lower_bound", "upper_bound", "value"):
+        out[name] = _dec(out[name])
+    for name in ("valid_from", "valid_to"):
+        out[name] = _date(out[name])
+    out["tenant_id"] = None if out["tenant_id"] is None else UUID(out["tenant_id"])
+    return Rule(**out)
 
 
 def seed_ruleset(*, track: str, school_type: str, year: int = 2026, course_type: str = "degree") -> RuleSet:

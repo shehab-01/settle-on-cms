@@ -28,6 +28,7 @@ import {
   type StudentDetail,
   type StudentRecordDomain,
 } from "@/lib/api/students";
+import { useClosedYear } from "@/stores/year-store";
 
 const scoreTone = (n: number) => (n >= 70 ? "red" : n >= 40 ? "amber" : "green");
 const yn = (v: boolean | null | undefined, t: string, f: string) =>
@@ -167,6 +168,7 @@ const CFG: Record<string, Cfg> = {
 export default function Page() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
+  const closed = useClosedYear() !== null;
   const [data, setData] = React.useState<StudentDetail | null | undefined>(undefined);
   const [editOpen, setEditOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<string | null>(null);
@@ -270,7 +272,7 @@ export default function Page() {
             <Pill tone={scoreTone(data.score)}>위험점수 {data.score}점</Pill>
             <Dialog open={editOpen} onOpenChange={setEditOpen}>
               <DialogTrigger asChild>
-                <Button size="sm" variant="outline">정보 수정</Button>
+                <Button size="sm" variant="outline" disabled={closed}>정보 수정</Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-2xl">
                 <StudentBasicForm mode="edit" initial={b}
@@ -295,6 +297,7 @@ export default function Page() {
 
       {sections.map((s) => {
         const has = s.rows.length > 0;
+        const locked = closed && s.slug !== "visa" && s.slug !== "counsel"; // these two are not kept by year
         return (
           <SectionCard
             key={s.slug}
@@ -302,11 +305,11 @@ export default function Page() {
             className="mb-4"
             action={
               <>
-                <Button size="xs" variant="outline" onClick={() => setEditing(s.slug)}>
+                <Button size="xs" variant="outline" disabled={locked} onClick={() => setEditing(s.slug)}>
                   {s.addLabel ?? (has ? "수정" : "＋ 입력")}
                 </Button>
                 {s.clearable && has && (
-                  <Button size="xs" variant="ghost" onClick={() => onClear(s.slug)}>삭제</Button>
+                  <Button size="xs" variant="ghost" disabled={locked} onClick={() => onClear(s.slug)}>삭제</Button>
                 )}
               </>
             }

@@ -34,7 +34,7 @@ from models.rule_engine import IndicatorResult
 router = APIRouter(prefix="/indicators", tags=["indicators"])
 
 from api.config import tenant_eval_year
-from api.services.years import empty_years
+from api.services.years import empty_years, overview
 
 # 지표명(정규화) → indicator_code
 NAME_TO_CODE = {
@@ -292,6 +292,7 @@ async def import_history(
             )
 
     active_year = await tenant_eval_year(session, tenant_id)
+    closed = {y["year"] for y in (await overview(session, tenant_id))["years"] if y["closed"]}
     imported = 0
     errors: list[dict] = []
     for n, row in enumerate(rows[1:], start=2):
@@ -317,6 +318,10 @@ async def import_history(
             errors.append(
                 {"row": n, "message": f"과거 연도만 가능합니다 (현재 평가연도 {active_year})"}
             )
+            continue
+
+        if year in closed:
+            errors.append({"row": n, "message": f"{year} 평가연도는 마감되어 바꿀 수 없습니다"})
             continue
 
         try:

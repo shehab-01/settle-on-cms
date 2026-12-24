@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { Pill, type PillTone } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
+import { YearEditable } from "@/components/common/year-editable";
 import { DISCLOSURE_PARAM } from "@/data/upload";
 import { DropoutClaimGuide } from "@/components/ieqas/help-tip";
 import { fmtInt, fmtRatio } from "@/components/ieqas/format";
@@ -35,6 +36,7 @@ import {
 } from "@/lib/api/ieqas-inputs";
 import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
+import { useClosedYear } from "@/stores/year-store";
 
 const INDICATORS: { key: DisclosureIndicator; label: string; form: string }[] = [
   { key: "lang_enrolled", label: "언어 재학 (소명 전)", form: "4-바-1" },
@@ -230,7 +232,8 @@ function MismatchCard({
   onChange: (compare: DisclosureCompareFull) => void;
 }) {
   const [reason, setReason] = React.useState(entry.reason ?? "");
-  const [busy, setBusy] = React.useState(false);
+  const [working, setBusy] = React.useState(false);
+  const busy = useClosedYear() !== null || working; // a closed year: only the 증빙 can be opened
   const [msg, setMsg] = React.useState<Msg>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
@@ -663,8 +666,10 @@ export default function DisclosuresPage() {
         </>
       )}
       <AssistArea>
-        {compare && <ManualEntry stored={stored} compare={compare} hasGrad={config?.school_type === "4YEAR"} onSaved={load} />}
-        <SchoolNames />
+        <YearEditable>
+          {compare && <ManualEntry stored={stored} compare={compare} hasGrad={config?.school_type === "4YEAR"} onSaved={load} />}
+          <SchoolNames />
+        </YearEditable>
       </AssistArea>
     </>
   );

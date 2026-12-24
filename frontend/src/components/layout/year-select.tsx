@@ -9,7 +9,7 @@ import type { Track } from "@/lib/api/ieqas";
 import { startYear, type YearInfo } from "@/lib/api/tenant";
 import { openYear } from "@/lib/eval-year";
 import { cn } from "@/lib/utils";
-import { usePastYear, useYearStore } from "@/stores/year-store";
+import { useClosedYear, usePastYear, useYearStore } from "@/stores/year-store";
 
 const STATE_LABEL: Record<YearInfo["state"], string> = {
   current: "진행 중",
@@ -43,7 +43,7 @@ export function YearSelect() {
       >
         {years.map((y) => (
           <option key={y.year} value={y.year}>
-            평가연도 {y.year} · {STATE_LABEL[y.state]}
+            평가연도 {y.year} · {y.closed ? "마감" : STATE_LABEL[y.state]}
           </option>
         ))}
       </select>
@@ -108,26 +108,39 @@ function StartYear({ year, onClose }: { year: number; onClose: () => void }) {
   );
 }
 
-/** Under the app header while another year is on the screen, so its data is never taken for the current year's. */
+/** Under the app header while another year or a closed one is on the screen, so its data is never taken for the current
+ * year's and nobody wonders why nothing can be changed. */
 export function YearBanner() {
   const past = usePastYear();
   const current = useYearStore((s) => s.current);
-  if (past === null) return null;
+  const closed = useClosedYear();
+  if (past === null && closed === null) return null;
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-lt px-4 py-2 text-[12px] font-semibold text-amber-ink"
+      className={cn(
+        "flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b px-4 py-2 text-[12px] font-semibold",
+        closed === null ? "border-amber-200 bg-amber-lt text-amber-ink" : "border-slate-300 bg-slate-200 text-slate-700",
+      )}
     >
-      <span>
-        <b>평가연도 {past} · 지난 연도 입력 중</b> — 업로드, 소명, 설정은 {past}년 자료에만 저장됩니다.
-      </span>
-      <button
-        type="button"
-        onClick={() => openYear(null)}
-        className="rounded-md border border-amber-300 bg-white px-2.5 py-0.5 text-[11.5px] font-bold text-amber-ink hover:bg-amber-50"
-      >
-        {current}년으로 돌아가기
-      </button>
+      {closed === null ? (
+        <span>
+          <b>평가연도 {past} · 지난 연도 입력 중</b> — 업로드, 소명, 설정은 {past}년 자료에만 저장됩니다.
+        </span>
+      ) : (
+        <span>
+          <b>평가연도 {closed} · 마감됨 · 읽기 전용</b> — 업로드, 소명, 설정을 바꿀 수 없습니다. 마감 해제는 대학 기준 설정에서 관리자가 합니다.
+        </span>
+      )}
+      {past !== null && (
+        <button
+          type="button"
+          onClick={() => openYear(null)}
+          className="rounded-md border border-current bg-white px-2.5 py-0.5 text-[11.5px] font-bold hover:opacity-80"
+        >
+          {current}년으로 돌아가기
+        </button>
+      )}
     </div>
   );
 }

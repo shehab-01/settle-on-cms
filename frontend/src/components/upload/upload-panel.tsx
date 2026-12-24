@@ -10,7 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Notice } from "@/components/common/notice";
 import { SectionCard } from "@/components/common/section-card";
+import { TenantLink as Link } from "@/components/common/tenant-link";
 import { FormField } from "@/components/common/form-field";
 import { DisclosureUpload } from "@/components/upload/disclosure-upload";
 import { MappingEditor } from "@/components/upload/mapping-editor";
@@ -34,6 +36,7 @@ import {
   type UploadRequest,
 } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
+import { useClosedYear, usePastYear } from "@/stores/year-store";
 
 const ACCEPT = ".xlsx,.xls,.csv";
 const MAX_ERRORS_SHOWN = 10;
@@ -86,6 +89,10 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const slug = slugForIndex(UPLOAD_TYPES.indexOf(type)) ?? "student-info";
   const official = isOfficialSlug(slug);
+  // a closed year takes no file; the 비자 file is not kept by year, so the current year still takes it
+  const closed = useClosedYear();
+  const past = usePastYear();
+  const locked = closed !== null && (past !== null || slug !== "visa" || type === DISCLOSURE_TYPE);
 
   function reset() {
     setPreview(null);
@@ -198,6 +205,22 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   const needsAck = !!replace?.needs_ack;
   const confirmBlocked =
     official && (!preview || preview.can_confirm === false || (needsAck && ackedFor !== preview));
+
+  if (locked) {
+    return (
+      <SectionCard title="파일 업로드">
+        {typeSelect(false)}
+        <Notice tone="warn">
+          {closed} 평가연도는 마감되어 파일을 올릴 수 없습니다. 고치려면 관리자가{" "}
+          <Link href="/dashboard/settings" className="font-bold underline">
+            대학 기준 설정
+          </Link>
+          의 평가연도 관리에서 마감을 해제해야 합니다.
+          {past === null && " 비자 파일은 연도와 관계없이 올릴 수 있습니다."}
+        </Notice>
+      </SectionCard>
+    );
+  }
 
   if (type === DISCLOSURE_TYPE) {
     return (

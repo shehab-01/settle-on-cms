@@ -5,6 +5,7 @@ import * as React from "react";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Pill, type PillTone } from "@/components/common/pill";
+import { YearEditable } from "@/components/common/year-editable";
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import {
   DETAIL_HREF,
@@ -402,7 +403,9 @@ function Survey({
         }
         footnote="실태조사에는 중도탈락률 서식이 없습니다. 언어능력 소명의 자체평가 인정 상한은 15% 중 5%p입니다."
       />
-      <Video30Input preview={preview} onSaved={onSaved} />
+      <YearEditable>
+        <Video30Input preview={preview} onSaved={onSaved} />
+      </YearEditable>
     </>
   );
 }

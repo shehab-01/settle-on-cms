@@ -26,6 +26,7 @@ import { StudentBasicForm } from "@/components/student/student-basic-form";
 import { useUIStore } from "@/stores/ui-store";
 import type { StudentListRow } from "@/types/student";
 import { cn } from "@/lib/utils";
+import { useClosedYear } from "@/stores/year-store";
 
 const COLUMNS: Column[] = [
   { header: "학번" },
@@ -47,6 +48,7 @@ const RISK_TONE: Record<StudentListRow["riskTone"], string> = {
 
 export function StudentsTable() {
   const [rows, setRows] = React.useState<StudentListRow[]>([]);
+  const closed = useClosedYear() !== null;
   const [query, setQuery] = React.useState("");
   const [addOpen, setAddOpen] = React.useState(false);
   const openStudent = useUIStore((s) => s.openStudent);
@@ -85,7 +87,7 @@ export function StudentsTable() {
         />
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
           <DialogTrigger asChild>
-            <Button size="sm">＋ 학생 추가</Button>
+            <Button size="sm" disabled={closed}>＋ 학생 추가</Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-2xl">
             <StudentBasicForm

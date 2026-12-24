@@ -480,3 +480,51 @@ class TenantYear(Base, TimestampMixin):
     settings: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
     __table_args__ = (UniqueConstraint("tenant_id", "eval_year", name="uq_tenant_year"),)
+
+
+class YearClosing(Base):
+    """One 마감 차수 of a school's 평가연도 (WO-U7, migration 0039). The year is closed while ``reopened_at`` is empty.
+    ``frozen`` holds what the calculation needs besides the year's own rows, so a later change of the rules or of the
+    school's profile does not change a closed year; ``content`` is the copy of its data and results."""
+
+    __tablename__ = "year_closings"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    eval_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    round: Mapped[int] = mapped_column(Integer, nullable=False)  # 마감 차수
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False)  # track, verdict, values, accepted warnings, row counts
+    frozen: Mapped[dict] = mapped_column(JSONB, nullable=False, deferred=True)  # school, settings, dept_map, rules
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)  # gzip JSON
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    closed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    closed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reopened_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reopen_reason: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "eval_year", "round", name="uq_year_closing_round"),
+        CheckConstraint("reopened_at IS NULL OR reopen_reason IS NOT NULL", name="ck_year_closing_reopened"),
+        Index("uq_year_closing_closed", "tenant_id", "eval_year", unique=True,
+              postgresql_where=text("reopened_at IS NULL")),
+    )
+
+
+class YearClosingFile(Base):
+    """A 증빙 file of a closed year, each content once per school; the closing's rows name it by ``sha256``."""
+
+    __tablename__ = "year_closing_files"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)

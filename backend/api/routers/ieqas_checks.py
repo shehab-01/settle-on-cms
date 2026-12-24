@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id, require_active
 from api.services import ieqas_form_check as form_check
 from api.services import ieqas_template_check as template_check
+from api.services import years
 from database import get_db
 from models import AuditLog, Tenant, User
 
@@ -37,6 +38,11 @@ async def post_form_check(
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(404, "학교를 찾을 수 없습니다")
+    if save_review:
+        try:
+            await years.ensure_open(session, tenant_id, tenant.eval_year)
+        except years.YearError as exc:
+            raise HTTPException(409, str(exc)) from exc
     name = PurePath(file.filename or "").name
     if not name.lower().endswith(form_check.EXTENSIONS):
         raise HTTPException(422, "02 서식 엑셀(xlsx) 파일을 올려 주세요")

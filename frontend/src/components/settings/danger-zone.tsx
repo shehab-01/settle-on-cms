@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { downloadTenantBackup, getResetPreview, resetTenantData, type TenantBackup } from "@/lib/api/tenant";
 import { useAuthStore } from "@/stores/auth-store";
-import { usePastYear, useYear } from "@/stores/year-store";
+import { useClosedYear, usePastYear, useYear } from "@/stores/year-store";
 
 const CONFIRM_WORD = "초기화";
 
@@ -34,6 +34,7 @@ const fmtTime = (s: string | null) => (s ? new Date(s).toLocaleString("ko-KR", {
 export function DangerZone() {
   const year = useYear();
   const past = usePastYear();
+  const closed = useClosedYear() !== null;
   const canManage = useAuthStore((s) => s.canManageUsers);
   const [open, setOpen] = React.useState(false);
   const [counts, setCounts] = React.useState<Record<string, number> | null>(null);
@@ -81,7 +82,7 @@ export function DangerZone() {
     <SectionCard title="위험 구역" className="mt-4">
       <p className="mb-3 text-xs leading-relaxed text-slate-500">
         업로드한 <b>학생 자료, 소명·증빙, 공시값과 {year}년 지표 결과</b>를 모두 삭제합니다. 대학 기준 설정, 사용자, 규칙,
-        학과→계열, 운영센터 기록, {past ? "비자·상담 기록, " : ""}다른 연도의 자료와 인증이력, 감사 로그는 남습니다. 삭제 전에 자동으로 백업하고 감사 로그에
+        학과→계열, 운영센터 기록, {past ? "비자·상담 기록, " : ""}다른 연도의 자료와 인증이력, 마감 보관본, 감사 로그는 남습니다. 삭제 전에 자동으로 백업하고 감사 로그에
         기록합니다. <b className="text-red">화면에서는 되돌릴 수 없습니다.</b>
       </p>
 
@@ -97,10 +98,11 @@ export function DangerZone() {
         }}
       >
         <DialogTrigger asChild>
-          <Button variant="destructive" size="sm">
+          <Button variant="destructive" size="sm" disabled={closed}>
             데이터 초기화
           </Button>
         </DialogTrigger>
+        {closed && <span className="ml-2 text-[11.5px] font-semibold text-slate-400">마감된 연도는 초기화할 수 없습니다.</span>}
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>평가연도 {year} 데이터 초기화</DialogTitle>

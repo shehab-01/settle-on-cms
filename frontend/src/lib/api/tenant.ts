@@ -75,6 +75,8 @@ export type YearInfo = {
   /** current = the school's 평가연도; input = another year with its own data; not_started = a past year it could enter */
   state: "current" | "input" | "not_started";
   track: TenantConfig["track"] | null;
+  /** 마감: read-only */
+  closed: boolean;
 };
 export type Years = { current: number; years: YearInfo[] };
 
@@ -86,6 +88,65 @@ export async function getYears(): Promise<Years> {
 /** Start entering a past year on the track it applied for (WO-Y3). */
 export async function startYear(year: number, track: TenantConfig["track"]): Promise<Years> {
   return (await axiosInstance.post<Years>("/tenant/years", { year, track })).data;
+}
+
+/** 점검 before a 마감 (WO-R2): a `required` item must be 0, a `warning` only has to be ticked. */
+export type YearCheckItem = {
+  key: string;
+  level: "required" | "warning";
+  label: string;
+  unit: string;
+  count: number;
+  href: string;
+  parts: { label: string; count: number; href: string }[];
+};
+export type YearCheck = { year: number; ready: boolean; items: YearCheckItem[] };
+
+/** One 마감 차수 of a year. */
+export type YearClosing = {
+  id: string;
+  year: number;
+  round: number;
+  closed_at: string;
+  closed_by: string | null;
+  reopened_at: string | null;
+  reopened_by: string | null;
+  reopen_reason: string | null;
+  track: TenantConfig["track"];
+  label: string;
+  size_bytes: number;
+};
+
+export async function checkYear(year: number): Promise<YearCheck> {
+  return (await axiosInstance.get<YearCheck>(`/tenant/years/${year}/check`)).data;
+}
+
+export async function closeYear(year: number, acknowledged: string[]): Promise<Years> {
+  return (await axiosInstance.post<Years>(`/tenant/years/${year}/close`, { acknowledged })).data;
+}
+
+export async function reopenYear(year: number, reason: string): Promise<Years> {
+  return (await axiosInstance.post<Years>(`/tenant/years/${year}/reopen`, { reason })).data;
+}
+
+export async function getClosings(): Promise<YearClosing[]> {
+  return (await axiosInstance.get<YearClosing[]>("/tenant/years/closings")).data;
+}
+
+export async function downloadClosing(c: YearClosing): Promise<void> {
+  const res = await axiosInstance.get<Blob>(`/tenant/years/closings/${c.id}/copy`, { responseType: "blob" });
+  saveBlob(res.data, `settleon-${c.year}-closing-${c.round}.json.gz`);
+}
+
+function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 /** Destructive — wipe this tenant's uploaded + computed data (keeps baseline). */
@@ -115,14 +176,7 @@ export async function resetTenantData(password: string, confirm: string): Promis
 
 export async function downloadTenantBackup(b: TenantBackup): Promise<void> {
   const res = await axiosInstance.get<Blob>(`/admin/backups/${b.id}`, { responseType: "blob" });
-  const url = URL.createObjectURL(res.data);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `settleon-backup-${(b.created_at ?? "").slice(0, 19).replace(/[-:T]/g, "")}.json.gz`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  saveBlob(res.data, `settleon-backup-${(b.created_at ?? "").slice(0, 19).replace(/[-:T]/g, "")}.json.gz`);
 }
 
 // ── Korean label <-> enum maps (the select options are Korean) ────────────────

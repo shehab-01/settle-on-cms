@@ -299,7 +299,7 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
                 <button
                   type="button"
                   onClick={() => set("enrolled_foreign_count", String(students))}
-                  className="ml-1.5 font-semibold text-blue hover:underline"
+                  className="ml-1.5 font-semibold text-blue hover:underline disabled:text-slate-400 disabled:no-underline"
                 >
                   명단 기준으로 채우기
                 </button>

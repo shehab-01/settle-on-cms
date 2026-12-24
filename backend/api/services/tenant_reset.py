@@ -7,7 +7,8 @@ students and their rows, 법령교육 운영, 내국인 집계, 소명 and 증�
 
 What it keeps: 대학 기준 설정 (the tenant row), users, rules and school overrides, 학과 → 계열, saved column
 mappings, the 운영센터 records (증빙자료 관리대장, 민원, 조치, 보완요청, 일정), the data and results of
-other years (인증이력, e.g. imported history) and every audit log.
+other years (인증이력, e.g. imported history), the copies made when a year was closed (``year_closings``) and every
+audit log.
 
 Before deleting, every row it is about to delete is written to ``tenant_backups`` as gzip JSON in the same
 transaction, so the backup exists exactly when the reset happened.
@@ -99,13 +100,20 @@ async def counts(session: AsyncSession, tenant: Tenant) -> dict[str, int]:
     return out
 
 
+async def dump(session: AsyncSession, tenant: Tenant, names, *, without: tuple[str, ...] = ()) -> dict[str, list[dict]]:
+    """The school's rows of the 평가연도 being worked on, as JSON values, leaving out the columns ``without``."""
+    tables: dict[str, list[dict]] = {}
+    for name in names:
+        table = _table(name)
+        columns = [c for c in table.c if c.name not in without]
+        rows = (await session.execute(select(*columns).where(*_where(table, tenant)))).mappings().all()
+        tables[name] = [{k: _plain(v) for k, v in row.items()} for row in rows]
+    return tables
+
+
 async def backup(session: AsyncSession, tenant: Tenant, user_id, reason: str = "reset") -> TenantBackup:
     """Snapshot every row a reset deletes (gzip JSON, bytes as base64)."""
-    tables: dict[str, list[dict]] = {}
-    for name in _tables(session):
-        table = _table(name)
-        rows = (await session.execute(select(table).where(*_where(table, tenant)))).mappings().all()
-        tables[name] = [{k: _plain(v) for k, v in row.items()} for row in rows]
+    tables = await dump(session, tenant, _tables(session))
     doc = {"format": BACKUP_FORMAT, "tenant": {"id": str(tenant.id), "slug": tenant.slug, "name": tenant.name},
            "eval_year": eval_year_for(tenant), "created_at": datetime.utcnow().isoformat() + "Z", "reason": reason,
            "tables": tables}
