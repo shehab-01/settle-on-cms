@@ -34,6 +34,7 @@ from models.domain import (
 )
 from api.services.ieqas_recalc import recalculate_quietly
 from api.timefmt import kst_text, now_utc
+from ieqas.uploads.reader import describe_columns
 from models.foundation import AuditLog
 from models.operations import UploadBatch, UploadMappingProfile
 
@@ -170,16 +171,6 @@ def _mapping_info(
 ) -> dict:
     """The payload the mapping UI needs: every file column (with sample values)
     and every template field (with its current match)."""
-    columns = []
-    for i, h in enumerate(headers):
-        samples: list[str] = []
-        for r in data_rows[:8]:
-            if i < len(r) and r[i] is not None and str(r[i]).strip():
-                samples.append(str(r[i])[:40])
-            if len(samples) == 3:
-                break
-        header_text = str(h).replace("\n", " ").strip() if h is not None else ""
-        columns.append({"index": i, "header": header_text or f"열 {i + 1}", "samples": samples})
     fields = [
         {
             "field": c.field,
@@ -194,7 +185,7 @@ def _mapping_info(
         "header_row": header_row + 1,  # 1-based, as shown in Excel
         "fingerprint": fingerprint,
         "profile_applied": profile_applied,
-        "columns": columns,
+        **describe_columns(headers, data_rows, header_row + 2),
         "fields": fields,
     }
 

@@ -302,6 +302,66 @@ def test_form2_scores_and_claims(run_db) -> None:
     run_db(body)
 
 
+def honam_book(rows: list[list], amount: str = "등록금") -> bytes:
+    """호남대's layout (WO-M2): "From 학기" and "To 학기" over their own columns, and no cell naming a semester."""
+    return book(["학번", "성명", "From 학기", None, "To 학기", None],
+                [[None, None, amount, "장학금액", amount, "장학금액"], *rows])
+
+
+def test_wide_file_without_semesters_takes_the_chosen_ones(run_db) -> None:
+    """WO-M2: the two 산출 학기 by default, others when the user says so, and never the same one twice."""
+
+    async def body(session):
+        tenant = await make_school(session)
+        await add_students(session, tenant, "S1", "S2")
+        content = honam_book([["S1", "가", 4000000, None, 4100000, None], ["S2", "나", None, None, 3900000, None]])
+        a = await analyze(session, tenant, "tuition", content)
+        info = up.analysis_body(a)
+        assert info["can_confirm"] and (info["terms"]["from"], info["terms"]["to"]) == ("2025-2", "2026-1")
+        assert [c["value"] for c in info["terms"]["choices"]] == ["2025-2", "2026-1"]
+        assert info["mapping"]["wide"] and info["mapping"]["columns"][4]["header"] == "To 학기 › 등록금"
+
+        swapped = await analyze(session, tenant, "tuition", content,
+                                options={"term_from": "2026-1", "term_to": "2025-2"})
+        assert [(r.values["student_no"], r.values["semester"]) for r in swapped.rows] == [
+            ("S1", "2026-1"), ("S1", "2025-2"), ("S2", "2025-2")]
+        for bad in ({"term_from": "2026-1"}, {"term_from": "봄"}):
+            with pytest.raises(up.UploadError, match="학기"):
+                await analyze(session, tenant, "tuition", content, options=bad)
+
+        await up.commit(session, tenant, a, uploader="담당자")
+        rows = await session.execute(select(TuitionRecord.student_no, TuitionRecord.semester).where(
+            TuitionRecord.tenant_id == tenant.id).order_by(TuitionRecord.row_no, TuitionRecord.semester))
+        assert [tuple(r) for r in rows] == [("S1", "2025-2"), ("S1", "2026-1"), ("S2", "2026-1")]
+
+    run_db(body)
+
+
+def test_two_line_header_mapping_fixed_by_hand_is_reused(run_db) -> None:
+    """WO-M2 (2): names the system does not know, mapped by hand once, apply to the same layout again; one other
+    column name makes it another layout."""
+
+    async def body(session):
+        tenant = await make_school(session)
+        await add_students(session, tenant, "S1")
+        rows = [["S1", "가", 4000000, None, 4100000, None]]
+        content = honam_book(rows, amount="수업료A")
+        a = await analyze(session, tenant, "tuition", content)
+        assert a.missing_columns
+        mapping = {"billed_amount": 2, "billed_amount__to": 4}
+        a = await analyze(session, tenant, "tuition", content, mapping=mapping)
+        assert a.blockers == [] and len(a.rows) == 2
+        await up.commit(session, tenant, a, uploader="담당자")
+
+        again = await analyze(session, tenant, "tuition", content)
+        assert again.profile_applied and again.blockers == []
+        assert [r.values["billed_amount"] for r in again.rows] == [4000000, 4100000]
+        other = await analyze(session, tenant, "tuition", honam_book([r[:] for r in rows], amount="수업료B"))
+        assert not other.profile_applied
+
+    run_db(body)
+
+
 def test_tc21_mapping_fixed_by_hand_is_reused(run_db) -> None:
     """TC-21 / X-01: the mapping confirmed for a header shape applies to the next file with that shape."""
 

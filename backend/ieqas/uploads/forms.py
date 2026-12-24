@@ -266,20 +266,27 @@ FORMS: dict[str, FormSpec] = {
 
 # Wide layout (WO §6, X-02): 호남대 puts two semesters on one row — From 학기 and To 학기, each with 등록금,
 # 납부일자, 장학금액, 입금일자. The From copy reads as the normal column; the To copy is a ``wide_of`` column.
-# Other columns (학번, 환불여부, …) are shared by both semesters.
+# Other columns (학번, 환불여부, …) are shared by both semesters. Its header has two lines, "From 학기" over the four
+# columns, so the names read "From 학기 › 등록금" (reader.two_line_header). "입금일자" is the 장학금's only in this layout.
 WIDE_KEYS = {"6": ("semester", "billed_amount", "paid_date", "scholarship_amount", "scholarship_paid_date")}
 WIDE_SUFFIX = "__to"
+WIDE_ALIASES = {"scholarship_paid_date": ("입금일자", "입금일")}
+
+
+def _wide_aliases(column: Column, side: str) -> tuple[str, ...]:
+    names = column.aliases + WIDE_ALIASES.get(column.key, ())
+    return tuple(f"{side}{a}" for a in names) + tuple(f"{side}학기{a}" for a in names)
 
 
 def _with_wide(spec: FormSpec) -> FormSpec:
     keys = WIDE_KEYS.get(spec.code, ())
     if not keys:
         return spec
-    columns = [replace(c, aliases=c.aliases + tuple(f"from{a}" for a in c.aliases)) if c.key in keys else c
+    columns = [replace(c, aliases=c.aliases + _wide_aliases(c, "from")) if c.key in keys else c
                for c in spec.columns]
     for key in keys:
         base = spec.column(key)
-        columns.append(Column(key + WIDE_SUFFIX, f"{base.header} (To 학기)", tuple(f"to{a}" for a in base.aliases),
+        columns.append(Column(key + WIDE_SUFFIX, f"{base.header} (To 학기)", _wide_aliases(base, "to"),
                               base.parse, wide_of=key, in_template=False))
     return replace(spec, columns=tuple(columns))
 

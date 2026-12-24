@@ -13,6 +13,7 @@ import {
 import { SectionCard } from "@/components/common/section-card";
 import { FormField } from "@/components/common/form-field";
 import { DisclosureUpload } from "@/components/upload/disclosure-upload";
+import { MappingEditor } from "@/components/upload/mapping-editor";
 import { DISCLOSURE_PARAM, DISCLOSURE_TYPE, UPLOAD_TYPES } from "@/data/upload";
 import {
   commitUpload,
@@ -28,9 +29,8 @@ import {
   type RowResult,
   type CommitResult,
   type ColumnMapping,
-  type MappingBlock,
-  type MappingField,
   type ReplaceNotice,
+  type TermsBlock,
   type UploadRequest,
 } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
@@ -79,6 +79,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   // official forms: U-18 (tuition) and 집계 대조 (tuition, 법령교육 이수)
   const [amountBasis, setAmountBasis] = React.useState<AmountBasis>("billed");
   const [amountConfirmed, setAmountConfirmed] = React.useState<string | null>(null); // WO-V8: the confirmed header
+  const [terms, setTerms] = React.useState<Terms | null>(null); // WO-M2: the semesters of a file that names none
   const [aggregate, setAggregate] = React.useState<Record<string, string>>({});
   const [aggregateReason, setAggregateReason] = React.useState("");
 
@@ -94,6 +95,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     setCustomMapping(null);
     setSaveMapping(false);
     setAmountConfirmed(null);
+    setTerms(null);
     setAggregate({});
     setAggregateReason("");
   }
@@ -110,7 +112,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  function request(mapping: ColumnMapping | null, confirmed = amountConfirmed): UploadRequest {
+  function request(mapping: ColumnMapping | null, confirmed = amountConfirmed, chosen = terms): UploadRequest {
     const entered = Object.fromEntries(
       Object.entries(aggregate)
         .filter(([, v]) => v.trim() !== "")
@@ -118,19 +120,27 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     );
     return {
       mapping,
-      options: slug === "tuition" ? { amount_basis: amountBasis, amount_confirmed: confirmed ?? undefined } : undefined,
+      options:
+        slug === "tuition"
+          ? {
+              amount_basis: amountBasis,
+              amount_confirmed: confirmed ?? undefined,
+              term_from: chosen?.from,
+              term_to: chosen?.to,
+            }
+          : undefined,
       aggregate: entered,
       aggregateReason,
     };
   }
 
-  async function runValidate(mapping: ColumnMapping | null, confirmed = amountConfirmed) {
+  async function runValidate(mapping: ColumnMapping | null, confirmed = amountConfirmed, chosen = terms) {
     if (!file) return;
     setBusy("validate");
     setError(null);
     setCommitted(null);
     try {
-      const result = await validateUpload(slug, file, request(mapping, confirmed));
+      const result = await validateUpload(slug, file, request(mapping, confirmed, chosen));
       setPreview(result);
       // a required column the aliases couldn't find -> open the mapping editor
       const missingColumn = result.errors.some((e) => e.row === 0);
@@ -342,6 +352,17 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
         />
       )}
 
+      {preview?.terms && (
+        <TermsCard
+          block={preview.terms}
+          busy={busy !== null}
+          onChange={(next) => {
+            setTerms(next);
+            runValidate(customMapping, amountConfirmed, next);
+          }}
+        />
+      )}
+
       {preview?.amount_check && (
         <AmountCheckCard
           header={preview.amount_check.header}
@@ -440,142 +461,6 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   );
 }
 
-/**
- * Column-mapping editor: shown when a required column can't be matched by the
- * header aliases (universities with non-standard layouts) or on demand via
- * "열 매핑 편집". Each template field gets a dropdown of the file's columns
- * (with sample values); applying re-runs validation with the explicit mapping.
- * Tuition files with two semesters per row (From/To) map the To-학기 fields too.
- */
-function MappingEditor({
-  block,
-  busy,
-  autoSave,
-  saveMapping,
-  onSaveMappingChange,
-  onApply,
-  onClose,
-}: {
-  block: MappingBlock;
-  busy: boolean;
-  /** official forms save a mapping fixed by hand on confirm (X-01, TC-21) */
-  autoSave: boolean;
-  saveMapping: boolean;
-  onSaveMappingChange: (v: boolean) => void;
-  onApply: (mapping: ColumnMapping) => void;
-  onClose: () => void;
-}) {
-  const [draft, setDraft] = React.useState<ColumnMapping>(() =>
-    Object.fromEntries(block.fields.map((f) => [f.field, f.matched])),
-  );
-
-  const missingRequired = block.fields.filter(
-    (f) => f.required && draft[f.field] === null,
-  );
-  const mainFields = block.fields.filter((f) => f.kind !== "wide");
-  const wideFields = block.fields.filter((f) => f.kind === "wide");
-
-  function optionLabel(index: number): string {
-    const c = block.columns[index];
-    if (!c) return `열 ${index + 1}`;
-    return c.samples.length ? `${c.header} — 예: ${c.samples.join(", ")}` : c.header;
-  }
-
-  function fieldRow(f: MappingField) {
-    const value = draft[f.field];
-    const unmappedRequired = f.required && value === null;
-    return (
-      <div key={f.field} className="grid grid-cols-[1fr_1.7fr] items-center gap-2">
-        <div className="text-[11px] font-semibold text-slate-600">
-          {f.label}
-          {f.required && <span className="ml-0.5 text-red">*</span>}
-        </div>
-        <select
-          value={value === null || value === undefined ? "" : String(value)}
-          onChange={(e) =>
-            setDraft((d) => ({
-              ...d,
-              [f.field]: e.target.value === "" ? null : Number(e.target.value),
-            }))
-          }
-          className={cn(
-            "w-full truncate rounded-md border bg-white px-2 py-[5px] text-[11px] font-medium text-slate-700 outline-none transition focus:border-blue",
-            unmappedRequired ? "border-red-300 bg-red-50" : "border-slate-200",
-          )}
-        >
-          <option value="">— 매핑 안 함 —</option>
-          {block.columns.map((c) => (
-            <option key={c.index} value={String(c.index)}>
-              {optionLabel(c.index)}
-            </option>
-          ))}
-        </select>
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
-      <div className="mb-1 text-[11px] font-bold text-slate-500">열 매핑 편집</div>
-      <div className="mb-2 text-[10.5px] font-medium leading-[1.6] text-slate-400">
-        파일의 열을 각 항목에 연결하세요. {block.header_row}행이 머리글로 인식되었습니다.
-      </div>
-      <div className="flex flex-col gap-[6px]">{mainFields.map(fieldRow)}</div>
-
-      {wideFields.length > 0 && (
-        <div className="mt-3 border-t border-slate-100 pt-2">
-          <div className="text-[10.5px] font-bold text-slate-500">두 학기가 한 행인 파일 (To 학기)</div>
-          <div className="mb-2 text-[10px] font-medium leading-[1.6] text-slate-400">
-            위 항목은 From 학기 열에 연결하고, To 학기 열을 여기에 연결하면 학기마다 한 행으로 나눠 읽습니다.
-            학번·환불여부 등 나머지 열은 두 학기에 함께 쓰입니다.
-          </div>
-          <div className="flex flex-col gap-[6px]">{wideFields.map(fieldRow)}</div>
-        </div>
-      )}
-
-      {missingRequired.length > 0 && (
-        <div className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-[10.5px] font-semibold text-red-600">
-          필수 항목이 매핑되지 않았습니다: {missingRequired.map((f) => f.label).join(", ")}
-        </div>
-      )}
-
-      <div className="mt-3 flex items-center justify-between">
-        {autoSave ? (
-          <span className="text-[10.5px] font-semibold text-slate-500">
-            확정하면 이 매핑이 저장되어 같은 형식의 파일에 자동 적용됩니다
-          </span>
-        ) : (
-          <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
-            <input
-              type="checkbox"
-              checked={saveMapping}
-              onChange={(e) => onSaveMappingChange(e.target.checked)}
-              className="h-3 w-3"
-            />
-            이 매핑 저장 (같은 형식 재업로드 시 자동 적용)
-          </label>
-        )}
-        <div className="flex gap-2">
-          <button
-            onClick={onClose}
-            disabled={busy}
-            className="rounded-lg bg-slate-100 px-3 py-[5px] text-[11px] font-bold text-slate-600 transition hover:bg-slate-200 disabled:opacity-50"
-          >
-            취소
-          </button>
-          <button
-            onClick={() => onApply(draft)}
-            disabled={busy || missingRequired.length > 0}
-            className="rounded-lg bg-blue px-3 py-[5px] text-[11px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            매핑 적용 후 재검증
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Stat({
   label,
   value,
@@ -663,6 +548,42 @@ const RESULT_STYLE: Record<RowResult, string> = {
 };
 
 type Filter = "all" | RowResult;
+
+type Terms = Pick<TermsBlock, "from" | "to">;
+
+/** WO-M2: a From·To file whose header does not say which semesters they are; the two 산출 학기 by default. */
+function TermsCard({ block, busy, onChange }: { block: TermsBlock; busy: boolean; onChange: (terms: Terms) => void }) {
+  function pick(side: keyof Terms, value: string) {
+    const other = side === "from" ? "to" : "from";
+    // choosing the other side's semester swaps the two
+    onChange({ from: block.from, to: block.to, [side]: value, ...(block[other] === value && { [other]: block[side] }) });
+  }
+  return (
+    <div className="mt-3 rounded-md border border-amber/60 bg-amber-lt px-[13px] py-[10px] text-[11.5px] leading-[1.7] text-amber-ink">
+      <div className="font-bold">학기 확인: 파일에 어느 학기인지 적혀 있지 않습니다</div>
+      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1.5">
+        {(["from", "to"] as const).map((side) => (
+          <label key={side} className="flex items-center gap-2 font-bold">
+            {side === "from" ? "From 학기" : "To 학기"}
+            <select
+              value={block[side]}
+              disabled={busy}
+              onChange={(e) => pick(side, e.target.value)}
+              className="rounded-md border border-amber/60 bg-white px-2 py-[3px] text-[11px] font-semibold text-slate-700 outline-none focus:border-blue"
+            >
+              {block.choices.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      <div className="mt-1 font-medium">다르면 바꿔 주세요. 확정하면 이 학기로 저장됩니다.</div>
+    </div>
+  );
+}
 
 /** WO-V8: a 고지액 column named 납입액/납부액 does not say whether it is before 감면, so the user must. */
 function AmountCheckCard({

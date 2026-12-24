@@ -11,7 +11,8 @@ GET  /uploads/history             — UploadHistory[] for the 업로드 이력 l
 
 ``template`` is the wizard slug (student-info, topik, attendance, illegal-stay, tuition, law-education,
 dropout, law-session for the official forms; visa keeps the old merge upload of api/services/upload.py).
-Official forms also take ``options`` (JSON, {"amount_basis": "billed"|"paid"} for tuition — U-18),
+Official forms also take ``options`` (JSON, {"amount_basis": "billed"|"paid"} for tuition — U-18;
+"amount_confirmed" — WO-V8; "term_from"/"term_to" for a From·To file without a semester column — WO-M2),
 ``aggregate`` (JSON, the school's own 집계셀 values) and ``aggregate_reason``.
 
 Both validate and commit accept an optional `mapping` form field: a JSON object

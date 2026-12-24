@@ -69,7 +69,7 @@ export async function getOfficialForms(): Promise<OfficialForm[]> {
 
 export type ValidateError = { row: number; field: string; message: string };
 
-/** One column detected in the uploaded file (with up to 3 sample values). */
+/** One column of the uploaded file: its name (two header lines joined with " › ") and one value, if it has any. */
 export type MappingColumn = { index: number; header: string; samples: string[] };
 
 /** One template field and the file column it is currently matched to. */
@@ -87,6 +87,8 @@ export type MappingBlock = {
   fingerprint: string;
   profile_applied: boolean;
   columns: MappingColumn[];
+  /** the file's first rows, as text (WO-M1) */
+  preview_rows: { row: number; cells: string[] }[];
   fields: MappingField[];
   /** official forms: the file is read with two semesters per row (To-학기 columns mapped) */
   wide?: boolean;
@@ -125,7 +127,15 @@ export type AggregateBlock = {
 export type AmountBasis = "billed" | "paid";
 
 /** ``amount_confirmed``: the header of a 납입액/납부액 column the user confirmed as 감면 전 고지액 (WO-V8). */
-export type UploadOptions = { amount_basis?: AmountBasis; amount_confirmed?: string };
+export type UploadOptions = {
+  amount_basis?: AmountBasis;
+  amount_confirmed?: string;
+  /** the semesters of a From·To file that has no semester column (WO-M2) */
+  term_from?: string;
+  term_to?: string;
+};
+
+export type TermsBlock = { from: string; to: string; choices: { value: string; label: string }[] };
 
 export type ValidateResult = {
   template: string;
@@ -148,6 +158,8 @@ export type ValidateResult = {
   options?: UploadOptions;
   /** the 고지액 column is named 납입액/납부액, so its meaning must be confirmed (WO-V8) */
   amount_check?: { header: string; confirmed: boolean } | null;
+  /** set when the file has two semesters per row but does not name them (WO-M2) */
+  terms?: TermsBlock | null;
   can_confirm?: boolean;
   blockers?: string[];
   replace?: ReplaceNotice | null;

@@ -43,7 +43,7 @@ from api.services.upload import header_fingerprint
 from ieqas.calc.missing import FIELD_LABELS
 from ieqas.calc.tuition import PAYMENT_FULL, TuitionRecordIn, classify_records
 from ieqas.core.decimal_utils import won_to_thousand
-from ieqas.core.terms import term_label
+from ieqas.core.terms import normalize_term, term_label
 from ieqas.domain import (
     CLAIM_SOURCE_MANUAL,
     CLAIM_SOURCE_UPLOAD,
@@ -54,11 +54,15 @@ from ieqas.domain import (
 )
 from ieqas.settings import UPLOAD_ROW_LIMIT
 from ieqas.uploads import values as V
-from ieqas.uploads.forms import FORMS, WIDE_SUFFIX, Column, FormSpec
+from ieqas.uploads.forms import FORMS, Column, FormSpec
 from ieqas.uploads.reader import (
+    PART_FROM,
+    PART_TO,
     Located,
     ParsedRow,
     UploadError,
+    is_wide,
+    lacks_terms,
     locate,
     missing_required,
     normalize_header,
@@ -267,6 +271,7 @@ class Analysis:
     replace: dict = field(default_factory=dict)  # WO-U1/U2: what 확정 replaces, warnings, whether to acknowledge
     file_sha256: str = ""
     file_name: str = ""
+    terms: dict | None = None  # {"from", "to", "choices"} when a wide file does not say its semesters (WO-M2)
     amount_check: dict | None = None  # WO-V8: {"header", "confirmed"} when the 고지액 column is named 납입액/납부액
 
     @property
@@ -350,17 +355,12 @@ def _apply_mapping(auto: dict[str, int], override: dict, spec: FormSpec, width: 
 
 def _mapping_info(a: Analysis) -> dict:
     """What the 헤더매핑 step shows: every file column with samples, every field with its current column."""
-    spec, table, header_idx = a.form.spec, a.located.table, a.located.header_idx
-    body = [r for r in table[header_idx + 1:header_idx + 9]]
-    columns = []
-    for i, h in enumerate(a.located.headers):
-        samples = [str(r[i])[:40] for r in body if i < len(r) and r[i] not in (None, "")][:3]
-        text = str(h).replace("\n", " ").strip() if h is not None else ""
-        columns.append({"index": i, "header": text or f"열 {i + 1}", "samples": samples})
+    spec = a.form.spec
     fields = [{"field": c.key, "label": c.header, "required": c.required, "kind": "wide" if c.wide_of else "str",
                "matched": a.mapping.get(c.key)} for c in spec.columns]
-    return {"header_row": header_idx + 1, "fingerprint": a.fingerprint, "profile_applied": a.profile_applied,
-            "columns": columns, "fields": fields, "wide": any(k.endswith(WIDE_SUFFIX) for k in a.mapping)}
+    return {"header_row": a.located.header_idx + 1, "fingerprint": a.fingerprint,
+            "profile_applied": a.profile_applied, **a.located.describe(), "fields": fields,
+            "wide": is_wide(spec, a.mapping)}
 
 
 def _tuition_in(row_no: int, v: dict) -> TuitionRecordIn:
@@ -611,6 +611,20 @@ def _unclear_amount_header(headers: list, mapping: dict[str, int]) -> str | None
     return None
 
 
+def _wide_terms(options: dict, rules) -> dict:
+    """The semesters of a From·To file without a semester column: the user's choice, else the two 산출 학기."""
+    terms = rules.items("TUITION_SEMESTERS")
+    out = {}
+    for side, default in (("from", terms[0]), ("to", terms[-1])):
+        given = options.get(f"term_{side}")
+        out[side] = normalize_term(str(given)) if given else default
+        if out[side] is None:
+            raise UploadError(f"연도/학기 형식이 아닙니다: {given}")
+    if out["from"] == out["to"]:
+        raise UploadError("From 학기와 To 학기는 서로 달라야 합니다")
+    return {**out, "choices": [{"value": t, "label": term_label(t)} for t in sorted({*terms, *out.values()})]}
+
+
 async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, content: bytes, file_name: str, *,
                   mapping: dict | None = None, options: dict | None = None, aggregate: dict | None = None,
                   aggregate_reason: str | None = None) -> Analysis:
@@ -639,11 +653,15 @@ async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, con
         header = _unclear_amount_header(located.headers, effective)
         if header is not None:  # confirmed by header, so another file or mapping asks again
             a.amount_check = {"header": header, "confirmed": options.get("amount_confirmed") == header}
-    a.missing_columns = missing_required(spec, effective)
+    if lacks_terms(spec, effective):
+        a.terms = _wide_terms(options, await load_ruleset(session, tenant))
+        a.options |= {"term_from": a.terms["from"], "term_to": a.terms["to"]}
+    terms = {PART_FROM: a.terms["from"], PART_TO: a.terms["to"]} if a.terms else None
+    a.missing_columns = missing_required(spec, effective, terms)
     if a.missing_columns:
         return a
     parsed = parse_table(located.table, located.header_idx, effective, spec, UPLOAD_ROW_LIMIT, located.sheet,
-                         located.ignored)
+                         located.ignored, terms)
     a.rows = [RowCheck(p) for p in parsed.rows]
     if form.code == "6" and "refunded_or_leave" in effective and "refunded" not in effective:
         for r in a.rows:  # the old combined 휴학·자퇴·환불 column: N there means not refunded
@@ -708,7 +726,7 @@ def analysis_body(a: Analysis) -> dict:
             for r in a.rows[:MAX_ROWS_RETURNED]
         ],
         "notices": a.notices, "aggregate": a.aggregate, "options": a.options,
-        "amount_check": a.amount_check,
+        "amount_check": a.amount_check, "terms": a.terms,
         "replace": {k: v for k, v in a.replace.items() if k != "content_hash"} or None,
         "can_confirm": not a.blockers, "blockers": a.blockers, "mapping": _mapping_info(a),
     }
@@ -910,7 +928,7 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
             "warning": sum(1 for r in a.rows if r.result == "경고"),
             "excluded": sum(1 for r in a.rows if r.result == "집계 제외"),
             "missing": sum(1 for r in a.rows if r.result == "미입력"), "replaced": replaced,
-            "aggregate": a.aggregate, "wide": any(k.endswith(WIDE_SUFFIX) for k in a.mapping)}
+            "aggregate": a.aggregate, "wide": is_wide(a.form.spec, a.mapping)}
     batch = UploadBatch(tenant_id=tenant.id, template_code=a.form.template_code, uploader=uploader,
                         total_count=len(a.rows), success_count=len(a.valid_rows), error_count=len(a.error_rows),
                         uploaded_at=now, meta=meta)
