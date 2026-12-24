@@ -281,8 +281,8 @@ function checks(tab: Tab, detail: IndicatorDetail<LangRow>, disclosure: string |
   const claims = detail.after.detail.claims;
   if (claims?.total) {
     out.push({
-      tone: claims.pending || claims.no_evidence ? "check" : "ok",
-      text: `소명 ${claims.total}건 중 ${claims.counted}건 반영${claims.no_evidence ? ` · 증빙 없음 ${claims.no_evidence}건` : ""}${claims.pending ? ` · 대기 ${claims.pending}건` : ""}`,
+      tone: claims.no_evidence ? "check" : "ok",
+      text: `소명 ${claims.total}건 중 ${claims.counted}건 반영${claims.no_evidence ? ` · 증빙 필요 ${claims.no_evidence}건` : ""}`,
     });
   }
   out.push({ tone: "check", text: `소명 유형 코드는 ${tab === "new" ? "신입 ①~⑩" : "재학 ①~⑨"} 표 사용` });

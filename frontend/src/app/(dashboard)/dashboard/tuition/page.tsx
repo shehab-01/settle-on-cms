@@ -167,7 +167,8 @@ function checks(detail: IndicatorDetail<TuitionRow>): Check[] {
   const claims = rows.filter((r) => r.is_claim);
   if (claims.length) {
     const counted = claims.filter((r) => r.included_after).length;
-    out.push({ tone: "check", text: `소명자 ${claims.length}명 중 ${counted}명이 소명 후 값에 반영됨` });
+    const evidence = detail.after.detail.claims?.no_evidence;
+    out.push({ tone: "check", text: `소명자 ${claims.length}명 중 ${counted}명이 소명 후 값에 반영됨${evidence ? ` · 증빙 필요 ${evidence}명` : ""}` });
   }
   const missing = rows.filter((r) => r.missing.length > 0);
   if (missing.length) out.push({ tone: "error", text: `미입력 행 ${missing.length}건: 채우면 판정이 확정됩니다` });

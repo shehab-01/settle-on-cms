@@ -33,7 +33,7 @@ export function KpiCards() {
       value: core?.value ?? "—",
       sub: core?.sub ?? "핵심 지표",
     },
-    { label: "소명 증빙 대기", value: verdict ? String(verdict.detail.claims?.pending ?? 0) : "—", sub: "건 · 증빙 확인 전" },
+    { label: "소명 증빙 필요", value: verdict ? String(verdict.detail.claims?.pending ?? 0) : "—", sub: "건 · 증빙 없음" },
     { label: "미입력", value: missing != null ? String(missing) : "—", sub: "항목 · 지표 확정 불가 원인" },
   ];
 

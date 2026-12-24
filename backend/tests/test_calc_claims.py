@@ -34,7 +34,8 @@ def with_rule(c: CalcContext, indicator: str, **changes) -> CalcContext:
 
 
 def evidence_required(c: CalcContext) -> CalcContext:
-    return with_rule(c, "CLAIM_EVIDENCE_REQUIRED", value_text="Y")
+    """The setting that keeps a 소명 without 증빙 out of 소명 후."""
+    return with_rule(c, "CLAIM_WITHOUT_EVIDENCE", value_text="skip")
 
 
 def fresh(no: str, **kw):
@@ -104,6 +105,7 @@ def test_evidence_required_applies_to_tuition_and_law_claims() -> None:
     assert strict.after.ratio == strict.before.ratio
     assert proven.after.ratio == loose.after.ratio
     assert loose.after.detail["claims"]["pending"] == 1 and proven.after.detail["claims"]["pending"] == 0
+    assert strict.after.detail["claims"] == {"total": 1, "counted": 0, "no_evidence": 1, "pending": 1}
 
     law_students = roster(student("L1", admission_term="2024-1"), student("L2", admission_term="2024-1"))
     programs = [LawProgramIn("P1", "법령교육", date(2025, 5, 1), 60, True)]
@@ -113,6 +115,27 @@ def test_evidence_required_applies_to_tuition_and_law_claims() -> None:
     assert (law_loose.before.ratio, law_loose.after.ratio) == (Decimal("50.00"), Decimal("100.00"))
     assert law_strict.after.ratio == Decimal("50.00")
     assert law_loose.after.detail["claims"] == {"total": 1, "counted": 1, "no_evidence": 1, "pending": 1}
+
+
+def test_evidence_setting_per_claim_type() -> None:
+    """WO-R1: which 소명 유형 need 증빙 is a setting; the others count without the "증빙 필요" mark, even with skip."""
+    claims = [LangClaimIn("N1", 6), LangClaimIn("N2", 10)]
+    students = roster(fresh("N1"), fresh("N2"))
+    for value, needing in (("all", {"N1", "N2"}), ("6", {"N1"}), ("none", set())):
+        c = with_rule(ctx(), "CLAIM_EVIDENCE_REQUIRED", value_text=value)
+        out = compute_lang_new(students, [], claims, c)
+        assert {r.student_no for r in out.rows if r.needs_evidence} == needing
+        assert out.after.ratio == Decimal("100.00") and out.after.detail["claims"]["no_evidence"] == len(needing)
+        strict = compute_lang_new(students, [], claims, evidence_required(c))
+        assert {r.student_no for r in strict.rows if r.claim_status == CLAIM_NO_EVIDENCE} == needing
+        assert strict.after.detail["claims"]["no_evidence"] == len(needing)
+
+
+def test_a_tuition_claim_that_cannot_count_does_not_ask_for_evidence() -> None:
+    records = [TuitionRecordIn(1, "S1", "2025-2", None, date(2025, 8, 1), is_claim=True, refunded=False),
+               TuitionRecordIn(2, "S2", "2025-2", 4_000_000, date(2025, 8, 1), is_claim=True, refunded=False)]
+    out = compute_tuition(records, roster(student("S1"), student("S2")), [DomesticIn("2025-2", 10, 30_000_000, 0)], ctx())
+    assert {r.student_no: r.needs_evidence for r in out.rows} == {"S1": False, "S2": True}
 
 
 def test_law_claim_status_says_why_a_claim_did_not_count() -> None:

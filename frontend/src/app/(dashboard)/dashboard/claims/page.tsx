@@ -42,11 +42,14 @@ const STATUS: Record<string, { text: string; tone: PillTone }> = {
   excluded_new: { text: "분모 제외", tone: "blue" },
   not_new: { text: "신입생 아님", tone: "red" },
   requirement_not_met: { text: "요건 미달", tone: "red" },
-  no_evidence: { text: "증빙 없음", tone: "orange" },
+  no_evidence: { text: "미반영", tone: "red" },
   rejected: { text: "불인정", tone: "red" },
   outside: { text: "대상 아님", tone: "slate" },
   not_counted: { text: "미반영", tone: "red" },
 };
+
+/** One wording for a 소명 without its 증빙, on every tab (WO-R1). */
+const NEEDS_EVIDENCE = "증빙 필요";
 
 type CodeDraft = Record<string, { code: number; other_reason: string; term: string; pretest: string }>;
 type RowDraft = Record<string, { reason: number | null; memo: string }>;
@@ -124,7 +127,7 @@ function Tabs({ tabs, active, onPick }: { tabs: ClaimTab[]; active: ClaimIndicat
           <div className="text-[12.5px] font-bold text-slate-800">{t.label}</div>
           <div className="text-[10.5px] font-semibold text-slate-500">
             소명 {t.total} · 반영 {t.counted}
-            {t.no_evidence > 0 ? ` · 증빙 없음 ${t.no_evidence}` : ""}
+            {t.no_evidence > 0 && <span className="text-amber-ink"> · 증빙 없음 {t.no_evidence}</span>}
           </div>
         </button>
       ))}
@@ -452,11 +455,16 @@ export default function ClaimsPage() {
             </div>
           }
         >
+          {screen.rows.some((r) => r.needs_evidence && (r.claim_status === "counted" || r.claim_status === "excluded_new")) && (
+            <div className="mb-2 text-[11px] font-medium text-slate-500">
+              &ldquo;{NEEDS_EVIDENCE}&rdquo;로 표시된 소명도 소명 후 값에 반영됩니다. 제출 전에 증빙을 첨부하세요.
+            </div>
+          )}
           {kind === "row" && (
             <div className="mb-2 text-[11px] font-medium text-slate-500">
               {active === "tuition"
                 ? "소명 전 값에서 빠진 등록금 행입니다. 학기 순(25-2 → 26-1)으로, 각 학기 안에서 소명자를 먼저 보여 줍니다. 사유 목록은 재단 답변 전 임시 목록입니다."
-                : "소명 전 값에 산입되지 않은 학생과 이수 행입니다. 입학 전 이수 · 사회통합프로그램 5단계 이상 · 조기적응프로그램은 교육시간(60분)과 평가 기간 검사를 건너뛰며, 증빙을 첨부해야 소명 후 값에 반영됩니다 (2026 편람 신규 42쪽, 모니터링 82쪽, 실태조사 111쪽)."}{" "}
+                : "소명 전 값에 산입되지 않은 학생과 이수 행입니다. 입학 전 이수 · 사회통합프로그램 5단계 이상 · 조기적응프로그램은 교육시간(60분)과 평가 기간 검사를 건너뜁니다 (2026 편람 신규 42쪽, 모니터링 82쪽, 실태조사 111쪽)."}{" "}
               사유와 메모는 명단 내려받기의 비고(소명자)에 들어갑니다. 양식을 다시 올리면 파일의 비고로 바뀝니다{active === "law_edu" ? " (이수 행이 없는 소명은 유지)" : ""}.
             </div>
           )}
@@ -607,6 +615,11 @@ export default function ClaimsPage() {
                       </td>
                       <td>
                         <Status row={r} selected={sel} noReason={kind === "row" && sel && !rd?.reason} />
+                        {sel && r.needs_evidence && (
+                          <div className="mt-0.5">
+                            <Pill tone="orange">{NEEDS_EVIDENCE}</Pill>
+                          </div>
+                        )}
                         {d && d.code === screen.pretest_code && below(d, r) && (
                           <div className="mt-0.5">
                             <Pill tone="amber">기준 미달</Pill>

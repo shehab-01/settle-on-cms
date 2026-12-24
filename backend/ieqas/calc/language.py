@@ -25,7 +25,8 @@ from ieqas.calc.common import (
     apply_rule,
     claims_summary,
     enrolled_on,
-    evidence_required,
+    evidence_rule,
+    EvidenceRule,
     levels,
     missing_value,
 )
@@ -60,7 +61,7 @@ CLAIM_OVER_CAP = "over_cap"  # 자체평가 상한 초과
 CLAIM_EXCLUDED_NEW = "excluded_new"  # 재학 ② 신입생 → 소명 후 분모에서 제외
 CLAIM_NOT_NEW = "not_new"  # 재학 ② but not a 신입생
 CLAIM_REQUIREMENT_NOT_MET = "requirement_not_met"  # 재학 ① 요건 미달
-CLAIM_NO_EVIDENCE = "no_evidence"  # 증빙 필수 설정에서 증빙 없음
+CLAIM_NO_EVIDENCE = "no_evidence"  # 증빙이 없으면 반영하지 않는 설정에서 증빙 없음
 CHECK_MET, CHECK_NOT_MET, CHECK_UNKNOWN = "met", "not_met", "unknown"
 _DIGITS = re.compile(r"\d+")
 
@@ -109,6 +110,7 @@ class LangStudentRow:
     notes: list[str] = field(default_factory=list)
     claim_status: str | None = None
     claim_evidence: bool = False
+    needs_evidence: bool = False  # 증빙 필요 (WO-R1)
     candidate: bool = False  # 재학: meets ① 일정기준 but has no 소명 yet
     pretest_score: Decimal | None = None  # 사전평가 점수 of the 소명 (WO-R4)
     pretest_min: Decimal | None = None  # what this student needs
@@ -380,7 +382,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
     ]
 
     chosen, claim_warnings = _claims(claims, members)
-    required = evidence_required(rules)
+    evidence = evidence_rule(rules, Indicator.LANG_NEW)
     country_code = int(rules.number("LANG_NEW_COUNTRY_CODE"))
     cap_code = int(rules.number("LANG_CAP_CODE"))
     cap_rule = rules.get("LANG_CAP")
@@ -397,7 +399,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
                 row.claim_status = CLAIM_ALREADY_MET
                 row.notes.append(f"이미 충족: 소명 코드 {claim.code} 미반영")
             continue
-        if claim is None or _blocked(row, claim, required):
+        if claim is None or _blocked(row, claim, evidence):
             continue
         if claim.code == cap_code:
             if capped >= cap:
@@ -411,7 +413,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
                 row.notes.append("영어권 소명이지만 학생 명단에 영어권 표시가 없습니다")
         else:
             row.counted_after = OTHER
-        _counted(row, claim)
+        _counted(row, claim, evidence)
 
     before = _value(Indicator.LANG_NEW, Stage.BEFORE, BEFORE_CATEGORIES[Indicator.LANG_NEW], rows,
                     lambda r: r.met_by, dens, rule)
@@ -450,7 +452,7 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
             row.met_by = COUNTRY
 
     chosen, claim_warnings = _claims(claims, members)
-    required = evidence_required(rules)
+    evidence = evidence_rule(rules, Indicator.LANG_ENROLLED)
     exclude_code = int(rules.number("LANG_ENR_EXCLUDE_NEW_CODE"))
     claim1 = _Claim1(ctx, scores, attendance or {}, basis) if rules.has("LANG_ENR_CLAIM1_CODE") else None
     for row in rows:
@@ -467,13 +469,12 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
         _pretest(row, claim, student, Indicator.LANG_ENROLLED, rules)
         if claim.code == exclude_code:
             if is_new_student(student, ctx):
-                if _blocked(row, claim, required):
+                if _blocked(row, claim, evidence):
                     row.counted_after = row.met_by
                     continue
                 row.in_after = False
                 row.claim_status = CLAIM_EXCLUDED_NEW
-                if not claim.has_evidence:
-                    row.notes.append(NOTE_NEEDS_EVIDENCE)
+                _mark_evidence(row, claim, evidence)
                 continue
             row.claim_status = CLAIM_NOT_NEW
             row.notes.append(f"신입생이 아니므로 코드 {exclude_code}(신입생 제외) 미반영")
@@ -484,7 +485,7 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
             row.claim_status = CLAIM_ALREADY_MET
             row.notes.append(f"이미 충족: 소명 코드 {claim.code} 미반영")
             continue
-        if _blocked(row, claim, required):
+        if _blocked(row, claim, evidence):
             continue
         if claim1 is not None and claim.code == claim1.code:
             result, reasons = claim1.check(student)
@@ -497,7 +498,7 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
             else:
                 row.notes.append(f"코드 {claim1.code} 요건 충족: {'; '.join(reasons)}")
         row.counted_after = OTHER
-        _counted(row, claim)
+        _counted(row, claim, evidence)
 
     def dens_of(selected: list[LangStudentRow]) -> dict[str, int]:
         return {col: sum(1 for r in selected if r.column == col) for col in COLUMNS}
@@ -549,25 +550,31 @@ def _pretest_warnings(rows: list[LangStudentRow]) -> list[str]:
     return [f"사전평가 점수가 기준에 못 미치는 소명이 {below}명 있습니다. 증빙을 확인하세요"] if below else []
 
 
-def _blocked(row: LangStudentRow, claim: LangClaimIn, required: bool) -> bool:
-    """True (and noted) when evidence is required but missing."""
-    if required and not claim.has_evidence:
+def _blocked(row: LangStudentRow, claim: LangClaimIn, evidence: EvidenceRule) -> bool:
+    """True (and noted) when the setting keeps a 소명 without 증빙 out."""
+    if evidence.blocks(claim.code, claim.has_evidence):
         row.claim_status = CLAIM_NO_EVIDENCE
+        row.needs_evidence = True
         row.notes.append(NOTE_NO_EVIDENCE_SKIPPED)
         return True
     return False
 
 
-def _counted(row: LangStudentRow, claim: LangClaimIn) -> None:
+def _counted(row: LangStudentRow, claim: LangClaimIn, evidence: EvidenceRule) -> None:
     row.claim_status = CLAIM_COUNTED
-    if not claim.has_evidence:
+    _mark_evidence(row, claim, evidence)
+
+
+def _mark_evidence(row: LangStudentRow, claim: LangClaimIn, evidence: EvidenceRule) -> None:
+    if evidence.missing(claim.code, claim.has_evidence):
+        row.needs_evidence = True
         row.notes.append(NOTE_NEEDS_EVIDENCE)
 
 
 def _summary(rows: list[LangStudentRow]) -> dict:
     with_claim = [r for r in rows if r.claim_code is not None]
     counted = [r for r in with_claim if r.claim_status in (CLAIM_COUNTED, CLAIM_EXCLUDED_NEW)]
-    return claims_summary(len(with_claim), len(counted), sum(1 for r in counted if not r.claim_evidence))
+    return claims_summary(len(with_claim), len(counted), sum(1 for r in with_claim if r.needs_evidence))
 
 
 class _Claim1:

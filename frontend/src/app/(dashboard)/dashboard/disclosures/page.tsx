@@ -30,7 +30,7 @@ import {
   type DisclosureCompareFull,
   type DisclosureImportRow,
   type DisclosureIndicator,
-  type SchoolNames,
+  type SchoolNames as SchoolNamesData,
   type StoredDisclosures,
 } from "@/lib/api/ieqas-inputs";
 import { useAuthStore } from "@/stores/auth-store";
@@ -124,7 +124,7 @@ function CompareTable({ compare }: { compare: DisclosureCompareFull }) {
             {entry.base_year ? <span className="ml-1 text-slate-400">({entry.base_year})</span> : null}
           </td>
           <td className="px-2.5 py-2 text-slate-400" colSpan={3}>
-            {entry.status === "missing" ? `${ind.form} 공시값을 엑셀 업로드에서 올리거나 아래에서 직접 입력하세요` : "이 학교 유형·트랙에는 대조하지 않습니다"}
+            {entry.status === "missing" ? `${ind.form} 공시값을 엑셀 업로드에서 올리세요. 파일이 없으면 아래 보조에서 직접 입력합니다` : "이 학교 유형·트랙에는 대조하지 않습니다"}
           </td>
           <td className="px-2.5 py-2">
             <Pill tone={STATUS[entry.status].tone}>{STATUS[entry.status].text}</Pill>
@@ -336,7 +336,34 @@ function MismatchCard({
   );
 }
 
-// ───────────── 직접 입력 ─────────────
+// ───────────── 보조: 직접 입력 · 학교명 별칭 ─────────────
+
+/** What is rarely needed (no file, or another school name in it), folded below the comparison (WO-R9). It stays
+ * mounted while folded, so nothing typed is lost. */
+function AssistArea({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <section className="mb-4 rounded-xl border border-dashed border-slate-200 px-5 py-3">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between gap-3 text-left">
+        <span className="text-[12px] font-medium text-slate-500">
+          <b className="mr-2 text-slate-600">보조</b>
+          공시값 직접 입력 · 학교명 별칭 (공시 파일이 없거나 파일의 학교명이 다를 때만 씁니다)
+        </span>
+        <span className="shrink-0 text-[11.5px] font-bold text-slate-500">{open ? "닫기" : "열기"}</span>
+      </button>
+      <div className={cn("mt-3 divide-y divide-slate-200", !open && "hidden")}>{children}</div>
+    </section>
+  );
+}
+
+function AssistBlock({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="py-4 first:pt-1">
+      <div className="mb-2 text-[12px] font-bold text-slate-700">{title}</div>
+      {children}
+    </div>
+  );
+}
 
 const LANG_FIELDS: [string, string][] = [
   ["enrolled", "유학생 수"],
@@ -362,7 +389,6 @@ function ManualEntry({
   hasGrad: boolean;
   onSaved: () => void;
 }) {
-  const [open, setOpen] = React.useState(false);
   const [indicator, setIndicator] = React.useState<DisclosureIndicator>("dropout");
   const [values, setValues] = React.useState<Record<string, string>>({});
   const [busy, setBusy] = React.useState(false);
@@ -439,76 +465,63 @@ function ManualEntry({
   }
 
   return (
-    <SectionCard
-      title="공시값 직접 입력"
-      className="mb-4"
-      action={
-        <button type="button" className={ghost} onClick={() => setOpen((v) => !v)}>
-          {open ? "닫기" : "열기"}
+    <AssistBlock title="공시값 직접 입력">
+      <div className="mb-3 text-[11.5px] font-medium text-slate-500">
+        공시 파일이 없을 때 공시값을 직접 입력합니다. 저장하면 이 지표의 공시값이 입력값으로 바뀝니다.
+      </div>
+      <div className="mb-3 flex gap-1.5">
+        {INDICATORS.map((ind) => (
+          <button
+            key={ind.key}
+            type="button"
+            onClick={() => setIndicator(ind.key)}
+            className={cn(
+              "rounded-md px-3 py-1 text-[12px] font-bold",
+              indicator === ind.key ? "bg-blue text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200",
+            )}
+          >
+            {ind.form} {ind.key === "dropout" ? "중도탈락" : "언어능력"}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          ["base_year", "기준연도"] as [string, string],
+          ["title_year", "공시 연도 (제목)"] as [string, string],
+          ...fields,
+        ].map(([key, label]) => (
+          <label key={key} className="flex flex-col gap-1 text-[11px] font-bold text-slate-500">
+            {label}
+            <input
+              className={cn(input, key.endsWith("year") ? "" : "bg-amber-lt text-right tabular-nums")}
+              inputMode="numeric"
+              value={values[key] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value.replace(/\D/g, "") }))}
+              disabled={busy}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="mt-3 flex items-center gap-2">
+        <button type="button" className={button} onClick={save} disabled={busy}>
+          {busy ? "저장 중…" : "저장"}
         </button>
-      }
-    >
-      {!open ? (
-        <div className="text-[11.5px] font-medium text-slate-500">
-          공시 파일이 없을 때 공시값을 직접 입력합니다. 저장하면 이 지표의 공시값이 입력값으로 바뀝니다.
-        </div>
-      ) : (
-        <>
-          <div className="mb-3 flex gap-1.5">
-            {INDICATORS.map((ind) => (
-              <button
-                key={ind.key}
-                type="button"
-                onClick={() => setIndicator(ind.key)}
-                className={cn(
-                  "rounded-md px-3 py-1 text-[12px] font-bold",
-                  indicator === ind.key ? "bg-blue text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200",
-                )}
-              >
-                {ind.form} {ind.key === "dropout" ? "중도탈락" : "언어능력"}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {[
-              ["base_year", "기준연도"] as [string, string],
-              ["title_year", "공시 연도 (제목)"] as [string, string],
-              ...fields,
-            ].map(([key, label]) => (
-              <label key={key} className="flex flex-col gap-1 text-[11px] font-bold text-slate-500">
-                {label}
-                <input
-                  className={cn(input, key.endsWith("year") ? "" : "bg-amber-lt text-right tabular-nums")}
-                  inputMode="numeric"
-                  value={values[key] ?? ""}
-                  onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value.replace(/\D/g, "") }))}
-                  disabled={busy}
-                />
-              </label>
-            ))}
-          </div>
-          <div className="mt-3 flex items-center gap-2">
-            <button type="button" className={button} onClick={save} disabled={busy}>
-              {busy ? "저장 중…" : "저장"}
-            </button>
-          </div>
-          <Message msg={msg} />
-        </>
-      )}
-    </SectionCard>
+      </div>
+      <Message msg={msg} />
+    </AssistBlock>
   );
 }
 
 // ───────────── 학교명 매핑 ─────────────
 
-function SchoolNamesCard() {
+function SchoolNames() {
   const canManage = useAuthStore((s) => s.canManageUsers);
-  const [names, setNames] = React.useState<SchoolNames | null>(null);
+  const [names, setNames] = React.useState<SchoolNamesData | null>(null);
   const [rows, setRows] = React.useState<{ alias: string; note: string }[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<Msg>(null);
 
-  const apply = (n: SchoolNames) => {
+  const apply = (n: SchoolNamesData) => {
     setNames(n);
     setRows(n.aliases.map((a) => ({ alias: a.alias, note: a.note ?? "" })));
   };
@@ -537,7 +550,7 @@ function SchoolNamesCard() {
   }
 
   return (
-    <SectionCard title="공시 파일의 학교명" className="mb-4">
+    <AssistBlock title="학교명 별칭">
       <div className="mb-2 text-[11.5px] font-medium text-slate-500">
         공시 파일은 학교명으로 찾습니다. 파일에 다른 이름(예: 캠퍼스명, 옛 이름)으로 있으면 별칭으로 등록하세요.
         {!canManage && " 별칭 변경은 학교 관리자만 할 수 있습니다."}
@@ -588,7 +601,7 @@ function SchoolNamesCard() {
         </div>
       )}
       <Message msg={msg} />
-    </SectionCard>
+    </AssistBlock>
   );
 }
 
@@ -647,15 +660,12 @@ export default function DisclosuresPage() {
               ))
             )}
           </SectionCard>
-          <ManualEntry
-            stored={stored}
-            compare={compare}
-            hasGrad={config?.school_type === "4YEAR"}
-            onSaved={load}
-          />
         </>
       )}
-      <SchoolNamesCard />
+      <AssistArea>
+        {compare && <ManualEntry stored={stored} compare={compare} hasGrad={config?.school_type === "4YEAR"} onSaved={load} />}
+        <SchoolNames />
+      </AssistArea>
     </>
   );
 }

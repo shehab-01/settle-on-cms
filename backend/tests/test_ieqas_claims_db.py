@@ -273,11 +273,14 @@ def test_row_claim_reasons(run_db) -> None:
             assert (await put("law_edu", {"student_no": "NOBODY", "key": "@none", "reason": 2})).status_code == 422
             saved = (await put("law_edu", {**new, "reason": 2})).json()
             mine = next(r for r in saved["rows"] if r["student_no"] == no)
-            assert mine["claim_status"] == "no_evidence" and saved["after"]["ratio"] == law["after"]["ratio"]
+            assert mine["claim_status"] == "counted" and mine["needs_evidence"]  # 증빙 필요, and it counts (WO-R1)
+            assert saved["after"]["numerator"] == law["after"]["numerator"] + 1 and saved["summary"]["no_evidence"] == 1
             await client.post("/ieqas/evidence", data={"indicator": "law_edu", "student_no": no},
                               files={"file": ("이수증.pdf", b"%PDF", "application/pdf")})
             counted = (await client.get("/ieqas/claims/law_edu")).json()
-            assert next(r for r in counted["rows"] if r["student_no"] == no)["claim_status"] == "counted"
+            mine = next(r for r in counted["rows"] if r["student_no"] == no)
+            assert mine["claim_status"] == "counted" and not mine["needs_evidence"]
+            assert counted["summary"]["no_evidence"] == 0
             assert counted["before"]["ratio"] == before
             assert counted["after"]["numerator"] == law["after"]["numerator"] + 1
             rows = (await client.get("/ieqas/indicators/law_edu")).json()["attendance"]

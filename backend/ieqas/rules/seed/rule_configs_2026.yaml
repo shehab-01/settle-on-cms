@@ -187,5 +187,12 @@ rules:
   - {mapping_key: "VERDICT.언어3조건", indicator: VERDICT_LANG_CONDITIONS, tracks: [new], school_types: ["*"], comparator: gte, value: 3, unit: 개, source: "편람 p.18~19", status: "확정(졸업요건 규정은 정성 입력, Phase 1-B)"}
 
   # ───────────── 소명 공통 (WO-08) ─────────────
-  # N: a 소명 counts in 소명 후 even without evidence and is flagged "증빙 필요". Y: only 소명 with evidence count.
-  - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], value_text: "N", source: "default 23 (01 보고서: 소명 증빙자료는 별도 파일로 제출)", status: "SettleOn 기본값"}
+  # Which 소명 유형 of each indicator need 증빙 (WO-R1): all, none, or their numbers ("1,2,3": the code of a 언어·중도탈락
+  # 소명, the 사유 of a 등록금·법령 소명). One that needs it and has none is marked "증빙 필요".
+  - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: lang_new, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
+  - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: lang_enrolled, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
+  - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: dropout, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
+  - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: tuition, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
+  - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: law_edu, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
+  # count: a 소명 marked "증빙 필요" still counts in 소명 후 (CEO's answer of 2026-12-24). skip: it does not until 증빙 is attached.
+  - {indicator: CLAIM_WITHOUT_EVIDENCE, tracks: ["*"], school_types: ["*"], value_text: "count", source: "WO-R1 (개정 7, 답변 (가))"}

@@ -25,7 +25,15 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from ieqas.calc import missing as gaps_mod
-from ieqas.calc.common import NOTE_NEEDS_EVIDENCE, apply_rule, claims_summary, evidence_required, levels, status_on
+from ieqas.calc.common import (
+    NOTE_NEEDS_EVIDENCE,
+    NOTE_NO_EVIDENCE_SKIPPED,
+    apply_rule,
+    claims_summary,
+    evidence_rule,
+    levels,
+    status_on,
+)
 from ieqas.calc.formulas import tuition_ratio
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
 from ieqas.core.decimal_utils import won_to_thousand
@@ -97,6 +105,7 @@ class TuitionRow:
     claim_reason: int | None = None
     claim_label: str | None = None
     claim_memo: str | None = None
+    needs_evidence: bool = False  # 증빙 필요 (WO-R1)
 
 
 @dataclass
@@ -114,7 +123,7 @@ def classify_records(
     semesters = rules.items("TUITION_SEMESTERS")
     basis = {s: rules.date("TUITION_BASIS_DATE", variant=ctx.tuition_basis_option, param=s) for s in semesters}
     pay_window = {s: rules.date("TUITION_PAY_WINDOW_START", param=s) for s in semesters}
-    required = evidence_required(rules)
+    evidence = evidence_rule(rules, Indicator.TUITION)
     accepted = set(rules.items("TUITION_SCHOLARSHIP_ACCEPTED"))
     waives = set(rules.items("TUITION_CLAIM_WAIVES"))
 
@@ -209,12 +218,14 @@ def classify_records(
         would_count = not hard and (not soft or waived)
         hard += gap_reasons
         eligible = not hard and not soft
-        blocked = rec.is_claim and required and not rec.claim_evidence
+        countable = eligible or (waived and not hard)
+        needs_evidence = rec.is_claim and countable and evidence.missing(rec.claim_reason, rec.claim_evidence)
+        blocked = needs_evidence and evidence.skip
         included_before = eligible and not rec.is_claim
-        included_after = (eligible or (waived and not hard)) and not blocked
+        included_after = countable and not blocked
         reasons = hard + soft
         if blocked:
-            reasons.append("소명자: 증빙이 없어 반영하지 않음 (증빙 필수 설정)")
+            reasons.append(NOTE_NO_EVIDENCE_SKIPPED)
         elif rec.is_claim:
             if included_after:
                 reasons.append("소명자: 소명 후 값에만 반영")
@@ -222,7 +233,7 @@ def classify_records(
                 reasons.append("소명자: 데이터 오류로 반영 불가")
             else:
                 reasons.append(f"소명자: 소명으로 인정하지 않는 사유 ({', '.join(locked)})")
-            if included_after and not rec.claim_evidence:
+            if needs_evidence:
                 warnings.append(NOTE_NEEDS_EVIDENCE)
         rows.append(
             TuitionRow(
@@ -243,6 +254,7 @@ def classify_records(
                 claim_reason=rec.claim_reason if rec.is_claim else None,
                 claim_label=claim_label(Indicator.TUITION, rec.claim_reason) if rec.is_claim else None,
                 claim_memo=rec.claim_memo if rec.is_claim else None,
+                needs_evidence=needs_evidence,
             )
         )
     return rows
@@ -334,7 +346,7 @@ def compute_tuition(
     claimed = {r.student_no: r for r in records if r.is_claim}
     counted = {row.student_no for row in rows if row.is_claim and row.included_after}
     after.detail["claims"] = claims_summary(len(claimed), len(counted),
-                                            sum(1 for no in counted if not claimed[no].claim_evidence))
+                                            len({row.student_no for row in rows if row.needs_evidence}))
     if status_override == ResultStatus.MISSING_INPUT:
         for v in (before, after):
             v.warnings.extend(missing)

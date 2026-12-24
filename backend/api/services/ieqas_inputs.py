@@ -290,7 +290,7 @@ async def read_disclosure(session: AsyncSession, tenant: Tenant, file_name: str,
     if not matched:
         near = sorted({r["school"] for r in parsed.rows if target[:2] and target[:2] in r["normalized"]})[:5]
         hint = f" 비슷한 이름: {', '.join(near)}" if near else ""
-        raise UploadError(f"파일에 '{school_name or tenant.name}' 행이 없습니다. 학교명 매핑을 확인하세요.{hint}")
+        raise UploadError(f"파일에 '{school_name or tenant.name}' 행이 없습니다. 공시 대조 화면 아래 '보조'의 학교명 별칭을 확인하세요.{hint}")
     fields = [f for f in matched[0] if f not in ("school", "normalized", "rate")]
     return DisclosureFile(parsed.kind, parsed.school_level, parsed.title_year, parsed.base_year,
                           {f: sum(r[f] or 0 for r in matched) for f in fields},

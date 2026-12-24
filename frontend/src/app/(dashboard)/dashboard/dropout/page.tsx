@@ -127,11 +127,8 @@ function checks(detail: IndicatorDetail<DropoutClaimRow>): Check[] {
       tone: "check",
       text: `공시 탈락 ${fmtInt(before.cells.dropped)}명, 소명 후 ${fmtInt(detail.after.cells.dropped)}명 (소명자 ${rows.length}명 중 ${counted}명 인정)`,
     });
-    for (const r of rows) {
-      if (r.code === 3 && !r.has_evidence) {
-        out.push({ tone: "check", text: `${detail.students?.[r.student_no]?.name || r.student_no}: 소명 내용이 기타라 증빙 필요` });
-      }
-    }
+    const evidence = detail.after.detail.claims?.no_evidence;
+    if (evidence) out.push({ tone: "check", text: `증빙 필요 ${evidence}명: 제출 전에 소명 입력에서 증빙을 첨부하세요` });
   }
   return [...out, ...warningChecks(detail.after).filter((c) => !c.text.startsWith("명단 재계산"))];
 }

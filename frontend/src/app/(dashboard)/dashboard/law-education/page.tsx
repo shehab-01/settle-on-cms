@@ -247,7 +247,7 @@ function Roster({ detail }: { detail: Detail }) {
           <Pill tone="red">인정 안 됨</Pill>
         ),
     },
-    { label: "사유", screenOnly: true, render: (r) => r.reasons.join(" · ") },
+    { label: "사유", screenOnly: true, render: (r) => [...r.reasons, ...(r.needs_evidence && r.counted_after ? ["증빙 필요: 제출 전 소명 증빙을 첨부하세요"] : [])].join(" · ") },
   ];
   return (
     <RosterTable
@@ -267,6 +267,13 @@ function checks(detail: Detail): Check[] {
   const out: Check[] = [];
   const duplicates = rows.filter((r) => r.reasons.some((x) => x.startsWith("중복"))).length;
   out.push({ tone: "ok", text: `참여 학생 중복 제거: ${duplicates}건이 다른 프로그램과 겹쳐 1명으로 계산` });
+  const claims = detail.after.detail.claims;
+  if (claims?.total) {
+    out.push({
+      tone: claims.no_evidence ? "check" : "ok",
+      text: `소명자 ${claims.total}명 중 ${claims.counted}명이 소명 후 값에 반영됨${claims.no_evidence ? ` · 증빙 필요 ${claims.no_evidence}명` : ""}`,
+    });
+  }
   const unknown = rows.filter((r) => r.reasons.includes("운영현황(양식 9)에 없는 프로그램")).length;
   out.push(
     unknown

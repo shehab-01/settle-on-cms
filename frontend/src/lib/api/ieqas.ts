@@ -166,6 +166,7 @@ export type LangRow = {
   notes: string[];
   claim_status: string | null;
   claim_evidence: boolean;
+  needs_evidence?: boolean;
   candidate: boolean;
 };
 
@@ -175,6 +176,7 @@ export type DropoutClaimRow = {
   term: string | null;
   counted: boolean;
   has_evidence: boolean;
+  needs_evidence?: boolean;
   notes: string[];
   other_reason: string | null;
 };
@@ -204,6 +206,8 @@ export type LawAttendance = {
   /** counted by its 소명 사유, not by the program */
   direct?: boolean;
   has_row?: boolean;
+  /** 증빙 필요 (WO-R1) */
+  needs_evidence?: boolean;
 } & RowClaimInfo;
 
 export type IndicatorDetail<Row = unknown> = {

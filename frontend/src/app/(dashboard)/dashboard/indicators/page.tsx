@@ -243,7 +243,7 @@ function Monitoring({
           entries={[
             { label: "핵심 충족", value: `${d.counts.good} / ${d.counts.of}` },
             { label: "공시 불일치", value: n(progress.mismatch), warn: !!progress.mismatch },
-            { label: "소명 대기", value: n(d.claims.pending), warn: !!d.claims.pending },
+            { label: "소명 증빙 필요", value: n(d.claims.pending), warn: !!d.claims.pending },
             { label: "미입력", value: n(progress.missing), warn: !!progress.missing },
             { label: "검토 값 불일치", value: n(progress.reviewMismatch), warn: progress.reviewMismatch > 0 },
           ]}
@@ -384,7 +384,7 @@ function Survey({
           entries={[
             { label: "부실", value: `${d.counts.poor} / ${d.counts.of}`, warn: d.counts.poor >= d.counts.threshold },
             { label: "미입력", value: n(missing), warn: !!missing },
-            { label: "소명 대기", value: n(d.claims.pending), warn: !!d.claims.pending },
+            { label: "소명 증빙 필요", value: n(d.claims.pending), warn: !!d.claims.pending },
           ]}
         />
       </div>

@@ -297,12 +297,13 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
             r = claim_rows.get(no)
             out_rows.append({**person(no), **claim_fields(no), "dropped_in_window": no in dropped,
                              "seq": listed.index(no) + 1 if r else None,
-                             "counted": bool(r and r.counted), "notes": list(r.notes) if r else [],
+                             "counted": bool(r and r.counted), "needs_evidence": bool(r and r.needs_evidence), "notes": list(r.notes) if r else [],
                              "claim_status": ("counted" if r.counted else "not_counted") if r else None})
     elif indicator == Indicator.TUITION:
         # 소명 candidates: rows the 소명 전 value leaves out, plus the rows already marked
         out_rows = [{**person(r.student_no), "row_no": r.row_no, "key": r.semester, "semester": r.semester, "seq": i,
                      "claimed": r.is_claim, "reason": r.claim_reason, "memo": r.claim_memo, "included_before": r.included_before, "counted": r.included_after,
+                     "needs_evidence": r.needs_evidence,
                      "notes": [*r.reasons, *r.warnings], "evidence": evidence.get(r.student_no, []),
                      "claim_status": ("counted" if r.included_after else "not_counted") if r.is_claim else None}
                     for i, r in enumerate(outcome.rows, 1) if r.is_claim or not r.included_before]
@@ -319,6 +320,7 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
                              "program_id": a.program_id, "completed": a.completed, "claimed": a.is_claim,
                              "reason": a.claim_reason, "memo": a.claim_memo,
                              "included_before": a.counted_before, "counted": a.counted_after,
+                             "needs_evidence": a.needs_evidence,
                              "notes": list(dict.fromkeys([*a.reasons, *([st["note"]] if st and st.get("note") else [])])),
                              "evidence": evidence.get(a.student_no, []),
                              "claim_status": st["status"] if st else None})

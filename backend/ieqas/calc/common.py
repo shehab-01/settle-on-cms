@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -74,16 +75,41 @@ def registered_on(student: StudentIn, day: date) -> bool:
     return status_on(student, day) in (EnrollmentStatus.ENROLLED, EnrollmentStatus.LEAVE)
 
 
-EVIDENCE_REQUIRED_YES = "Y"
+EVIDENCE_ALL, EVIDENCE_NONE = "all", "none"  # CLAIM_EVIDENCE_REQUIRED, or the 소명 유형 numbers that need 증빙
+EVIDENCE_SKIP = "skip"  # CLAIM_WITHOUT_EVIDENCE: "count" (default) or this
 NOTE_NEEDS_EVIDENCE = "증빙 필요: 제출 전 소명 증빙을 첨부하세요"
-NOTE_NO_EVIDENCE_SKIPPED = "증빙이 없어 반영하지 않음 (증빙 필수 설정)"
+NOTE_NO_EVIDENCE_SKIPPED = "증빙 필요: 증빙이 없어 반영하지 않음 (설정)"
 
 
-def evidence_required(rules: RuleSet) -> bool:
-    """Whether a 소명 counts only once it has evidence (rule CLAIM_EVIDENCE_REQUIRED, default N)."""
-    return rules.has("CLAIM_EVIDENCE_REQUIRED") and rules.text("CLAIM_EVIDENCE_REQUIRED") == EVIDENCE_REQUIRED_YES
+@dataclass(frozen=True)
+class EvidenceRule:
+    """What an indicator's 소명 need (WO-R1): a 소명 whose 유형 needs 증빙 and has none is marked "증빙 필요". It still
+    counts in 소명 후, unless the school setting skips it."""
+
+    types: frozenset[int] | None  # 소명 유형 (code / 사유) that need 증빙; None = every one
+    skip: bool
+
+    def missing(self, claim_type: int | None, has_evidence: bool) -> bool:
+        """A 소명 without a 사유 yet may turn out to need 증빙, so only the "none" setting frees it."""
+        if has_evidence or (self.types is not None and not self.types):
+            return False
+        return self.types is None or claim_type is None or claim_type in self.types
+
+    def blocks(self, claim_type: int | None, has_evidence: bool) -> bool:
+        return self.skip and self.missing(claim_type, has_evidence)
+
+
+def evidence_rule(rules: RuleSet, indicator: str) -> EvidenceRule:
+    types = None
+    if rules.has("CLAIM_EVIDENCE_REQUIRED", variant=indicator):
+        items = rules.items("CLAIM_EVIDENCE_REQUIRED", variant=indicator)
+        if items != [EVIDENCE_ALL]:
+            types = frozenset(int(i) for i in items if i != EVIDENCE_NONE)
+    skip = rules.has("CLAIM_WITHOUT_EVIDENCE") and rules.text("CLAIM_WITHOUT_EVIDENCE") == EVIDENCE_SKIP
+    return EvidenceRule(types, skip)
 
 
 def claims_summary(total: int, counted: int, no_evidence: int) -> dict:
-    """Kept in the 소명 후 detail of every indicator that takes 소명; the verdict adds up ``pending``."""
+    """Kept in the 소명 후 detail of every indicator that takes 소명; the verdict adds up ``pending``. ``no_evidence``:
+    소명 that count, or would, and still need 증빙 (0 is needed to close a year)."""
     return {"total": total, "counted": counted, "no_evidence": no_evidence, "pending": no_evidence}

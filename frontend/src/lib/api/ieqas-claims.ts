@@ -45,6 +45,8 @@ export type ClaimRow = {
   notes?: string[];
   claim_status?: string | null;
   counted?: boolean;
+  /** 증빙 필요: the 소명 유형 needs 증빙 and has none; it counts all the same (WO-R1) */
+  needs_evidence?: boolean;
   // code claims
   code?: number | null;
   other_reason?: string | null;

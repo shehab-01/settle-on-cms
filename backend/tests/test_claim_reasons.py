@@ -49,14 +49,23 @@ def test_the_three_reasons_count_without_a_form_7_row(reason) -> None:
 
 
 @pytest.mark.parametrize("reason", [1, 2, 3])
-def test_the_three_reasons_need_evidence_even_when_the_setting_does_not(reason) -> None:
-    out = compute_law_edu(students("A", "B"), SCHOOL, [LawAttendanceIn(1, "A", "P1", True),
-                                                       claim("B", reason, evidence=False)], ctx())
-    assert out.after.ratio == out.before.ratio == Decimal("50.00")
-    assert status(out, "B") == "no_evidence"
-    assert out.after.detail["claims"] == {"total": 1, "counted": 0, "no_evidence": 1, "pending": 1}
-    row = next(r for r in out.attendance if r.student_no == "B")
-    assert not row.counted_after and row.reasons[0].startswith("증빙 없음")
+def test_the_three_reasons_count_without_evidence_and_are_marked(reason) -> None:
+    """WO-R1: as 언어·중도탈락 do, unless the school setting skips a 소명 without 증빙."""
+    rows = [LawAttendanceIn(1, "A", "P1", True), claim("B", reason, evidence=False)]
+    out = compute_law_edu(students("A", "B"), SCHOOL, rows, ctx())
+    assert (out.before.ratio, out.after.ratio) == (Decimal("50.00"), Decimal("100.00"))
+    assert status(out, "B") == "counted" and out.after.detail["direct_claims"] == 1
+    assert out.after.detail["claims"] == {"total": 1, "counted": 1, "no_evidence": 1, "pending": 1}
+    assert [r.needs_evidence for r in out.attendance] == [False, True]
+
+    c = ctx()
+    rules = [replace(r, value_text="skip") if r.indicator == "CLAIM_WITHOUT_EVIDENCE" else r for r in c.rules.rules]
+    strict = compute_law_edu(students("A", "B"), SCHOOL, rows,
+                             replace(c, rules=replace(c.rules, rules=rules, _cache={})))
+    assert strict.after.ratio == Decimal("50.00") and status(strict, "B") == "no_evidence"
+    assert strict.after.detail["claims"] == {"total": 1, "counted": 0, "no_evidence": 1, "pending": 1}
+    row = next(r for r in strict.attendance if r.student_no == "B")
+    assert not row.counted_after and row.needs_evidence and row.reasons[0].startswith("증빙 필요")
 
 
 def test_before_admission_skips_minutes_and_window_but_not_completion_or_topic() -> None:

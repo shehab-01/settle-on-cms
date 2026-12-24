@@ -21,7 +21,7 @@ from ieqas.calc.common import (
     NOTE_NO_EVIDENCE_SKIPPED,
     apply_rule,
     claims_summary,
-    evidence_required,
+    evidence_rule,
     levels,
     registered_on,
 )
@@ -61,6 +61,7 @@ class DropoutClaimRow:
     has_evidence: bool
     notes: list[str] = field(default_factory=list)
     other_reason: str | None = None  # 기타사유 (C-1 소명자 명단)
+    needs_evidence: bool = False  # 증빙 필요 (WO-R1)
 
 
 @dataclass
@@ -82,7 +83,7 @@ def claim_rows(claims: list[DropoutClaimIn], students: dict[str, StudentIn], ill
     illegal_codes = {int(c) for c in rules.items("DROPOUT_CLAIM_ILLEGAL_CODES")}
     start = rules.date("DROPOUT_PERIOD", param="window_start")
     end = rules.date("DROPOUT_PERIOD", param="window_end")
-    required = evidence_required(rules)
+    evidence = evidence_rule(rules, Indicator.DROPOUT)
     rows: list[DropoutClaimRow] = []
     seen: set[str] = set()
     for c in claims:
@@ -98,13 +99,15 @@ def claim_rows(claims: list[DropoutClaimIn], students: dict[str, StudentIn], ill
             row.notes.append("불법체류 기록이 있는 학생은 2학기 미만 수료자 소명으로만 제외할 수 있습니다")
         elif student is not None and not dropped_in_window(student, start, end):
             row.notes.append(f"명단상 {start.isoformat()}~{end.isoformat()} 자퇴·제적 학생이 아닙니다")
-        elif required and not c.has_evidence:
+        elif evidence.blocks(c.code, c.has_evidence):
+            row.needs_evidence = True
             row.notes.append(NOTE_NO_EVIDENCE_SKIPPED)
         else:
             row.counted = True
             if student is None:
                 row.notes.append("학생 기본정보(양식 1)에 없는 학번: 공시 기준으로만 반영")
-            if not c.has_evidence:
+            if evidence.missing(c.code, c.has_evidence):
+                row.needs_evidence = True
                 row.notes.append(NOTE_NEEDS_EVIDENCE)
         seen.add(c.student_no)
     return sorted(rows, key=lambda r: r.term or "9999")  # C-1 명단 order (WO-V4): 25-1 → 25-2, no term last
@@ -134,7 +137,7 @@ def compute_dropout(disclosure: DropoutDisclosureIn | None, students: dict[str, 
     recount = roster_recount(students, ctx)
     rows = claim_rows(claims or [], students, illegal, ctx)
     counted = [r for r in rows if r.counted]
-    summary = claims_summary(len(rows), len(counted), sum(1 for r in counted if not r.has_evidence))
+    summary = claims_summary(len(rows), len(counted), sum(1 for r in rows if r.needs_evidence))
 
     def missing(stage: str) -> IndicatorValue:
         return IndicatorValue(Indicator.DROPOUT, stage, ResultStatus.MISSING_INPUT,
