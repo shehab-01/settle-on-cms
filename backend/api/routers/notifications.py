@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id
 from api.services.home import ieqas_counts
 from api.services.risk import compute_risk_map
+from api.services.years import on_roster
 from database import get_db
 from models import Tenant
 from models.domain import VisaRecord
@@ -50,6 +51,7 @@ async def list_notifications(
             .select_from(VisaRecord)
             .where(
                 VisaRecord.tenant_id == tenant_id,
+                on_roster(VisaRecord),
                 VisaRecord.expiry_date >= today,
                 VisaRecord.expiry_date <= today + timedelta(days=VISA_WINDOW_DAYS),
             )

@@ -32,6 +32,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base
 from models.mixins import CreatedAtMixin, TimestampMixin
+from models.years import YearScoped
 
 TEST_FAMILIES = (
     "TOPIK", "TOEFL_PBT", "TOEFL_CBT", "TOEFL_IBT", "IELTS", "CEFR", "TEPS", "NEW_TEPS",
@@ -55,7 +56,7 @@ def _course_type() -> Mapped[str]:
     return mapped_column(String(20), nullable=False, server_default=text("'degree'"))
 
 
-class LanguageScore(Base, CreatedAtMixin):
+class LanguageScore(Base, YearScoped, CreatedAtMixin):
     """Form (2) 공인언어능력: one row per test result (replaces topik_scores)."""
 
     __tablename__ = "language_scores"
@@ -73,8 +74,8 @@ class LanguageScore(Base, CreatedAtMixin):
     __table_args__ = (
         CheckConstraint(_in("test_family", TEST_FAMILIES), name="ck_language_scores_family"),
         ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
+            ["tenant_id", "student_no", "eval_year"],
+            ["students.tenant_id", "students.student_no", "students.eval_year"],
             ondelete="CASCADE",
             name="fk_language_scores_student",
         ),
@@ -82,7 +83,7 @@ class LanguageScore(Base, CreatedAtMixin):
     )
 
 
-class ExemptionRecord(Base, TimestampMixin):
+class ExemptionRecord(Base, YearScoped, TimestampMixin):
     """소명 (WO-08): 언어 신입 ①–⑩, 재학 ①–⑨ (U-07), 중도탈락 C-1 소명내용 1–3, and the 법령교육 소명 of a
     student without a form (7) row (WO-V3: code = 소명 사유, other_reason = 메모).
 
@@ -115,7 +116,7 @@ class ExemptionRecord(Base, TimestampMixin):
     )
 
 
-class ClaimEvidenceFile(Base, TimestampMixin):
+class ClaimEvidenceFile(Base, YearScoped, TimestampMixin):
     """A 소명 증빙 file, attached to one student's 소명 for one indicator. Kept when the 소명
     rows are replaced. (Not the 증빙자료 관리대장 checklist — that is ``evidence_items``.)
     """
@@ -146,7 +147,7 @@ class ClaimEvidenceFile(Base, TimestampMixin):
     )
 
 
-class DomesticTuitionInput(Base, TimestampMixin):
+class DomesticTuitionInput(Base, YearScoped, TimestampMixin):
     """Form (10): 내국인 학부 ④ 학생 수, ⑤ 등록금 총액, ⑥ 장학금 총액 per semester, in won."""
 
     __tablename__ = "domestic_tuition_inputs"
@@ -160,7 +161,7 @@ class DomesticTuitionInput(Base, TimestampMixin):
     scholarship_total: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     __table_args__ = (
-        UniqueConstraint("tenant_id", "course_type", "semester", name="uq_domestic_tuition_semester"),
+        UniqueConstraint("tenant_id", "course_type", "semester", "eval_year", name="uq_domestic_tuition_semester"),
         CheckConstraint(
             "student_count >= 0 AND tuition_total >= 0 AND scholarship_total >= 0",
             name="ck_domestic_tuition_nonneg",
@@ -184,7 +185,7 @@ class DeptFieldMap(Base, TimestampMixin):
     )
 
 
-class DisclosureValue(Base, TimestampMixin):
+class DisclosureValue(Base, YearScoped, TimestampMixin):
     """대학알리미 공시 values per indicator and base year, summed to school level.
 
     lang_enrolled (4-바-1): 학위과정 (degree) / 학위과정(대학원) (grad) columns.
@@ -217,13 +218,13 @@ class DisclosureValue(Base, TimestampMixin):
     source_file: Mapped[str | None] = mapped_column(String(300))
 
     __table_args__ = (
-        UniqueConstraint("tenant_id", "course_type", "indicator", "base_year", name="uq_disclosure_value"),
+        UniqueConstraint("tenant_id", "course_type", "indicator", "base_year", "eval_year", name="uq_disclosure_value"),
         CheckConstraint(_in("indicator", ("lang_enrolled", "dropout")), name="ck_disclosure_indicator"),
         CheckConstraint(_in("source", ("manual", "import")), name="ck_disclosure_source"),
     )
 
 
-class DisclosureEvidenceFile(Base, TimestampMixin):
+class DisclosureEvidenceFile(Base, YearScoped, TimestampMixin):
     """A file attached to the 불일치 소명 of one 공시 indicator and base year (WO-09). The 사유 is
     ``DisclosureValue.mismatch_reason``; keyed by (indicator, base_year) so a re-imported 공시 file keeps it.
     """
@@ -251,7 +252,7 @@ class DisclosureEvidenceFile(Base, TimestampMixin):
     )
 
 
-class DisclosureImport(Base, CreatedAtMixin):
+class DisclosureImport(Base, YearScoped, CreatedAtMixin):
     """One imported 대학알리미 file and the rows matched to this school."""
 
     __tablename__ = "disclosure_imports"
@@ -417,3 +418,18 @@ class TenantBackup(Base, CreatedAtMixin):
         CheckConstraint(_in("reason", ("reset",)), name="ck_tenant_backup_reason"),
         Index("ix_tenant_backups_tenant", "tenant_id", "created_at"),
     )
+
+
+class TenantYear(Base, TimestampMixin):
+    """The 신청 트랙, 기준일 and 규모 values of a year the school is not working on now (WO-Y2, migration 0036).
+    The current year's values are on ``tenants``; ``api/services/years.py`` moves them. A row of the current year is
+    what it held when the school last left it."""
+
+    __tablename__ = "tenant_years"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    eval_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    settings: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+    __table_args__ = (UniqueConstraint("tenant_id", "eval_year", name="uq_tenant_year"),)

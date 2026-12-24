@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from api.config import DEFAULT_EVAL_YEAR  # noqa: E402
 from models.domain import Student, TopikScore
 from models.foundation import Tenant
 
@@ -59,7 +60,7 @@ async def seed(session) -> dict:
             level = meet_lvl if i < meet else below_lvl
             student_rows.append(
                 dict(
-                    tenant_id=tenant_id, student_no=sno,
+                    tenant_id=tenant_id, eval_year=DEFAULT_EVAL_YEAR, student_no=sno,
                     name=f"{at[:3]} {i:02d}", nationality=_NATIONS[i % len(_NATIONS)],
                     department="경영학과", degree_program="UNDERGRAD",
                     academic_status="ENROLLED", visa_type="D-2",
@@ -67,7 +68,7 @@ async def seed(session) -> dict:
             )
             topik_rows.append(
                 dict(
-                    tenant_id=tenant_id, student_no=sno, applicant_type=at,
+                    tenant_id=tenant_id, eval_year=DEFAULT_EVAL_YEAR, student_no=sno, applicant_type=at,
                     topik_level=level, test_type="TOPIK",
                 )
             )

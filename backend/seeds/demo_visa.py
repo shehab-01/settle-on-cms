@@ -32,6 +32,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from api.config import DEFAULT_EVAL_YEAR  # noqa: E402
 from models.domain import Student, VisaChangeRequest, VisaRecord
 from models.foundation import Tenant
 
@@ -90,7 +91,7 @@ def _async_psycopg_url() -> str:
 
 
 async def _upsert_student(session, tenant_id, s: dict) -> None:
-    st = pg_insert(Student).values(tenant_id=tenant_id, academic_status="ENROLLED", **s)
+    st = pg_insert(Student).values(tenant_id=tenant_id, eval_year=DEFAULT_EVAL_YEAR, academic_status="ENROLLED", **s)
     st = st.on_conflict_do_update(
         constraint="uq_students_tenant_no",
         set_={

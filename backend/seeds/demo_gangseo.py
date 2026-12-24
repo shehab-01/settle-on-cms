@@ -29,6 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from api.config import DEFAULT_EVAL_YEAR  # noqa: E402
 from models.domain import IllegalStayConfirmation, Student
 from models.foundation import Tenant
 
@@ -111,7 +112,7 @@ async def seed(session) -> tuple[str, int, int]:
 
     # 2) Students (upsert on tenant_id + student_no).
     for s in STUDENTS:
-        st = pg_insert(Student).values(tenant_id=tenant_id, academic_status="ENROLLED", **s)
+        st = pg_insert(Student).values(tenant_id=tenant_id, eval_year=DEFAULT_EVAL_YEAR, academic_status="ENROLLED", **s)
         st = st.on_conflict_do_update(
             constraint="uq_students_tenant_no",
             set_={
@@ -128,7 +129,7 @@ async def seed(session) -> tuple[str, int, int]:
 
     # 3) Confirmations (upsert on tenant_id + student_no).
     for c in CONFIRMATIONS:
-        cf = pg_insert(IllegalStayConfirmation).values(tenant_id=tenant_id, **c)
+        cf = pg_insert(IllegalStayConfirmation).values(tenant_id=tenant_id, eval_year=DEFAULT_EVAL_YEAR, **c)
         cf = cf.on_conflict_do_update(
             constraint="uq_illegal_conf_tenant_student",
             set_={

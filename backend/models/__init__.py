@@ -30,6 +30,7 @@ from models.ieqas import (
     ReviewValue,
     RuleConfig,
     SchoolNameMap,
+    TenantYear,
     VerdictResult,
 )
 from models.operations import (
@@ -97,5 +98,6 @@ __all__ = [
     "SchoolNameMap",
     "RuleConfig",
     "ReviewValue",
+    "TenantYear",
     "VerdictResult",
 ]

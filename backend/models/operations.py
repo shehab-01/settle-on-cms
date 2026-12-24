@@ -24,9 +24,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base
 from models.mixins import CreatedAtMixin, TimestampMixin
+from models.years import YearScoped
 
 
-class UploadBatch(Base, CreatedAtMixin):
+class UploadBatch(Base, YearScoped, CreatedAtMixin):
     __tablename__ = "upload_batches"
 
     id: Mapped[uuid.UUID] = mapped_column(

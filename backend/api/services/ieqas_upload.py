@@ -490,7 +490,8 @@ async def _linked_records(session: AsyncSession, tenant: Tenant, gone: set[str])
             continue
         for i in range(0, len(nos), 5000):
             total += await session.scalar(select(func.count()).select_from(table).where(
-                table.c.tenant_id == tenant.id, table.c.student_no.in_(nos[i:i + 5000])))
+                table.c.tenant_id == tenant.id, table.c.eval_year == tenant.eval_year,
+                table.c.student_no.in_(nos[i:i + 5000])))
     return total
 
 
@@ -520,7 +521,7 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
         r["summary"] = (f"기존 학생 {existing}명이 이 파일의 {incoming}명으로 바뀝니다 "
                         f"(새로 추가 {a.preview['insert']} · 갱신 {a.preview['update']} · 삭제 {r['deleted']})")
         if r["deleted"]:
-            linked = f" (그 학생의 비자·상담·등록금 등 기록 {r['linked_records']}건 포함)" if r["linked_records"] else ""
+            linked = f" (그 학생의 등록금·언어성적 등 기록 {r['linked_records']}건 포함)" if r["linked_records"] else ""
             warnings.append(f"파일에 없는 학생 {r['deleted']}명이 삭제됩니다{linked}")
     elif existing and r["kind"] == "language":
         old_claims, new_claims = r["existing_claims"], r["incoming_claims"]
@@ -741,7 +742,7 @@ def _from_core(mapping, value):
 
 def _models(form: OfficialForm, tenant: Tenant, rows: list[RowCheck]) -> list[dict]:
     """Table rows (as insert values) for every valid row of the file."""
-    t = {"tenant_id": tenant.id}
+    t = {"tenant_id": tenant.id, "eval_year": tenant.eval_year}
     tc = {**t, "course_type": tenant.course_type}
     out: list[dict] = []
     for r in rows:
@@ -838,7 +839,8 @@ async def _insert(session: AsyncSession, values: list[dict]) -> None:
 
 def _student_row(tenant: Tenant, v: dict, extra: list[str] | tuple[str, ...]) -> dict:
     row = {
-        "tenant_id": tenant.id, "course_type": tenant.course_type, "student_no": v["student_no"], "name": v["name"],
+        "tenant_id": tenant.id, "eval_year": tenant.eval_year, "course_type": tenant.course_type,
+        "student_no": v["student_no"], "name": v["name"],
         "name_en": v.get("name_en"), "nationality": v.get("nationality"), "nationality_code": v.get("nationality_code"),
         "department": v.get("department"), "field_group": v.get("field_group"),
         "degree_program": _from_core(vocab.DEGREE_PROGRAM, v.get("program_level")),
@@ -884,7 +886,7 @@ async def _apply_students(session: AsyncSession, tenant: Tenant, a: Analysis) ->
     for i in range(0, len(rows), INSERT_CHUNK):
         chunk = rows[i:i + INSERT_CHUNK]
         stmt = pg_insert(Student).values(chunk)
-        update_cols = [k for k in chunk[0] if k not in ("tenant_id", "student_no")]
+        update_cols = [k for k in chunk[0] if k not in ("tenant_id", "eval_year", "student_no")]
         await session.execute(stmt.on_conflict_do_update(
             constraint="uq_students_tenant_no",
             set_={**{k: getattr(stmt.excluded, k) for k in update_cols}, "updated_at": func.now()}))

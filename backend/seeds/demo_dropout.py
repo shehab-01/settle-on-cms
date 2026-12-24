@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from api.config import DEFAULT_EVAL_YEAR  # noqa: E402
 from models.domain import DropoutRecord, Student
 from models.foundation import Tenant
 
@@ -54,7 +55,7 @@ async def seed(session) -> int:
         # student master (status reflects the dropout)
         status = "EXPELLED" if _TYPES[i % 3] == "제적" else "LEAVE"
         st = pg_insert(Student).values(
-            tenant_id=tenant_id,
+            tenant_id=tenant_id, eval_year=DEFAULT_EVAL_YEAR,
             student_no=sno,
             name=f"Dropout {i + 1:02d}",
             nationality=_NATIONS[i % len(_NATIONS)],
@@ -71,7 +72,7 @@ async def seed(session) -> int:
 
         # dropout record
         dr = pg_insert(DropoutRecord).values(
-            tenant_id=tenant_id,
+            tenant_id=tenant_id, eval_year=DEFAULT_EVAL_YEAR,
             student_no=sno,
             dropout_date=date(2025, 9, 1) + _days(i),
             dropout_type=_TYPES[i % 3],

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services.ieqas_recalc import compute
 from api.services.risk import compute_risk_map
+from api.services.years import on_roster
 from ieqas.domain import Indicator, Judgment
 from models import Tenant
 from models.domain import LawEducationSession, VisaChangeRequest, VisaRecord
@@ -56,6 +57,7 @@ async def _todo_counts(session: AsyncSession, *, tenant: Tenant, eval_year: int)
             .where(
                 and_(
                     VisaRecord.tenant_id == tenant_id,
+                    on_roster(VisaRecord),
                     VisaRecord.expiry_date >= today,
                     VisaRecord.expiry_date <= today + timedelta(days=VISA_EXPIRE_SOON_DAYS),
                 )
@@ -235,6 +237,7 @@ async def collect_timeline(
             select(VisaRecord.appointment_at, func.count())
             .where(
                 VisaRecord.tenant_id == tenant_id,
+                on_roster(VisaRecord),
                 VisaRecord.appointment_at >= start,
                 VisaRecord.appointment_at <= end,
             )
@@ -250,6 +253,7 @@ async def collect_timeline(
             select(VisaChangeRequest.planned_date, func.count())
             .where(
                 VisaChangeRequest.tenant_id == tenant_id,
+                on_roster(VisaChangeRequest),
                 VisaChangeRequest.planned_date >= start,
                 VisaChangeRequest.planned_date <= end,
                 VisaChangeRequest.status.in_(["PREPARING", "SUBMITTED"]),
@@ -281,6 +285,7 @@ async def collect_timeline(
             select(VisaRecord.expiry_date, func.count())
             .where(
                 VisaRecord.tenant_id == tenant_id,
+                on_roster(VisaRecord),
                 VisaRecord.expiry_date >= start,
                 VisaRecord.expiry_date <= end,
             )

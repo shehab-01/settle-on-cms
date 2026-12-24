@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.config import tenant_eval_year
 from api.deps import get_current_tenant_id, require_active
 from api.services.risk import compute_risk_map
 from api.services.rule_engine import resolve_threshold
@@ -34,7 +35,6 @@ from models.foundation import AuditLog, Tenant, User
 
 router = APIRouter(prefix="/students", tags=["students"])
 
-EVAL_YEAR = 2026
 NO_COUNSEL = "상담 이력 없음"
 NO_LOGIN = "–"
 
@@ -92,7 +92,7 @@ async def get_students_list(
         ).all()
     }
 
-    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
+    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=await tenant_eval_year(session, tenant_id))
 
     rows: list[StudentListRow] = []
     for s in students:
@@ -150,7 +150,7 @@ async def search_students(
             .limit(8)
         )
     ).scalars().all()
-    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
+    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=await tenant_eval_year(session, tenant_id))
     return [
         StudentSearchHit(
             id=s.student_no,
@@ -182,7 +182,7 @@ async def get_risk_top5(
             select(Student).where(Student.tenant_id == tenant_id)
         )
     ).scalars().all()
-    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
+    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=await tenant_eval_year(session, tenant_id))
 
     scored = []
     for s in students:
@@ -218,7 +218,7 @@ async def get_student_risk(
     if student is None:
         raise HTTPException(status_code=404, detail=f"student {student_no} not found")
 
-    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
+    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=await tenant_eval_year(session, tenant_id))
     r = risk.get(student_no)
     return StudentRisk(
         id=student_no,
@@ -311,7 +311,7 @@ async def get_student_profile(
         )
     ).scalars().all()
 
-    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
+    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=await tenant_eval_year(session, tenant_id))
     r = risk.get(student_no)
     score = r.score if r else 0
 
@@ -348,7 +348,7 @@ async def get_student_profile(
                 cert=tenant.certification_status,
                 school=tenant.school_type,
                 count=tenant.enrollment_count,
-                eval_year=EVAL_YEAR,
+                eval_year=await tenant_eval_year(session, tenant_id),
                 applicant_type=topik.applicant_type,
             )
             if row is not None and row.required_grade:
@@ -453,7 +453,7 @@ async def get_student_detail(
     if s is None:
         raise HTTPException(status_code=404, detail=f"student {student_no} not found")
 
-    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=EVAL_YEAR)
+    risk = await compute_risk_map(session, tenant_id=tenant_id, eval_year=await tenant_eval_year(session, tenant_id))
     r = risk.get(student_no)
 
     visa = await _rows(session, VisaRecord, tenant_id, student_no, VisaRecord.expiry_date.desc())

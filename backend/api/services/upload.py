@@ -34,9 +34,11 @@ from models.domain import (
 )
 from api.services.ieqas_recalc import recalculate_quietly
 from api.timefmt import kst_text, now_utc
+from api.config import tenant_eval_year
 from ieqas.uploads.reader import describe_columns
 from models.foundation import AuditLog
 from models.operations import UploadBatch, UploadMappingProfile
+from models.years import YearScoped
 
 MAX_ROWS = 20000
 MAX_ERRORS_RETURNED = 100
@@ -364,12 +366,15 @@ async def commit_records(
     actor_user_id=None,
 ) -> dict:
     model = _TARGET_MODEL[spec.target]
+    scope = {"tenant_id": tenant_id}
+    if issubclass(model, YearScoped):
+        scope["eval_year"] = await tenant_eval_year(session, tenant_id)
     non_key_fields = [c.field for c in spec.columns if c.field != spec.key]
 
     for rec in analysis.valid_records:
-        values = {"tenant_id": tenant_id, **rec}
+        values = {**scope, **rec}
         set_fields = [f for f in non_key_fields if f in rec]
-        conflict_key = ["tenant_id", spec.key]  # (tenant_id, student_no|session_no)
+        conflict_key = [*scope, spec.key]  # (tenant_id, eval_year unless 비자, student_no|session_no)
         stmt = pg_insert(model).values(**values)
         if set_fields:
             stmt = stmt.on_conflict_do_update(

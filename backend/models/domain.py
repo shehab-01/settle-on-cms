@@ -30,9 +30,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base
 from models.mixins import CreatedAtMixin, TimestampMixin
+from models.years import YearScoped
 
 
-class Student(Base, TimestampMixin):
+class Student(Base, YearScoped, TimestampMixin):
     __tablename__ = "students"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -101,13 +102,13 @@ class Student(Base, TimestampMixin):
             "admission_term IS NULL OR admission_term ~ '^[0-9]{4}-[12]$'",
             name="ck_students_admission_term",
         ),
-        UniqueConstraint("tenant_id", "student_no", name="uq_students_tenant_no"),
+        UniqueConstraint("tenant_id", "student_no", "eval_year", name="uq_students_tenant_no"),
         Index("ix_students_tenant", "tenant_id"),
         Index("ix_students_tenant_status", "tenant_id", "academic_status"),
     )
 
 
-class IllegalStayConfirmation(Base, CreatedAtMixin):
+class IllegalStayConfirmation(Base, YearScoped, CreatedAtMixin):
     __tablename__ = "illegal_stay_confirmations"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -132,11 +133,11 @@ class IllegalStayConfirmation(Base, CreatedAtMixin):
 
     __table_args__ = (
         UniqueConstraint(
-            "tenant_id", "student_no", name="uq_illegal_conf_tenant_student"
+            "tenant_id", "student_no", "eval_year", name="uq_illegal_conf_tenant_student"
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
+            ["tenant_id", "student_no", "eval_year"],
+            ["students.tenant_id", "students.student_no", "students.eval_year"],
             ondelete="CASCADE",
             name="fk_illegal_conf_student",
         ),
@@ -169,12 +170,6 @@ class VisaRecord(Base, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "student_no", name="uq_visa_tenant_student"),
-        ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
-            ondelete="CASCADE",
-            name="fk_visa_student",
-        ),
         Index("ix_visa_tenant", "tenant_id"),
         Index("ix_visa_tenant_expiry", "tenant_id", "expiry_date"),
     )
@@ -208,18 +203,12 @@ class VisaChangeRequest(Base, TimestampMixin):
             "status IN ('PREPARING','SUBMITTED','APPROVED','REJECTED')",
             name="ck_visa_change_status",
         ),
-        ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
-            ondelete="CASCADE",
-            name="fk_visa_change_student",
-        ),
         Index("ix_visa_change_tenant", "tenant_id"),
         Index("ix_visa_change_tenant_date", "tenant_id", "planned_date"),
     )
 
 
-class DropoutRecord(Base, CreatedAtMixin):
+class DropoutRecord(Base, YearScoped, CreatedAtMixin):
     __tablename__ = "dropout_records"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -235,11 +224,11 @@ class DropoutRecord(Base, CreatedAtMixin):
 
     __table_args__ = (
         UniqueConstraint(
-            "tenant_id", "student_no", name="uq_dropout_tenant_student"
+            "tenant_id", "student_no", "eval_year", name="uq_dropout_tenant_student"
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
+            ["tenant_id", "student_no", "eval_year"],
+            ["students.tenant_id", "students.student_no", "students.eval_year"],
             ondelete="CASCADE",
             name="fk_dropout_student",
         ),
@@ -248,7 +237,7 @@ class DropoutRecord(Base, CreatedAtMixin):
     )
 
 
-class LawEducationCompletion(Base, CreatedAtMixin):
+class LawEducationCompletion(Base, YearScoped, CreatedAtMixin):
     __tablename__ = "law_education_completions"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -279,12 +268,12 @@ class LawEducationCompletion(Base, CreatedAtMixin):
     __table_args__ = (
         # one row per student per 프로그램ID (form 7)
         UniqueConstraint(
-            "tenant_id", "student_no", "session_no", name="uq_lawedu_tenant_student_session",
+            "tenant_id", "student_no", "session_no", "eval_year", name="uq_lawedu_tenant_student_session",
             postgresql_nulls_not_distinct=True,
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
+            ["tenant_id", "student_no", "eval_year"],
+            ["students.tenant_id", "students.student_no", "students.eval_year"],
             ondelete="CASCADE",
             name="fk_lawedu_student",
         ),
@@ -293,7 +282,7 @@ class LawEducationCompletion(Base, CreatedAtMixin):
     )
 
 
-class LawEducationSession(Base, CreatedAtMixin):
+class LawEducationSession(Base, YearScoped, CreatedAtMixin):
     """한국법령교육 운영현황 (official sheet 03) — one row per training 차수 (session).
     A session only makes its completions count if it covered the mandatory topics.
     """
@@ -321,14 +310,14 @@ class LawEducationSession(Base, CreatedAtMixin):
 
     __table_args__ = (
         UniqueConstraint(
-            "tenant_id", "session_no", name="uq_lawsession_tenant_session"
+            "tenant_id", "session_no", "eval_year", name="uq_lawsession_tenant_session"
         ),
         CheckConstraint("minutes > 0", name="ck_lawsession_minutes_pos"),
         Index("ix_lawsession_tenant", "tenant_id"),
     )
 
 
-class TuitionRecord(Base, CreatedAtMixin):
+class TuitionRecord(Base, YearScoped, CreatedAtMixin):
     __tablename__ = "tuition_records"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -379,13 +368,13 @@ class TuitionRecord(Base, CreatedAtMixin):
     __table_args__ = (
         # one row per student per semester (form 6); a row without 학기 stays one per student
         UniqueConstraint(
-            "tenant_id", "student_no", "semester", name="uq_tuition_tenant_student_semester",
+            "tenant_id", "student_no", "semester", "eval_year", name="uq_tuition_tenant_student_semester",
             postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint("billed_amount >= 0", name="ck_tuition_billed_nonneg"),
         ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
+            ["tenant_id", "student_no", "eval_year"],
+            ["students.tenant_id", "students.student_no", "students.eval_year"],
             ondelete="CASCADE",
             name="fk_tuition_student",
         ),
@@ -393,7 +382,7 @@ class TuitionRecord(Base, CreatedAtMixin):
     )
 
 
-class TopikScore(Base, CreatedAtMixin):
+class TopikScore(Base, YearScoped, CreatedAtMixin):
     __tablename__ = "topik_scores"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -418,10 +407,10 @@ class TopikScore(Base, CreatedAtMixin):
         CheckConstraint(
             "applicant_type IN ('NEW','ENROLLED')", name="ck_topik_applicant_type"
         ),
-        UniqueConstraint("tenant_id", "student_no", name="uq_topik_tenant_student"),
+        UniqueConstraint("tenant_id", "student_no", "eval_year", name="uq_topik_tenant_student"),
         ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
+            ["tenant_id", "student_no", "eval_year"],
+            ["students.tenant_id", "students.student_no", "students.eval_year"],
             ondelete="CASCADE",
             name="fk_topik_student",
         ),
@@ -430,7 +419,7 @@ class TopikScore(Base, CreatedAtMixin):
     )
 
 
-class AttendanceRecord(Base, CreatedAtMixin):
+class AttendanceRecord(Base, YearScoped, CreatedAtMixin):
     __tablename__ = "attendance_records"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -449,11 +438,11 @@ class AttendanceRecord(Base, CreatedAtMixin):
 
     __table_args__ = (
         UniqueConstraint(
-            "tenant_id", "student_no", name="uq_attendance_tenant_student"
+            "tenant_id", "student_no", "eval_year", name="uq_attendance_tenant_student"
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
+            ["tenant_id", "student_no", "eval_year"],
+            ["students.tenant_id", "students.student_no", "students.eval_year"],
             ondelete="CASCADE",
             name="fk_attendance_student",
         ),
@@ -481,12 +470,6 @@ class CounselingRecord(Base, CreatedAtMixin):
     counselor: Mapped[str | None] = mapped_column(String(100))
 
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["tenant_id", "student_no"],
-            ["students.tenant_id", "students.student_no"],
-            ondelete="CASCADE",
-            name="fk_counsel_student",
-        ),
         Index("ix_counsel_tenant", "tenant_id"),
         Index("ix_counsel_tenant_student", "tenant_id", "student_no"),
     )

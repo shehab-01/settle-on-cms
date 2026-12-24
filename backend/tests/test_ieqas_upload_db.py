@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 
 from api.services import ieqas_upload as up
 from models import (
+    AttendanceRecord,
     ExemptionRecord,
     LanguageScore,
     LawEducationCompletion,
@@ -68,15 +69,16 @@ def test_form1_applies_in_place_and_keeps_cms_records(run_db) -> None:
         await add_students(session, tenant, "A1", "B1", email="kept@example.com")
         for no in ("A1", "B1"):
             session.add(VisaRecord(tenant_id=tenant.id, student_no=no, expiry_date=date(2027, 1, 1)))
+            session.add(AttendanceRecord(tenant_id=tenant.id, student_no=no, attendance_rate=90))
         await session.flush()
         a_id = await session.scalar(select(Student.id).where(Student.tenant_id == tenant.id, Student.student_no == "A1"))
 
         content = book(STUDENT_HEADERS, [student_row("A1", "새이름"), student_row("C1", "신입생")])
         a = await analyze(session, tenant, "student-info", content)
         assert a.preview == {"insert": 1, "update": 1, "delete": 1}
-        # WO-U1: the deletion (with B1's visa record) is a warning that must be acknowledged
+        # WO-U1: the deletion (with B1's attendance record) is a warning that must be acknowledged
         assert a.replace["summary"] == "기존 학생 2명이 이 파일의 2명으로 바뀝니다 (새로 추가 1 · 갱신 1 · 삭제 1)"
-        assert a.replace["warnings"] == ["파일에 없는 학생 1명이 삭제됩니다 (그 학생의 비자·상담·등록금 등 기록 1건 포함)"]
+        assert a.replace["warnings"] == ["파일에 없는 학생 1명이 삭제됩니다 (그 학생의 등록금·언어성적 등 기록 1건 포함)"]
         with pytest.raises(up.NeedsAcknowledgement):
             await up.commit(session, tenant, a, uploader="담당자")
 
@@ -87,7 +89,8 @@ def test_form1_applies_in_place_and_keeps_cms_records(run_db) -> None:
         assert set(students) == {"A1", "C1"}
         a1 = students["A1"]
         assert (a1.id, a1.name, a1.email) == (a_id, "새이름", "kept@example.com")  # e-mail column not in the file
-        assert await count(session, VisaRecord, VisaRecord.tenant_id == tenant.id) == 1  # B1's went with B1
+        assert await count(session, AttendanceRecord, AttendanceRecord.tenant_id == tenant.id) == 1  # B1's went too
+        assert await count(session, VisaRecord, VisaRecord.tenant_id == tenant.id) == 2  # kept by 학번 (WO-U8)
         batch = await session.scalar(select(UploadBatch).where(UploadBatch.tenant_id == tenant.id))
         assert (batch.template_code, batch.meta["form"], batch.total_count) == ("STUDENT_INFO", "1", 2)
 

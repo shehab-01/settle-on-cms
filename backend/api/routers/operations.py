@@ -110,7 +110,6 @@ async def list_counsel(
                 Student,
                 (Student.tenant_id == CounselingRecord.tenant_id)
                 & (Student.student_no == CounselingRecord.student_no),
-                isouter=True,
             )
             .where(CounselingRecord.tenant_id == tenant_id)
             .order_by(CounselingRecord.counsel_date.desc())
@@ -146,7 +145,7 @@ async def create_counsel(
     tenant_id=Depends(get_current_tenant_id),
     user: User = Depends(require_active),
 ) -> CounselRow:
-    # 학번은 해당 테넌트 재적생이어야 함 (counseling_records → students 복합 FK).
+    # 학번은 해당 테넌트 재적생이어야 함 (counseling_records에는 students FK가 없음).
     student = await session.scalar(
         select(Student).where(
             Student.tenant_id == tenant_id, Student.student_no == body.student_no

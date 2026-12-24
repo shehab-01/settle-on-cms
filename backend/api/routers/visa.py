@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
 from api.schemas import Pill, VisaExpireRow, VisaListRow
+from api.services.years import on_roster
 from database import get_db
 from models.domain import Student, VisaChangeRequest, VisaRecord
 from models.foundation import AuditLog, User
@@ -160,6 +161,7 @@ async def get_visa_flow(
             select(VisaChangeRequest.from_visa, VisaChangeRequest.to_visa, func.count())
             .where(
                 VisaChangeRequest.tenant_id == tenant_id,
+                on_roster(VisaChangeRequest),
                 VisaChangeRequest.status != "REJECTED",
             )
             .group_by(VisaChangeRequest.from_visa, VisaChangeRequest.to_visa)
@@ -224,7 +226,6 @@ async def list_visa_changes(
                     Student.tenant_id == VisaChangeRequest.tenant_id,
                     Student.student_no == VisaChangeRequest.student_no,
                 ),
-                isouter=True,
             )
             .where(VisaChangeRequest.tenant_id == tenant_id)
             .order_by(VisaChangeRequest.planned_date.asc().nulls_last())

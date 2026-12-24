@@ -2,11 +2,12 @@
 
 What a reset deletes (``RESET_TABLES``): the uploaded forms and everything entered or computed from them —
 students and their rows, 법령교육 운영, 내국인 집계, 소명 and 증빙 files, 공시 values, imports and their 증빙,
-대학 검토 값, upload batches, and the results of the current 평가연도.
+대학 검토 값, upload batches, and the results. Only the current 평가연도: a table with ``eval_year`` keeps its other years
+(비자, 비자 변경 and 상담 records have no year and are all deleted).
 
 What it keeps: 대학 기준 설정 (the tenant row), users, rules and school overrides, 학과 → 계열, saved column
-mappings, the 운영센터 records (증빙자료 관리대장, 민원, 조치, 보완요청, 일정), earlier years' indicator results
-(인증이력, e.g. imported history) and every audit log.
+mappings, the 운영센터 records (증빙자료 관리대장, 민원, 조치, 보완요청, 일정), the data and results of
+other years (인증이력, e.g. imported history) and every audit log.
 
 Before deleting, every row it is about to delete is written to ``tenant_backups`` as gzip JSON in the same
 transaction, so the backup exists exactly when the reset happened.
@@ -54,7 +55,6 @@ RESET_TABLES = (
     "verdict_results",
     "indicator_results",
 )
-YEAR_SCOPED = {"indicator_results"}  # only the current 평가연도 (computed); earlier years are 인증이력
 
 BACKUP_FORMAT = "settleon-tenant-backup/1"
 
@@ -65,8 +65,8 @@ def _table(name: str) -> Table:
 
 def _where(table: Table, tenant: Tenant) -> list:
     clauses = [table.c.tenant_id == tenant.id]
-    if table.name in YEAR_SCOPED:
-        clauses.append(table.c.eval_year >= eval_year_for(tenant))
+    if "eval_year" in table.c:
+        clauses.append(table.c.eval_year == eval_year_for(tenant))
     return clauses
 
 

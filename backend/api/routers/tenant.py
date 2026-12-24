@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id, require_active
 from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import load_ruleset, recalculate_quietly
+from api.services.years import YEAR_SETTINGS, switch_year
 from database import get_db
 from models.domain import Student
 from models.foundation import AuditLog, Tenant, User
@@ -205,6 +206,13 @@ async def put_config(
     if tenant is None:
         raise HTTPException(status_code=404, detail="tenant not found")
     before = {f: _plain(getattr(tenant, f)) for f in AUDITED}
+    if body.eval_year is not None and body.eval_year != tenant.eval_year:
+        if not (2024 <= body.eval_year <= 2100):
+            raise HTTPException(status_code=422, detail="eval_year out of range")
+        await switch_year(session, tenant, body.eval_year)
+        # the form sends every field: one the user did not change must not overwrite the other year's own value
+        body = TenantConfigUpdate(**{f: getattr(body, f) for f in body.model_fields_set
+                                     if f not in YEAR_SETTINGS or getattr(body, f) != before[f]})
 
     if body.school_type is not None:
         _validate("school_type", body.school_type, SCHOOL_TYPES)
@@ -231,10 +239,6 @@ async def put_config(
         if body.new_student_count < 0:
             raise HTTPException(status_code=422, detail="new_student_count must be >= 0")
         tenant.new_student_count = body.new_student_count
-    if body.eval_year is not None:
-        if not (2024 <= body.eval_year <= 2100):
-            raise HTTPException(status_code=422, detail="eval_year out of range")
-        tenant.eval_year = body.eval_year
     _apply_v23(tenant, body, await _capital_sidos(session, tenant))
 
     after = {f: _plain(getattr(tenant, f)) for f in AUDITED}

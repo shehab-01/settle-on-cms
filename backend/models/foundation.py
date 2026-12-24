@@ -46,8 +46,8 @@ class Tenant(Base, TimestampMixin):
     # 신입 유학생 수 (직전년도 2학기 + 평가연도 1학기 신·편입) — the LANGUAGE(NEW)
     # denominator. NULL → the calc falls back to the uploaded NEW-row count.
     new_student_count: Mapped[int | None] = mapped_column(Integer)
-    # Active 평가연도. NULL → api/config.DEFAULT_EVAL_YEAR.
-    eval_year: Mapped[int | None] = mapped_column(Integer)
+    # The current 평가연도: the year of the raw data every screen reads (models/years.py).
+    eval_year: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("2026"))
 
     # --- IEQAS v2.3 대학 기준 설정 (WO-01, migration 0027) ---------------------
     # certification_status / region / enrollment_count / domestic_avg_net_tuition /
