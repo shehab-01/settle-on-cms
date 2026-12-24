@@ -37,6 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services import ieqas_vocab as vocab
+from api.services import ieqas_undo as undo
 from api.timefmt import kst_text, now_utc
 from api.services.ieqas_recalc import context_for, load_ruleset, load_students, recalculate_quietly
 from api.services.upload import header_fingerprint
@@ -45,6 +46,7 @@ from ieqas.calc.tuition import TuitionRecordIn, classify_records
 from ieqas.core.decimal_utils import won_to_thousand
 from ieqas.core.terms import normalize_term, term_label
 from ieqas.domain import (
+    CLAIM_HIDDEN,
     CLAIM_SOURCE_MANUAL,
     CLAIM_SOURCE_UPLOAD,
     GRADE_LETTERS,
@@ -440,7 +442,8 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
     if code in CLAIM_INDICATORS:
         manual = await session.scalar(select(func.count()).select_from(ExemptionRecord).where(
             ExemptionRecord.tenant_id == tenant.id, ExemptionRecord.course_type == tenant.course_type,
-            ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code]), ExemptionRecord.source == CLAIM_SOURCE_MANUAL))
+            ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code]), ExemptionRecord.status != CLAIM_HIDDEN,
+            ExemptionRecord.source == CLAIM_SOURCE_MANUAL))
 
     reasons = 0
     if code in ROW_CLAIM_MODELS:
@@ -511,7 +514,8 @@ def content_hash(a: Analysis) -> str:
 async def _applied_batch(session: AsyncSession, tenant: Tenant, code: str) -> UploadBatch | None:
     """The upload now applied for a form: its latest confirm (a reset deletes the history with the data)."""
     return await session.scalar(select(UploadBatch).where(
-        UploadBatch.tenant_id == tenant.id, UploadBatch.meta["form"].astext == code)
+        UploadBatch.tenant_id == tenant.id, UploadBatch.meta["form"].astext == code,
+        UploadBatch.meta["undone"].astext.is_(None))
         .order_by(UploadBatch.uploaded_at.desc()).limit(1))
 
 
@@ -549,6 +553,9 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
     r["supplements"] = await _replaced_supplements(session, tenant, a)
     if r["supplements"]:
         warnings.append(f"보완 입력값 {r['supplements']}건이 파일 값으로 바뀝니다")
+    r["revived"] = await undo.will_revive(session, tenant, a.form.code, _keyed(tenant, a))
+    if r["revived"]:
+        r["notices"].append(f"되돌리기 뒤 \"대상 아님\"으로 숨겨 둔 소명·보완 입력 {r['revived']}건이 다시 쓰입니다")
     r["content_hash"] = content_hash(a)
     applied = await _applied_batch(session, tenant, a.form.code)
     r["file_name"] = a.file_name
@@ -563,20 +570,28 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
     r["warnings"], r["needs_ack"] = warnings, bool(warnings)
 
 
+def _keyed(tenant: Tenant, a: Analysis) -> dict[tuple, dict]:
+    """The file's table rows by the key 보완 입력 and row 소명 use; {} for a form that has neither."""
+    if a.form.code not in undo.TYPED_MODELS:
+        return {}
+    key = undo.TYPED_MODELS[a.form.code][1]
+    rows = ([_student_row(tenant, r.values, ()) for r in a.valid_rows] if a.form.code == "1"
+            else _models(a.form, tenant, a.valid_rows))
+    return {tuple(v[k] for k in key): v for v in rows}
+
+
 async def _replaced_supplements(session: AsyncSession, tenant: Tenant, a: Analysis) -> int:
     """How many values typed on 보완 입력 this file would change: still in the form's rows, and blank, different or
     without a row in the file."""
     from api.services.ieqas_supplement import FIELDS, _plain as plain  # it imports this module
 
     typed = (await session.scalars(select(SupplementInput).where(
-        SupplementInput.tenant_id == tenant.id, SupplementInput.source == a.form.code))).all()
+        SupplementInput.tenant_id == tenant.id, SupplementInput.source == a.form.code,
+        SupplementInput.field != undo.CLAIM_FIELD, SupplementInput.hidden.is_(False)))).all()
     if not typed:
         return 0
-    model, key = {"1": (Student, ("student_no",)), "6": (TuitionRecord, ("student_no", "semester")),
-                  "9": (LawEducationSession, ("session_no",))}[a.form.code]
-    new = ([_student_row(tenant, r.values, ()) for r in a.valid_rows] if a.form.code == "1"
-           else _models(a.form, tenant, a.valid_rows))
-    after = {tuple(v[k] for k in key): v for v in new}
+    model, key = undo.TYPED_MODELS[a.form.code]
+    after = _keyed(tenant, a)
     before = {tuple(getattr(row, k) for k in key): row for row in await session.scalars(select(model).where(
         model.tenant_id == tenant.id))}
     changed = 0
@@ -841,6 +856,8 @@ def _scope_where(model, tenant: Tenant) -> list:
     where = [model.tenant_id == tenant.id]
     if hasattr(model, "course_type"):
         where.append(model.course_type == tenant.course_type)
+    if model is ExemptionRecord:
+        where.append(ExemptionRecord.status != CLAIM_HIDDEN)  # kept by an undo until the student is back
     return where
 
 
@@ -939,6 +956,8 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
     if save_mapping or a.explicit_mapping:  # X-01: a mapping fixed by hand is reused for this header shape
         await save_profile(session, tenant, a.form, a.fingerprint, a.mapping, mapping_name)
 
+    keeper = undo.Keeper(session, tenant, code)  # WO-U5
+    await keeper.before({r.values["student_no"] for r in a.valid_rows} if code == "1" else None)
     if code == "1":
         replaced = await _apply_students(session, tenant, a)
     else:
@@ -959,8 +978,9 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
         await _insert(session, values)
         replaced = {"insert": inserted, "update": 0, "delete": deleted}
 
+    revived = await keeper.after()
     now = now_utc()
-    meta = {"form": code, "file_rows": len(a.located.table) - a.located.header_idx - 1, "options": a.options,
+    meta = {"form": code, "revived": revived, "file_rows": len(a.located.table) - a.located.header_idx - 1, "options": a.options,
             "content_hash": a.replace.get("content_hash"), "file_sha256": a.file_sha256,
             "file_name": a.file_name,
             "acknowledged": a.replace.get("warnings") or [], "amount_check": a.amount_check,
@@ -973,6 +993,7 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
                         uploaded_at=now, meta=meta)
     session.add(batch)
     await session.flush()
+    await keeper.store(batch)
     session.add(AuditLog(tenant_id=tenant.id, actor_user_id=actor_user_id, action="UPLOAD_COMMIT",
                          target_type="upload_batches", target_id=str(batch.id),
                          meta={"template": a.form.template_code, "total": len(a.rows), **meta}))

@@ -11,6 +11,7 @@ import type { AxiosRequestConfig } from "axios";
  *   errors   → POST /uploads/{slug}/errors    (오류 행 내려받기, xlsx)
  *   commit   → POST /uploads/{slug}/commit    (replace the form's data + v2.3 recalc)
  *   history  → GET  /uploads/history
+ *   undo     → GET  /uploads/undo (preview), POST /uploads/undo   (the year's last upload)
  *
  * Every slug but "visa" is an official form (1)(2)(4)–(9) of IEQAS v2.3; "visa" keeps the old merge upload,
  * whose responses lack the official-only fields (marked optional below).
@@ -232,8 +233,10 @@ export type UploadHistoryRow = {
   total: string;
   success: string;
   error: string;
-  /** 현재 적용 중 | 대체됨 | 병합 반영 | 이전 방식 (병합) (WO-U4) */
+  /** 현재 적용 중 | 대체됨 | 취소됨 | 병합 반영 | 이전 방식 (병합) (WO-U4, U5) */
   status: string;
+  /** the last upload of the year: "이 업로드 취소" */
+  can_undo: boolean;
 };
 
 /**
@@ -345,6 +348,32 @@ export async function downloadErrorRows(
 export async function getUploadHistory(): Promise<UploadHistoryRow[]> {
   const res = await axiosInstance.get<UploadHistoryRow[]>("/uploads/history");
   return res.data;
+}
+
+/** What undoing the year's last upload would change (WO-U5); the texts come from the server. */
+export type UndoPreview = {
+  batch_id: string;
+  form: string;
+  file_name: string;
+  datetime: string;
+  uploader: string;
+  /** the upload whose data comes back; null when there was none (or the visa file, which merges) */
+  previous: { file_name: string; datetime: string } | null;
+  now: number;
+  back: number;
+  unit: string;
+  summary: string;
+  lines: string[];
+  hidden: { claims: number; supplements: number; student_nos: string[] };
+};
+
+export async function getUndoPreview(): Promise<UndoPreview> {
+  return (await axiosInstance.get<UndoPreview>("/uploads/undo")).data;
+}
+
+/** "이 업로드 취소": `batchId` is the previewed upload, so a newer one is never undone unseen. */
+export async function undoUpload(batchId: string): Promise<UndoPreview & { ieqas?: { ok?: boolean; error?: string } }> {
+  return (await axiosInstance.post("/uploads/undo", { batch_id: batchId })).data;
 }
 
 /** Korean labels for the recalc block shown after commit. */

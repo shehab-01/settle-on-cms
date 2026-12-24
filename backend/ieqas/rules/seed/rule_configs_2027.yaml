@@ -1,0 +1,6 @@
+# Rule Engine — evaluation year 2027, degree programs: a copy of 2026 with the semesters and dates one year later,
+# until the 2027 편람 is published. Put its differences here, in the format of rule_configs_2025.yaml.
+year: 2027
+base: 2026
+course_type: degree
+status: "임시: 2026 기준 복사 (2027 편람 발표 전)"

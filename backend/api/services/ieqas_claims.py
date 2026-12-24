@@ -30,6 +30,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services.ieqas_recalc import context_for, load_data, load_ruleset
+from api.services.ieqas_undo import hidden_claims
 from ieqas.calc.dropout import DropoutClaimIn, dropped_in_window
 from ieqas.calc.language import (
     LangClaimIn,
@@ -49,6 +50,7 @@ from ieqas.calc.law_edu import LawAttendanceIn
 from ieqas.domain import (
     CLAIM_CODES,
     CLAIM_EDITABLE,
+    CLAIM_HIDDEN,
     CLAIM_SOURCE_MANUAL,
     ROW_CLAIM_OTHER,
     ROW_CLAIM_REASONS,
@@ -180,7 +182,8 @@ def _validate_rows(indicator: str, rows: list[RowClaim], data: TenantData, *,
 
 async def _records(session: AsyncSession, tenant: Tenant, indicator: str) -> list[ExemptionRecord]:
     return list((await session.scalars(select(ExemptionRecord).where(
-        *_scope(ExemptionRecord, tenant), ExemptionRecord.indicator == indicator).order_by(
+        *_scope(ExemptionRecord, tenant), ExemptionRecord.indicator == indicator,
+        ExemptionRecord.status != CLAIM_HIDDEN).order_by(
         ExemptionRecord.student_no, ExemptionRecord.id))).all())
 
 
@@ -348,9 +351,13 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
         "codes": [{"code": k, "label": v} for k, v in CLAIM_CODES.get(indicator, {}).items()],
         "english_scores": english_scores(ctx) if indicator in LANG_INDICATORS else [],
         "pretest_code": score_code, "completion_code": date_code,
+        "notices": [rules.text("CLAIM_NOTICE", variant=v) for v in
+                    (("lang", "evidence") if indicator in LANG_INDICATORS else ("evidence",))
+                    if rules.has("CLAIM_NOTICE", variant=v)],
         "reasons": [{"code": k, "label": v} for k, v in ROW_CLAIM_REASONS.get(indicator, {}).items()],
         "before": stage_dict(outcome.before), "after": stage_dict(outcome.after),
         "summary": outcome.after.detail.get("claims"), "rows": out_rows, "preview": preview,
+        "hidden": await hidden_claims(session, tenant, indicator),  # 대상 아님 (WO-U5)
     })
 
 
@@ -375,7 +382,8 @@ async def save(session: AsyncSession, tenant: Tenant, indicator: str, claims: li
     before = {no: _claim_dict(r) for no, r in existing.items()}
     after = {c.student_no: _claim_dict(c) for c in claims}
     await session.execute(delete(ExemptionRecord).where(*_scope(ExemptionRecord, tenant),
-                                                        ExemptionRecord.indicator == indicator))
+                                                        ExemptionRecord.indicator == indicator,
+                                                        ExemptionRecord.status != CLAIM_HIDDEN))
     for c in claims:
         old = existing.get(c.student_no)
         unchanged = old is not None and _claim_dict(old) == _claim_dict(c)

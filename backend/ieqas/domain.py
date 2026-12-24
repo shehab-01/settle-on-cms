@@ -184,6 +184,7 @@ def claim_label(indicator: str, reason: int | None) -> str | None:
 # Indicators whose 소명 rows are entered on the 소명 screen; 등록금·법령교육 소명자 come from forms (6)·(7) 비고.
 CLAIM_EDITABLE = ("lang_new", "lang_enrolled", "dropout")
 CLAIM_SOURCE_UPLOAD, CLAIM_SOURCE_MANUAL = "upload", "manual"
+CLAIM_HIDDEN = "hidden"  # status of a 소명 whose student left the roster with an undo (WO-U5): kept, not used
 
 # Letter grades in order, for "평균학점 C 이상" (재학 소명 ①); the minimum letter is in rule_configs.
 GRADE_LETTERS = ("F", "D", "D+", "C", "C+", "B", "B+", "A", "A+")

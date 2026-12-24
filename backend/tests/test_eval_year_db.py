@@ -31,6 +31,7 @@ from models import (
     VisaRecord,
 )
 from models.years import YearScoped
+from seeds.rule_configs import seed as seed_rules
 from tests.test_ieqas_recalc_db import make_school, rich_data, write
 from tests.test_ieqas_screens_db import api
 from tests.test_ieqas_upload_db import STUDENT_HEADERS, add_students, analyze, book, count, student_row
@@ -52,14 +53,6 @@ async def rows_of(session, tenant, year: int) -> dict[str, list]:
     return out
 
 
-async def rules_for(session, year: int) -> None:
-    """The 2026 national rules, copied to a year that has none."""
-    columns = ", ".join(c.name for c in Base.metadata.tables["rule_configs"].c
-                        if c.name not in ("id", "year", "created_at", "updated_at"))
-    await session.execute(text(f"INSERT INTO rule_configs (year, {columns}) SELECT :y, {columns} FROM rule_configs "
-                               "WHERE year = 2026 AND tenant_id IS NULL"), {"y": year})
-
-
 async def two_years(session) -> Tenant:
     """A school with full 2026 data and results, now working on an empty 2025."""
     tenant = await make_school(session)
@@ -67,7 +60,7 @@ async def two_years(session) -> Tenant:
     session.add(UploadBatch(tenant_id=tenant.id, template_code="STUDENT_INFO", meta={"form": "1"}, total_count=1,
                             success_count=1, error_count=0, uploaded_at=func.now()))
     await ieqas_recalc.recalculate(session, tenant)
-    await rules_for(session, 2025)
+    await seed_rules(session, 2025)
     await switch_year(session, tenant, 2025)
     return tenant
 

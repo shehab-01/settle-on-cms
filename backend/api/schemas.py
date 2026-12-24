@@ -50,4 +50,5 @@ class UploadHistory(BaseModel):
     success: str           # "308명"
     error: str             # "4명"
     file: str = ""         # the uploaded file's name; "" for uploads from before it was kept
-    status: str = ""       # 현재 적용 중 | 대체됨 | 병합 반영 | 이전 방식 (병합) (WO-U4)
+    status: str = ""       # 현재 적용 중 | 대체됨 | 취소됨 | 병합 반영 | 이전 방식 (병합) (WO-U4, U5)
+    can_undo: bool = False  # the last upload of the year: "이 업로드 취소" (WO-U5)

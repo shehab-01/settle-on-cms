@@ -223,6 +223,16 @@ export async function putSchoolNames(rows: { alias: string; note?: string | null
 
 export type MissingSource = "1" | "6" | "9" | "10";
 
+export type HiddenInput = {
+  source: MissingSource;
+  field: string;
+  label: string;
+  student_no: string | null;
+  semester: string | null;
+  program_id: string | null;
+  value: string | number | boolean | null;
+};
+
 export type MissingRow = {
   source: MissingSource;
   field: string;
@@ -241,6 +251,8 @@ export type MissingAll = {
   items: MissingRow[];
   /** blank items that hold nothing back: 납부방식 (read as 완납), 복학일 of an early payment (read as 학적변동일) */
   optional: MissingRow[];
+  /** "대상 아님": typed values whose row went away when an upload was undone (kept, not used) */
+  hidden: HiddenInput[];
   /** source form → field → label, for the fields 보완 입력 can fill */
   fields: Record<string, Record<string, string>>;
 };

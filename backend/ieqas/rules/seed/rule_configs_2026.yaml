@@ -200,5 +200,8 @@ rules:
   - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: dropout, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
   - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: tuition, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
   - {indicator: CLAIM_EVIDENCE_REQUIRED, tracks: ["*"], school_types: ["*"], variant: law_edu, value_text: "all", source: "WO-R1 (개정 7)", status: "임시: 재단 답변 전 (F-1)"}
+  # Shown on 소명 입력, no effect on the calculation (차이표 2, 7).
+  - {indicator: CLAIM_NOTICE, tracks: ["*"], school_types: ["*"], variant: lang, value_text: "SKA 성적은 인정하지 않습니다.", source: "2026 편람 신구대조표"}
+  - {indicator: CLAIM_NOTICE, tracks: ["*"], school_types: ["*"], variant: evidence, value_text: "증빙은 전자결재 공문서만 인정합니다.", source: "2026 편람 신구대조표"}
   # count: a 소명 marked "증빙 필요" still counts in 소명 후 (CEO's answer of 2026-12-24). skip: it does not until 증빙 is attached.
   - {indicator: CLAIM_WITHOUT_EVIDENCE, tracks: ["*"], school_types: ["*"], value_text: "count", source: "WO-R1 (개정 7, 답변 (가))"}

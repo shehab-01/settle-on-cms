@@ -5,18 +5,20 @@ import * as React from "react";
 import { SimpleTable } from "@/components/common/simple-table";
 import { SectionCard } from "@/components/common/section-card";
 import { Pill, type PillTone } from "@/components/common/pill";
+import { UploadUndo } from "@/components/upload/upload-undo";
 import { getUploadHistory, type UploadHistoryRow } from "@/lib/api/upload";
 
-const COLUMNS = ["업로드 일시 (한국 시간)", "유형", "파일", "업로드자", "총 행수", "성공", "오류", "상태"];
+const COLUMNS = ["업로드 일시 (한국 시간)", "유형", "파일", "업로드자", "총 행수", "성공", "오류", "상태", ""];
 
 /** WO-U4: an official form's latest upload is the data in use; earlier ones were replaced by it. */
 const STATUS_TONE: Record<string, PillTone> = {
   "현재 적용 중": "green",
   대체됨: "slate",
+  취소됨: "orange",
   "병합 반영": "blue",
 };
 
-export function UploadHistoryTable({ refreshKey }: { refreshKey: number }) {
+export function UploadHistoryTable({ refreshKey, onUndone }: { refreshKey: number; onUndone: () => void }) {
   const [rows, setRows] = React.useState<UploadHistoryRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -86,6 +88,7 @@ export function UploadHistoryTable({ refreshKey }: { refreshKey: number }) {
         <Pill key="st" tone={STATUS_TONE[h.status] ?? "slate"}>
           {h.status || "완료"}
         </Pill>,
+        h.can_undo ? <UploadUndo key="u" onUndone={onUndone} /> : "",
       ])}
     />
   );

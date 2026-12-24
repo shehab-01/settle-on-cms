@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Paperclip, Trash2 } from "lucide-react";
 
+import { HiddenEntries } from "@/components/common/hidden-entries";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Pill, type PillTone } from "@/components/common/pill";
@@ -43,6 +44,7 @@ const STATUS: Record<string, { text: string; tone: PillTone }> = {
   not_new: { text: "신입생 아님", tone: "red" },
   requirement_not_met: { text: "요건 미달", tone: "red" },
   completion_out: { text: "인정 기간 밖", tone: "red" },
+  not_this_year: { text: "이 연도 미인정", tone: "red" },
   no_evidence: { text: "미반영", tone: "red" },
   rejected: { text: "불인정", tone: "red" },
   outside: { text: "대상 아님", tone: "slate" },
@@ -432,6 +434,11 @@ export default function ClaimsPage() {
               &ldquo;수료일 확인 필요&rdquo;로 표시합니다.
             </div>
           )}
+          {screen.notices.map((n) => (
+            <div key={n} className="mt-1 text-[11px] font-medium text-slate-500">
+              {n}
+            </div>
+          ))}
           {screen.english_scores.length > 0 && (
             <div className="mt-3">
               <EnglishScoreTable rows={screen.english_scores} />
@@ -439,6 +446,15 @@ export default function ClaimsPage() {
           )}
           {screen.indicator === "dropout" && <DropoutClaimGuide className="mt-3" />}
         </SectionCard>
+      )}
+
+      {screen && screen.hidden.length > 0 && (
+        <HiddenEntries
+          className="mb-4"
+          what="소명"
+          rows={screen.hidden.map((h) => [h.student_no, h.place ?? "—", h.text, h.memo ?? "—"])}
+          columns={["학번", "학기·프로그램ID", "소명", "메모"]}
+        />
       )}
 
       {screen && (

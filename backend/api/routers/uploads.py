@@ -8,6 +8,8 @@ POST /uploads/{template}/errors   — the file's error rows as xlsx, with the me
 POST /uploads/{template}/commit   — confirm: replaces the form's data (form 1: in place by 학번), batch + audit,
                                     v2.3 recalculation.
 GET  /uploads/history             — UploadHistory[] for the 업로드 이력 list.
+GET  /uploads/undo                — what undoing the year's last upload would change (WO-U5).
+POST /uploads/undo                — "이 업로드 취소": {"batch_id"} of the previewed upload.
 
 ``template`` is the wizard slug (student-info, topik, attendance, illegal-stay, tuition, law-education,
 dropout, law-session for the official forms; visa keeps the old merge upload of api/services/upload.py).
@@ -24,14 +26,17 @@ docs/upload-mapping.md.
 """
 
 import json
+import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
 from api.schemas import UploadHistory
+from api.services import ieqas_undo
 from api.services import ieqas_upload as official
 from api.services.ieqas_inputs import import_label
 from api.services.ieqas_inputs import imports_with_status as disclosure_imports
@@ -40,6 +45,7 @@ from api.services.upload_schemas import resolve_spec
 from api.timefmt import kst_text
 from database import get_db
 from models.foundation import Tenant, User
+from models.ieqas import UploadUndo
 from models.operations import UploadBatch
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -285,6 +291,7 @@ async def upload_history(
     ).scalars().all()
     tenant = await _tenant(session, tenant_id)
     seen: set[str] = set()
+    last = await session.scalar(select(UploadUndo.batch_id).where(UploadUndo.tenant_id == tenant.id))
     out = []
     for r, used in await disclosure_imports(session, tenant):  # form (10): 대학알리미 공시값 (WO-R9)
         out.append((r.created_at, UploadHistory(
@@ -301,14 +308,45 @@ async def upload_history(
             success=f"{b.success_count}{_unit(b)}",
             error=f"{b.error_count}{_unit(b)}",
             status=_status(b, seen),
+            can_undo=b.id == last,
         )))
     out.sort(key=lambda x: x[0], reverse=True)
     return [row for _, row in out[:HISTORY_ROWS]]
 
 
+@router.get("/undo")
+async def undo_preview(session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id)):
+    """What undoing the last upload would change (the confirm window, WO-U5)."""
+    try:
+        return await ieqas_undo.preview(session, await _tenant(session, tenant_id))
+    except ieqas_undo.UndoError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+class UndoBody(BaseModel):
+    batch_id: uuid.UUID
+
+
+@router.post("/undo")
+async def undo_last_upload(
+    body: UndoBody,
+    session: AsyncSession = Depends(get_db),
+    tenant_id=Depends(get_current_tenant_id),
+    user: User = Depends(require_active),
+):
+    try:
+        out = await ieqas_undo.undo(session, await _tenant(session, tenant_id), body.batch_id, user)
+    except ieqas_undo.UndoError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    await session.commit()  # as the confirm: the screen reloads the history at once
+    return out
+
+
 def _status(b: UploadBatch, seen: set[str]) -> str:
     """WO-U4: an official form's latest upload is 현재 적용 중 and the earlier ones 대체됨 (확정 replaces the
     form's data). The visa file merges by 학번 instead; uploads from before v2.3 merged too."""
+    if (b.meta or {}).get("undone"):
+        return "취소됨"
     form = (b.meta or {}).get("form")
     if form in official.SPECS:
         status = "대체됨" if form in seen else "현재 적용 중"

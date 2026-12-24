@@ -26,7 +26,7 @@ from ieqas.calc.language import AttendanceIn, LangClaimIn, LanguageScoreIn
 from ieqas.calc.law_edu import LawAttendanceIn, LawProgramIn
 from ieqas.calc.tuition import DomesticIn, TuitionRecordIn
 from ieqas.calc.types import CalcContext, StudentIn
-from ieqas.domain import Indicator, Judgment
+from ieqas.domain import CLAIM_HIDDEN, Indicator, Judgment
 from ieqas.pipeline import Calculation, TenantData, calculate, jsonable, value_detail
 from ieqas.rules.engine import RuleSet
 from ieqas.rules.loader import rule_from_row
@@ -171,7 +171,7 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
     data.scores = [LanguageScoreIn(no, s.student_no, s.test_family, s.score, s.grade, s.test_date)
                    for no, s in zip(_row_nos(scores), scores)]
 
-    for c in await rows(ExemptionRecord, ExemptionRecord.course_type == course,
+    for c in await rows(ExemptionRecord, ExemptionRecord.course_type == course, ExemptionRecord.status != CLAIM_HIDDEN,
                         order=(ExemptionRecord.student_no, ExemptionRecord.code, ExemptionRecord.id)):
         has_evidence = bool(c.evidence_ref) or (c.indicator, c.student_no) in data.evidence
         if c.indicator == Indicator.DROPOUT:

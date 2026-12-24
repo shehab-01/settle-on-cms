@@ -48,11 +48,14 @@ def db_url() -> str:
 @pytest.fixture
 def run_db(db_url):
     """``run_db(body)`` awaits ``body(session)`` in a transaction that is rolled back afterwards
-    (commits inside become savepoints). The national 2026 rules are seeded inside it first.
+    (commits inside become savepoints). The national rules of every year are seeded inside it first, if the
+    stored ones differ from the files.
     """
     from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
     from sqlalchemy.pool import NullPool
 
+    from ieqas.rules.loader import seed_years
+    from seeds.rule_configs import is_current as rules_are_current
     from seeds.rule_configs import seed as seed_rules
 
     async def main(body):
@@ -62,7 +65,9 @@ def run_db(db_url):
                 outer = await conn.begin()
                 session = AsyncSession(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
                 try:
-                    await seed_rules(session, 2026)
+                    for year in seed_years():
+                        if not await rules_are_current(session, year):  # writing them again would lock out the
+                            await seed_rules(session, year)  # tests running at the same time
                     await session.flush()
                     return await body(session)
                 finally:

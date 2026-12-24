@@ -94,6 +94,10 @@ export type ClaimScreen = {
   pretest_code: number | null;
   /** 언어 신입: the 소명 code that takes an 어학연수 수료일 */
   completion_code: number | null;
+  /** short rules of this 평가연도 to show with the 소명 유형 (SKA, 증빙 형식) */
+  notices: string[];
+  /** "대상 아님": 소명 of students or rows that went away when an upload was undone (kept, not counted) */
+  hidden: { student_no: string; place: string | null; text: string; memo: string | null }[];
   before: Stage;
   after: Stage;
   summary: { total: number; counted: number; no_evidence?: number; pending?: number } | null;

@@ -1,0 +1,27 @@
+# Rule Engine — evaluation year 2025, degree programs (WO-R5): the 2026 rules, with only what the 2026 편람
+# 신구대조표 (차이표 of the work order) lists as different.
+#
+#   base     the year this one starts from. Semesters and dates (산출 학기, 기준일, 산출 기간) move by the difference in
+#            years; test dates (valid_from / valid_to) do not, because the test changed on that day whatever the year.
+#   remove   base rules that do not exist in this year (indicator, variant, param; tracks: only these tracks).
+#   rules    rules that replace the base rule with the same key, or are added.
+year: 2025
+base: 2026
+course_type: degree
+remove:
+  # 1. TOEFL IBT: 59점 only. The 1~6 scale (3.5) belongs to 2026.
+  - {indicator: LANG_EN_SCORE, variant: TOEFL_IBT, param: new_scale}
+  - {indicator: LANG_EN_SCALE_MAX, variant: TOEFL_IBT, param: new_scale}
+  # 2. SKA: 2025 does not mention it.
+  - {indicator: CLAIM_NOTICE, variant: lang}
+  # 3. 어학연수 자체평가: the 2-year period came with 2026. 4. 실태조사 keeps its 5% (LANG_CAP), without the period.
+  - {indicator: LANG_CAP_COMPLETION_MONTHS}
+  # 7. 증빙 형식: 2025 has no limit.
+  - {indicator: CLAIM_NOTICE, variant: evidence}
+rules:
+  # 1.
+  - {mapping_key: "LANG.EN.TOEFL_IBT", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: old_scale, comparator: gte, value: 59, unit: 점, source: "2026 편람 신구대조표 (2025: 59점 이상)"}
+  # 3. 신규·모니터링 do not use the 자체평가 소명 (⑤) in 2025: 0 = not accepted.
+  - {mapping_key: "LANG.CAP.신규·모니터링", indicator: LANG_CAP, tracks: [new, monitoring], school_types: ["*"], comparator: lte, value: 0, unit: "%p", source: "2026 편람 신구대조표 (2025: 2026년 평가부터 추가 인정 예정)"}
+  # 5. 불법체류율: no alternative rate in 2025.
+  - {indicator: ILLEGAL_STAY_ALT, tracks: [monitoring], school_types: ["*"], value_text: "N", source: "2026 편람 신구대조표 (2025: 단서 없음)"}

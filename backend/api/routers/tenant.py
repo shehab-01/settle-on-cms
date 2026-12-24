@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id, require_active
 from api.services import ieqas_vocab as vocab
 from api.services.ieqas_recalc import load_ruleset, recalculate_quietly
-from api.services.years import YEAR_SETTINGS, switch_year
+from api.services.years import YEAR_SETTINGS, has_rules, switch_year
 from database import get_db
 from models.domain import Student
 from models.foundation import AuditLog, Tenant, User
@@ -209,6 +209,8 @@ async def put_config(
     if body.eval_year is not None and body.eval_year != tenant.eval_year:
         if not (2024 <= body.eval_year <= 2100):
             raise HTTPException(status_code=422, detail="eval_year out of range")
+        if not await has_rules(session, tenant, body.eval_year):
+            raise HTTPException(status_code=422, detail=f"{body.eval_year} 평가연도의 판정 기준이 아직 없습니다")
         await switch_year(session, tenant, body.eval_year)
         # the form sends every field: one the user did not change must not overwrite the other year's own value
         body = TenantConfigUpdate(**{f: getattr(body, f) for f in body.model_fields_set

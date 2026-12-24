@@ -6,8 +6,11 @@ passes rows in and out through ``rule_from_row`` / ``rule_fields``).
 
 from __future__ import annotations
 
-from datetime import date
+import re
+from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -31,10 +34,77 @@ def _date(value: Any) -> date | None:
     return value if isinstance(value, date) else date.fromisoformat(str(value))
 
 
+def seed_years() -> list[int]:
+    """The 평가연도 that have rules."""
+    return sorted(int(p.stem.rsplit("_", 1)[1]) for p in SEED_DIR.glob("rule_configs_*.yaml"))
+
+
 def load_seed_rules(year: int = 2026) -> list[Rule]:
+    return list(_seed_rules(year))
+
+
+@lru_cache(maxsize=None)
+def _seed_rules(year: int) -> tuple[Rule, ...]:
+    """Every rule of a year. A file with ``base`` (WO-R5) holds only what differs from that year: its semesters and
+    dates are the base's, moved by the difference in years."""
     doc = yaml.safe_load((SEED_DIR / f"rule_configs_{year}.yaml").read_text(encoding="utf-8"))
+    own = _expand(doc)
+    if "base" not in doc:
+        return tuple(own)
+    moved = [move_years(r, year - doc["base"]) for r in load_seed_rules(doc["base"])]
+    rules = {_key(r): r for r in moved}
+    for gone in doc.get("remove") or []:
+        hits = [k for k, r in rules.items() if r.indicator == gone["indicator"]
+                and r.variant == gone.get("variant", "") and r.param == gone.get("param", "")
+                and r.track in gone.get("tracks", [r.track])]
+        if not hits:
+            raise ValueError(f"rule_configs_{year}: nothing to remove for {gone}")
+        for k in hits:
+            del rules[k]
+    if status := doc.get("status"):
+        rules = {k: replace(r, status=status) for k, r in rules.items()}
+    rules.update({_key(r): r for r in own})
+    return tuple(rules.values())
+
+
+def _key(r: Rule) -> tuple:
+    """A rule's place in its year."""
+    return r.indicator, r.track, r.school_type, r.variant, r.param, r.tier
+
+
+_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+_TERM = re.compile(r"(\d{4})-([12])")
+
+
+def _moved(text: str | None, years: int) -> str | None:
+    """A date, or a list of semesters, ``years`` later; any other text as it is. The end of February stays the end."""
+    if not text:
+        return text
+    if _DAY.fullmatch(text):
+        day = date.fromisoformat(text)
+        if (day + timedelta(days=1)).strftime("%m-%d") == "03-01":
+            return (date(day.year + years, 3, 1) - timedelta(days=1)).isoformat()
+        return day.replace(year=day.year + years).isoformat()
+    parts = [p.strip() for p in text.split(",")]
+    if all(_TERM.fullmatch(p) for p in parts):
+        return ",".join(f"{int(p[:4]) + years}-{p[5]}" for p in parts)
+    return text
+
+
+def move_years(rule: Rule, years: int) -> Rule:
+    """The same rule for the 평가연도 ``years`` later: semesters and dates move, thresholds and test dates do not."""
+    param, value = _moved(rule.param, years), _moved(rule.value_text, years)
+    source = rule.source
+    if (param, value) != (rule.param, rule.value_text):
+        source = f"{rule.year}년 기준에서 {abs(years)}년 {'뒤로' if years > 0 else '앞으로'} 옮김: {rule.source}"
+    return replace(rule, year=rule.year + years, param=param, value_text=value, source=source,
+                   rule_key=".".join(p for p in (rule.indicator, rule.track, rule.school_type, rule.variant, param,
+                                                 f"t{rule.tier}" if rule.tier is not None else "") if p))
+
+
+def _expand(doc: dict) -> list[Rule]:
     rules: list[Rule] = []
-    for entry in doc["rules"]:
+    for entry in doc.get("rules") or []:
         for track in entry["tracks"]:
             for school_type in entry["school_types"]:
                 variant = str(entry.get("variant", "") or "")

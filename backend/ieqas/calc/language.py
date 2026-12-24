@@ -61,6 +61,7 @@ CLAIM_OVER_CAP = "over_cap"  # 자체평가 상한 초과
 CLAIM_EXCLUDED_NEW = "excluded_new"  # 재학 ② 신입생 → 소명 후 분모에서 제외
 CLAIM_NOT_NEW = "not_new"  # 재학 ② but not a 신입생
 CLAIM_REQUIREMENT_NOT_MET = "requirement_not_met"  # 재학 ① 요건 미달
+CLAIM_NOT_THIS_YEAR = "not_this_year"  # the 자체평가 code in a 평가연도 whose 상한 is 0 (WO-R5)
 CLAIM_COMPLETION_OUT = "completion_out"  # 자체평가: 어학연수 수료일이 인정 기간 밖
 CLAIM_NO_EVIDENCE = "no_evidence"  # 증빙이 없으면 반영하지 않는 설정에서 증빙 없음
 CHECK_MET, CHECK_NOT_MET, CHECK_UNKNOWN = "met", "not_met", "unknown"
@@ -410,6 +411,10 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
             row.claim_status = CLAIM_COMPLETION_OUT
             continue
         if claim.code == cap_code:
+            if cap_rule.value == 0:
+                row.claim_status = CLAIM_NOT_THIS_YEAR
+                row.notes.append(f"자체평가(코드 {cap_code})는 {rules.year} 평가에서 인정하지 않습니다")
+                continue
             if capped >= cap:
                 row.claim_status = CLAIM_OVER_CAP
                 row.notes.append(f"자체평가(코드 {cap_code}) 상한 {cap}명 초과로 미반영")

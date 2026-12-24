@@ -33,10 +33,11 @@ from models.domain import (
     VisaRecord,
 )
 from api.services.ieqas_recalc import recalculate_quietly
+from api.services.ieqas_undo import Keeper
 from api.timefmt import kst_text, now_utc
 from api.config import tenant_eval_year
 from ieqas.uploads.reader import describe_columns
-from models.foundation import AuditLog
+from models.foundation import AuditLog, Tenant
 from models.operations import UploadBatch, UploadMappingProfile
 from models.years import YearScoped
 
@@ -371,6 +372,11 @@ async def commit_records(
         scope["eval_year"] = await tenant_eval_year(session, tenant_id)
     non_key_fields = [c.field for c in spec.columns if c.field != spec.key]
 
+    keeper = None
+    if model is VisaRecord:  # WO-U5: the file merges, so only its students' rows can go back
+        tenant = await session.get(Tenant, tenant_id)
+        keeper = Keeper(session, tenant, "3", sorted({r[spec.key] for r in analysis.valid_records}))
+        await keeper.before()
     for rec in analysis.valid_records:
         values = {**scope, **rec}
         set_fields = [f for f in non_key_fields if f in rec]
@@ -397,6 +403,9 @@ async def commit_records(
     )
     session.add(batch)
     await session.flush()
+    if keeper is not None:
+        await keeper.after()
+        await keeper.store(batch)
 
     session.add(
         AuditLog(

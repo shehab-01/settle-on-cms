@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import tenant_eval_year
 from api.deps import get_current_tenant_id, require_active
+from api.services.ieqas_undo import revive_claims
 from api.services.risk import compute_risk_map
 from api.services.rule_engine import resolve_threshold
 from database import get_db
@@ -566,6 +567,7 @@ async def create_student(
     )
     session.add(s)
     await session.flush()
+    await revive_claims(session, await session.get(Tenant, tenant_id))
     session.add(AuditLog(
         tenant_id=tenant_id, actor_user_id=user.id, action="STUDENT_CREATE",
         target_type="students", target_id=sno, meta={"student_no": sno, "name": s.name},

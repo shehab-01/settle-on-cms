@@ -31,6 +31,7 @@ from models.ieqas import (
     RuleConfig,
     SchoolNameMap,
     SupplementInput,
+    UploadUndo,
     TenantYear,
     VerdictResult,
 )
@@ -100,6 +101,7 @@ __all__ = [
     "RuleConfig",
     "ReviewValue",
     "SupplementInput",
+    "UploadUndo",
     "TenantYear",
     "VerdictResult",
 ]

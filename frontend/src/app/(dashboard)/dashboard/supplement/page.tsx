@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { HiddenEntries } from "@/components/common/hidden-entries";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Pill } from "@/components/common/pill";
@@ -14,6 +15,7 @@ import {
   postSupplement,
   SupplementRefused,
   type MissingAll,
+  type HiddenInput,
   type MissingRow,
   type MissingSource,
   type SupplementItem,
@@ -59,6 +61,10 @@ const FIELD_INPUT: Record<string, FieldInput> = {
 };
 
 const ROW_LIMIT = 300;
+
+function shownValue(v: HiddenInput["value"]): string {
+  return typeof v === "boolean" ? (v ? "Y" : "N") : v === null ? "—" : String(v);
+}
 
 function rowKey(r: MissingRow): string {
   return [r.source, r.field, r.student_no ?? "", r.semester ?? "", r.program_id ?? ""].join("|");
@@ -258,6 +264,15 @@ export default function SupplementPage() {
           </div>
         </SectionCard>
       )}
+      {data && data.hidden.length > 0 && (
+        <HiddenEntries
+          className="mb-4"
+          what="보완 입력"
+          rows={data.hidden.map((h) => [h.student_no ?? h.program_id ?? "—", h.semester ?? "—", h.label, shownValue(h.value)])}
+          columns={["학번·프로그램ID", "학기", "항목", "입력값"]}
+        />
+      )}
+
       {data && data.count + optional.length > 0 && (
         <>
           {data.count > 0 && <div className="mb-4 flex flex-wrap items-center gap-2">

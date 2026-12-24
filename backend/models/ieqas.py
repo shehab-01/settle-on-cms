@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -111,7 +112,7 @@ class ExemptionRecord(Base, YearScoped, TimestampMixin):
         CheckConstraint(_in("indicator", ("lang_new", "lang_enrolled", "dropout", "law_edu")),
                         name="ck_exemption_indicator"),
         CheckConstraint("code >= 1", name="ck_exemption_code_pos"),
-        CheckConstraint(_in("status", ("claimed", "rejected")), name="ck_exemption_status"),
+        CheckConstraint(_in("status", ("claimed", "rejected", "hidden")), name="ck_exemption_status"),
         CheckConstraint(_in("source", ("upload", "manual")), name="ck_exemption_source"),
         Index("ix_exemption_tenant_indicator", "tenant_id", "indicator", "student_no"),
     )
@@ -435,6 +436,8 @@ class SupplementInput(Base, YearScoped, TimestampMixin):
     semester: Mapped[str | None] = mapped_column(String(10))
     program_id: Mapped[str | None] = mapped_column(String(20))
     value: Mapped[object] = mapped_column(JSONB, nullable=False)  # as stored in the form row
+    # Its row went away with an undo (WO-U5). field "claim" holds the 소명 of such a row: {"reason", "memo"}.
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
@@ -442,6 +445,25 @@ class SupplementInput(Base, YearScoped, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("tenant_id", "source", "field", "student_no", "semester", "program_id", "eval_year",
                          name="uq_supplement_input", postgresql_nulls_not_distinct=True),
+    )
+
+
+class UploadUndo(Base, YearScoped, CreatedAtMixin):
+    """What the last upload of the year replaced (WO-U5, migration 0038): ``api/services/ieqas_undo.py`` puts it back."""
+
+    __tablename__ = "upload_undos"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("upload_batches.id", ondelete="CASCADE"), nullable=False
+    )
+    form: Mapped[str] = mapped_column(String(2), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)  # gzip JSON
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "eval_year", name="uq_upload_undo_tenant_year"),
+        Index("ix_upload_undos_batch", "batch_id"),
     )
 
 

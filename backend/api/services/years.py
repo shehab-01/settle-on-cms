@@ -11,7 +11,7 @@ from decimal import Decimal
 from sqlalchemy import Numeric, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models import Student, Tenant, TenantYear
+from models import RuleConfig, Student, Tenant, TenantYear
 
 # 신청 트랙, 기준일 and 규모: a school may answer these differently each year. Name, 학교 유형 and 소재지 are the school's.
 YEAR_SETTINGS = (
@@ -51,6 +51,13 @@ async def switch_year(session: AsyncSession, tenant: Tenant, year: int) -> None:
         _restore(tenant, rows[year].settings)
     tenant.eval_year = year
     await session.flush()
+
+
+async def has_rules(session: AsyncSession, tenant: Tenant, year: int) -> bool:
+    """A 평가연도 can be worked on only when its 판정 기준 are stored (seeds/rule_configs.py)."""
+    return await session.scalar(select(RuleConfig.id).where(
+        RuleConfig.year == year, RuleConfig.course_type == tenant.course_type,
+        RuleConfig.tenant_id.is_(None)).limit(1)) is not None
 
 
 def on_roster(model):
