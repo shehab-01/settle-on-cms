@@ -98,7 +98,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 overflow-y-auto bg-background">
           <div
             key={pathname}
-            className="animate-in fade-in-0 slide-in-from-bottom-1 px-4 pb-11 pt-6 duration-150 md:px-7"
+            // pb-24: at the end of a page the last buttons clear the round 빠른 작업 button (QuickActionFab)
+            className="animate-in fade-in-0 slide-in-from-bottom-1 px-4 pb-24 pt-6 duration-150 md:px-7"
           >
             {children}
           </div>
