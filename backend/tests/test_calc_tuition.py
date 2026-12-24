@@ -195,9 +195,9 @@ def test_tuition_missing_domestic_input() -> None:
     out = compute_tuition([rec(1, "s1")], roster(student("s1")), [], ctx())
     assert out.before.status == "missing_input"
     assert out.before.judgment is None  # the verdict waits for the input instead of failing
-    assert out.before.warnings == ["내국인 집계(양식 10) 입력 필요"]
+    assert out.before.warnings == ["내국인 집계 입력 필요"]
     none = compute_tuition([], roster(student("s1")), [], ctx())
-    assert none.after.warnings == ["등록금·장학금 내역(양식 6) 업로드 필요", "내국인 집계(양식 10) 입력 필요"]
+    assert none.after.warnings == ["등록금·장학금 내역(양식 6) 업로드 필요", "내국인 집계 입력 필요"]
 
 
 def test_tuition_new_univ4_with_graduate_students_only_is_excluded() -> None:

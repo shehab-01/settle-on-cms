@@ -93,7 +93,7 @@ def test_supplement_is_all_or_nothing(run_db) -> None:
         assert [p["index"] for p in err.value.problems] == [1, 2, 3, 4, 5]
         assert "과정구분" in messages[0] and "보완 입력할 수 없는 항목" in messages[1]
         assert "대상을 찾을 수 없습니다" in messages[2] and "값을 입력하세요" in messages[3]
-        assert "양식 10 화면" in messages[4]
+        assert "대학 기준 설정에서" in messages[4]
         assert (await supplement.missing(session, tenant))["count"] == 3  # the valid first item was not applied
 
     run_db(body)

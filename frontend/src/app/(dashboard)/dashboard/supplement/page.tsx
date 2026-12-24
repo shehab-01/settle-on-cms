@@ -24,7 +24,7 @@ const SOURCES: { source: MissingSource; title: string }[] = [
   { source: "1", title: "학생 기본정보 (양식 1)" },
   { source: "6", title: "등록금·장학금 (양식 6)" },
   { source: "9", title: "법령교육 운영 (양식 9)" },
-  { source: "10", title: "내국인 집계 (양식 10)" },
+  { source: "10", title: "내국인 집계" },
 ];
 
 const YN = ["Y", "N"];
@@ -294,7 +294,7 @@ export default function SupplementPage() {
                     <Link href="/dashboard/settings" className="font-bold underline">
                       대학 기준 설정
                     </Link>
-                    의 내국인 집계 (양식 10)에서 입력하세요.
+                    의 내국인 집계에서 입력하세요.
                   </Notice>
                 </SectionCard>
               );

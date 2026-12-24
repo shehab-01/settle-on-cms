@@ -118,6 +118,17 @@ export function UploadArea() {
                 )}
               </div>
             ))}
+            {templates !== null && (
+              <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-[14px] py-3">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-bold text-slate-800">(10) 대학알리미 공시값</div>
+                  <div className="mt-0.5 text-[10.5px] font-medium leading-[1.5] text-slate-400">
+                    대학알리미에 낸 4-바-1·4-바-2 파일을 그대로 올립니다. 올리면 명단 값과 자동 대조합니다
+                  </div>
+                </div>
+                <span className="shrink-0 text-[10.5px] font-semibold text-slate-400">양식 없음 (대학알리미 파일)</span>
+              </div>
+            )}
           </div>
         </SectionCard>
 

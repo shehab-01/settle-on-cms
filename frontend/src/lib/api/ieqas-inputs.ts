@@ -71,6 +71,21 @@ export type DisclosureImportRow = {
   totals: Record<string, number>;
   matched_rows: Record<string, unknown>[];
   created_at: string;
+  /** created_at in Korean time */
+  datetime: string;
+  /** its numbers are the 공시값 now; an import's own response leaves it out */
+  in_use?: boolean;
+};
+
+/** 파일 검증 of a 공시 file (WO-R9): what it holds for this school and what 확정 would replace. */
+export type DisclosurePreview = Pick<
+  DisclosureImportRow,
+  "file_name" | "file_kind" | "school_level" | "title_year" | "base_year" | "totals" | "matched_rows"
+> & {
+  current: { file_name: string; datetime: string; totals: Record<string, number> } | null;
+  /** need the user's 확인 before 확정 */
+  warnings: string[];
+  notices: string[];
 };
 
 export const SCHOOL_LEVEL_LABEL: Record<DisclosureImportRow["school_level"], string> = {
@@ -95,15 +110,26 @@ export async function getImports(): Promise<DisclosureImportRow[]> {
 
 export type ImportOptions = { school_level?: string; title_year?: number; school_name?: string };
 
-export async function importDisclosure(
-  file: File,
-  opts: ImportOptions = {},
-): Promise<{ import: DisclosureImportRow; compare: DisclosureCompareFull; ieqas: IeqasRecalc }> {
+function importForm(file: File, opts: ImportOptions): FormData {
   const fd = new FormData();
   fd.append("file", file);
   if (opts.school_level) fd.append("school_level", opts.school_level);
   if (opts.title_year) fd.append("title_year", String(opts.title_year));
   if (opts.school_name) fd.append("school_name", opts.school_name);
+  return fd;
+}
+
+export async function previewDisclosure(file: File, opts: ImportOptions = {}): Promise<DisclosurePreview> {
+  return (await axiosInstance.post<DisclosurePreview>("/ieqas/disclosures/preview", importForm(file, opts), multipart)).data;
+}
+
+export async function importDisclosure(
+  file: File,
+  opts: ImportOptions = {},
+  acknowledged = false,
+): Promise<{ import: DisclosureImportRow; compare: DisclosureCompareFull; ieqas: IeqasRecalc }> {
+  const fd = importForm(file, opts);
+  if (acknowledged) fd.append("acknowledged", "true");
   return (await axiosInstance.post("/ieqas/disclosures/import", fd, multipart)).data;
 }
 
@@ -135,7 +161,7 @@ export async function downloadDisclosureEvidence(f: DisclosureEvidence): Promise
 export const EVIDENCE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.gif,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.zip";
 export const EVIDENCE_MAX_MB = 20;
 
-/** Typed-in 공시값 (양식 11). Values are counts; null leaves a cell empty. */
+/** Typed-in 공시값. Values are counts; null leaves a cell empty. */
 export type LangDisclosureInput = {
   title_year: number;
   base_year: number;

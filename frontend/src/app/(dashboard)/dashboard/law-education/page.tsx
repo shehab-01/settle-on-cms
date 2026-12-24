@@ -126,7 +126,10 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
   const counted = (a: LawAttendance) => (stage.stage === "before" ? a.counted_before : a.counted_after);
   const raw = (p: LawProgram) =>
     attendance.filter((a) => a.has_row !== false && !a.direct && a.program_id === p.program_id && (counted(a) || a.reasons.some((r) => r.startsWith("중복")))).length;
+  // 소명 인정 students: a line of their own, or on a program's row when the rule says so (WO-R3)
   const direct = Number(stage.detail.direct_claims ?? 0);
+  const placedOn = (stage.detail.direct_program as string | null | undefined) ?? null;
+  const shownCount = (p: LawProgram) => raw(p) + (p.program_id === placedOn ? direct : 0);
   const total = programs.reduce((n, p) => n + (p.qualifies ? raw(p) : 0), direct);
   const participants = Number(stage.cells.participants ?? 0);
   const enrolled = stage.cells.enrolled;
@@ -168,10 +171,10 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
                 ""
               )}
             </td>
-            <td className={`${cell} bg-amber-lt text-right font-bold tabular-nums`}>{p.qualifies ? fmtInt(raw(p)) : "—"}</td>
+            <td className={`${cell} bg-amber-lt text-right font-bold tabular-nums`}>{p.qualifies ? fmtInt(shownCount(p)) : "—"}</td>
           </tr>
         ))}
-        {direct > 0 && (
+        {direct > 0 && placedOn === null && (
           <tr>
             <td className={cell} />
             <td className={`${cell} font-semibold text-slate-800`}>소명 인정 (입학 전 이수 · 사회통합프로그램 · 조기적응프로그램)</td>

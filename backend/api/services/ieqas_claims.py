@@ -7,6 +7,8 @@ Ported from settleon-NRF ``app/services/claims.py`` (sync) to the CMS's async se
 - 등록금 and 법령교육 소명 are a flag on the form (6) / (7) rows (비고 '소명'), with a 사유 and a 메모 (WO-V2, decision
   #129). A later upload of the form replaces them, like every other edit. A 법령교육 소명 for a student without a
   form (7) row (WO-V3) uses the key ``NO_ROW``; it is kept in ``exemption_records``, so an upload leaves it alone.
+- The 사회통합프로그램·사전평가 code can carry a 사전평가 점수 (WO-R4). It is compared with the rule and shown as 기준
+  미달 when below; it never blocks a save. Another code drops it.
 - Evidence files belong to (indicator, 학번), so they survive a replaced 소명 set.
 
 A save recalculates the school's result. ``view(..., proposed=...)`` computes the values for a set without saving
@@ -19,6 +21,7 @@ import dataclasses
 import hashlib
 import mimetypes
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 from pathlib import PurePath
 
 from sqlalchemy import delete, select
@@ -26,8 +29,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services.ieqas_recalc import context_for, load_data, load_ruleset
 from ieqas.calc.dropout import DropoutClaimIn, dropped_in_window
-from ieqas.calc.language import LangClaimIn, LangStudentRow, english_scores, enrolled_population, new_population
+from ieqas.calc.language import (
+    LangClaimIn,
+    LangStudentRow,
+    english_scores,
+    enrolled_population,
+    new_population,
+    pretest_code,
+    pretest_rule,
+)
 from ieqas.calc.verdict import LABELS
+from ieqas.core.decimal_utils import format_decimal
 from ieqas.core.terms import normalize_term
 from ieqas.calc.law_edu import LawAttendanceIn
 from ieqas.domain import (
@@ -49,6 +61,8 @@ ROW_CLAIMS = (Indicator.TUITION, Indicator.LAW_EDU)  # 소명 is a flag on the f
 
 NO_ROW = "@none"  # the key of a 법령교육 소명 without a form (7) row
 
+PRETEST_MAX = 100  # 사전평가 is marked out of 100
+
 EVIDENCE_MAX_BYTES = 20 * 1024 * 1024
 EVIDENCE_EXTENSIONS = ("pdf", "jpg", "jpeg", "png", "gif", "hwp", "hwpx", "doc", "docx", "xls", "xlsx", "zip")
 
@@ -65,6 +79,7 @@ class ClaimEdit:
     code: int
     other_reason: str | None = None
     term: str | None = None
+    pretest_score: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -93,7 +108,8 @@ def check_indicator(indicator: str) -> str:
     return indicator
 
 
-def _validate(indicator: str, claims: list[ClaimEdit]) -> list[ClaimEdit]:
+def _validate(indicator: str, claims: list[ClaimEdit], score_code: int | None) -> list[ClaimEdit]:
+    """``score_code``: the code that takes a 사전평가 점수; the score of any other code is dropped."""
     table = CLAIM_CODES[indicator]
     seen: set[str] = set()
     out = []
@@ -110,8 +126,14 @@ def _validate(indicator: str, claims: list[ClaimEdit]) -> list[ClaimEdit]:
             term = normalize_term(term)
             if term is None:
                 raise ClaimError(f"{no}: 연도/학기 형식이 아닙니다 ({c.term})")
+        score = c.pretest_score if c.code == score_code else None
+        if score is not None:
+            if not (score.is_finite() and 0 <= score <= PRETEST_MAX):
+                raise ClaimError(f"{no}: 사전평가 점수는 0~{PRETEST_MAX}점입니다")
+            if score != score.quantize(Decimal("0.01")):
+                raise ClaimError(f"{no}: 사전평가 점수는 소수점 둘째 자리까지 입력합니다")
         seen.add(no)
-        out.append(ClaimEdit(no, c.code, (c.other_reason or "").strip() or None, term))
+        out.append(ClaimEdit(no, c.code, (c.other_reason or "").strip() or None, term, score))
     return out
 
 
@@ -164,8 +186,8 @@ def _apply(data: TenantData, indicator: str, claims: list[ClaimEdit], refs: dict
         data.claims_dropout = [DropoutClaimIn(c.student_no, c.code, c.term, c.other_reason, has_evidence(c.student_no))
                                for c in claims]
         return
-    lang = [LangClaimIn(c.student_no, c.code, other_reason=c.other_reason, has_evidence=has_evidence(c.student_no))
-            for c in claims]
+    lang = [LangClaimIn(c.student_no, c.code, other_reason=c.other_reason, has_evidence=has_evidence(c.student_no),
+                        pretest_score=c.pretest_score) for c in claims]
     if indicator == Indicator.LANG_NEW:
         data.claims_new = lang
     else:
@@ -209,14 +231,15 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
     editable_codes = indicator in CLAIM_EDITABLE
     records = await _records(session, tenant, indicator) if editable_codes else []
     refs = {r.student_no: r.evidence_ref for r in records}
+    score_code = pretest_code(indicator, rules) if indicator in LANG_INDICATORS else None
     preview = False
     if editable_codes and proposed is not None:
-        proposed = _validate(indicator, proposed)
+        proposed = _validate(indicator, proposed, score_code)
         _apply(data, indicator, proposed, refs)
         current = {c.student_no: c for c in proposed}
         preview = True
     else:
-        current = {r.student_no: ClaimEdit(r.student_no, r.code, r.other_reason, r.term) for r in records}
+        current = {r.student_no: ClaimEdit(r.student_no, r.code, r.other_reason, r.term, r.pretest_score) for r in records}
     if indicator in ROW_CLAIMS and proposed_rows is not None:
         _apply_rows(data, indicator, _validate_rows(indicator, proposed_rows, data))
         preview = True
@@ -243,14 +266,23 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
                 "evidence_ref": refs.get(no) if c else None, "evidence": evidence.get(no, [])}
 
     if indicator in LANG_INDICATORS:
+        def pretest(no: str) -> dict:
+            """What the screen needs before a score is typed: this student's minimum."""
+            s = data.students.get(no)
+            rule = pretest_rule(indicator, s, rules) if s is not None and score_code is not None else None
+            c = current.get(no)
+            return {"pretest_score": format_decimal(c.pretest_score) if c else None,
+                    "pretest_min": format_decimal(rule.value) if rule else None}
+
         rows = list(outcome.rows)
         if not rows:  # no scores and no 소명 yet: still list the population so 소명 can be entered
             members = (new_population if indicator == Indicator.LANG_NEW else enrolled_population)(data.students, ctx)
             rows = [LangStudentRow(no, col) for no, col in members.items()]
         listed = {r.student_no for r in rows}
-        out_rows = [{**person(r.student_no), **asdict(r), **claim_fields(r.student_no), "outside": False, "seq": i}
+        out_rows = [{**person(r.student_no), **asdict(r), **claim_fields(r.student_no), **pretest(r.student_no),
+                     "outside": False, "seq": i}
                     for i, r in enumerate(rows, 1)]
-        out_rows += [{**person(no), **claim_fields(no), "outside": True, "claim_status": "outside",
+        out_rows += [{**person(no), **claim_fields(no), **pretest(no), "outside": True, "claim_status": "outside",
                       "notes": ["대상 명단(신입·재학 모수)에 없는 학생"]}
                      for no in current if no not in listed]
     elif indicator == Indicator.DROPOUT:
@@ -301,6 +333,7 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
         "editable": True, "kind": "row" if indicator in ROW_CLAIMS else "code",
         "codes": [{"code": k, "label": v} for k, v in CLAIM_CODES.get(indicator, {}).items()],
         "english_scores": english_scores(ctx) if indicator in LANG_INDICATORS else [],
+        "pretest_code": score_code,
         "reasons": [{"code": k, "label": v} for k, v in ROW_CLAIM_REASONS.get(indicator, {}).items()],
         "before": stage_dict(outcome.before), "after": stage_dict(outcome.after),
         "summary": outcome.after.detail.get("claims"), "rows": out_rows, "preview": preview,
@@ -308,7 +341,10 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
 
 
 def _claim_dict(c: ExemptionRecord | ClaimEdit) -> dict:
-    return {"code": c.code, "other_reason": c.other_reason, "term": c.term}
+    out = {"code": c.code, "other_reason": c.other_reason, "term": c.term}
+    if c.pretest_score is not None:
+        out["pretest_score"] = str(c.pretest_score.quantize(Decimal("0.01")))
+    return out
 
 
 async def save(session: AsyncSession, tenant: Tenant, indicator: str, claims: list[ClaimEdit]) -> tuple[dict, dict]:
@@ -316,7 +352,9 @@ async def save(session: AsyncSession, tenant: Tenant, indicator: str, claims: li
     check_indicator(indicator)
     if indicator not in CLAIM_EDITABLE:
         raise ClaimError("이 지표의 소명은 양식 행에 표시합니다")
-    claims = _validate(indicator, claims)
+    score_code = (pretest_code(indicator, await load_ruleset(session, tenant))
+                  if indicator in LANG_INDICATORS else None)
+    claims = _validate(indicator, claims, score_code)
     existing = {r.student_no: r for r in await _records(session, tenant, indicator)}
     before = {no: _claim_dict(r) for no, r in existing.items()}
     after = {c.student_no: _claim_dict(c) for c in claims}
@@ -324,10 +362,11 @@ async def save(session: AsyncSession, tenant: Tenant, indicator: str, claims: li
                                                         ExemptionRecord.indicator == indicator))
     for c in claims:
         old = existing.get(c.student_no)
-        unchanged = old is not None and (old.code, old.other_reason, old.term) == (c.code, c.other_reason, c.term)
+        unchanged = old is not None and _claim_dict(old) == _claim_dict(c)
         session.add(ExemptionRecord(
             tenant_id=tenant.id, course_type=tenant.course_type, indicator=indicator, student_no=c.student_no,
-            code=c.code, other_reason=c.other_reason, term=c.term, evidence_ref=old.evidence_ref if old else None,
+            code=c.code, other_reason=c.other_reason, term=c.term, pretest_score=c.pretest_score,
+            evidence_ref=old.evidence_ref if old else None,
             status=old.status if unchanged else "claimed", source=old.source if unchanged else CLAIM_SOURCE_MANUAL,
         ))
     await session.flush()

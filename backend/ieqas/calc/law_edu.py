@@ -8,7 +8,8 @@
 
 소명 (소명 후 only): a 소명자's form (7) row counts like any other. Three 사유 (WO-V3) count without a qualifying
 program, and without a form (7) row: 입학 전 이수, 사회통합프로그램 5단계 이상, 조기적응프로그램. They always need 증빙, and
-are counted on their own line (``DIRECT``), so program counts + that line = ②.
+are counted on their own line (``DIRECT``), so program counts + that line = ②. The rule LAW_DIRECT_PLACEMENT can
+put them on the first qualifying program's row instead (WO-R3, until 재단 answers F-6); ② does not change.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from ieqas.domain import (
 
 DIRECT = ""  # the "program" of a 소명 counted by its 사유
 DIRECT_NAME = "소명 인정 (교육프로그램 외)"
+PLACE_ON_PROGRAM = "program"  # LAW_DIRECT_PLACEMENT: "line" (default) or this
 
 LEAVER_STATUSES = frozenset({EnrollmentStatus.WITHDRAWN, EnrollmentStatus.EXPELLED, EnrollmentStatus.LEAVE})
 
@@ -223,6 +225,10 @@ def compute_law_edu(
         counts: dict[str, int] = {}
         for pid in assigned.values():
             counts[pid] = counts.get(pid, 0) + 1
+        placed_on = _direct_program(rules, rows) if counts.get(DIRECT) else None
+        direct_count = counts.get(DIRECT, 0)
+        if placed_on is not None:
+            counts[placed_on] = counts.get(placed_on, 0) + counts.pop(DIRECT)
         for pid, row in rows.items():
             if stage == Stage.BEFORE:
                 row.count_before = counts.get(pid, 0)
@@ -243,7 +249,8 @@ def compute_law_edu(
         value.detail["programs"].sort(key=lambda p: (rows[p["program_id"]].edu_date, p["program_id"]))
         if counts.get(DIRECT):
             value.detail["programs"].append({"program_id": DIRECT, "name": DIRECT_NAME, "count": counts[DIRECT]})
-        value.detail["direct_claims"] = counts.get(DIRECT, 0)
+        value.detail["direct_claims"] = direct_count
+        value.detail["direct_program"] = placed_on  # the program row that holds them, or None: a line of their own
         if value.ratio is None:
             value.status = ResultStatus.NOT_COMPUTABLE
             value.warnings.append("산출 불가: 기준일 재학생이 없습니다")
@@ -279,6 +286,13 @@ def compute_law_edu(
                       excluded_leavers=leavers,
                       attendance=_attendance_rows(attendance, rows, member_set, assigned_by_stage, blocked, direct,
                                                   counted_by_reason))
+
+
+def _direct_program(rules, programs: dict[str, LawProgramRow]) -> str | None:
+    """The program row that takes the students counted by their 사유 (WO-R3), or None for a line of their own."""
+    if not rules.has("LAW_DIRECT_PLACEMENT") or rules.text("LAW_DIRECT_PLACEMENT") != PLACE_ON_PROGRAM:
+        return None
+    return next((pid for pid, p in programs.items() if p.qualifies), None)  # rows are in 교육일자 order
 
 
 def _direct_problem(a: LawAttendanceIn, programs: dict[str, LawProgramRow]) -> tuple[str, str] | None:

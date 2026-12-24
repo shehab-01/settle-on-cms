@@ -1,12 +1,13 @@
-"""IEQAS v2.3 screen inputs (WO-05, WO-09; 양식 10·11, 학과 → 계열).
+"""IEQAS v2.3 screen inputs (WO-05, WO-09: 내국인 집계, 공시값, 학과 → 계열).
 
-GET  /ieqas/domestic                       — form (10) 내국인 학생 수·등록금·장학금 by 산출 학기
-PUT  /ieqas/domestic                       — replace form (10)
+GET  /ieqas/domestic                       — 내국인 학생 수·등록금·장학금 by 산출 학기
+PUT  /ieqas/domestic                       — replace them
 GET  /ieqas/dept-field-map                 — 학과 → 계열 map, plus the 학과 of form (1) not in it
 PUT  /ieqas/dept-field-map                 — replace the map
-GET  /ieqas/disclosures                    — form (11) 공시값 (latest base year per indicator)
+GET  /ieqas/disclosures                    — 공시값 (latest base year per indicator)
 PUT  /ieqas/disclosures/{indicator}        — typed-in 공시값 (lang_enrolled | dropout)
 PATCH /ieqas/disclosures/{indicator}/reason — 불일치 사유
+POST /ieqas/disclosures/preview            — 파일 검증 of a 대학알리미 file: what 확정 would replace (nothing stored)
 POST /ieqas/disclosures/import             — 대학알리미 4-바-1/4-바-2 file → 공시값 (and the comparison)
 GET  /ieqas/disclosures/imports            — imported files
 GET  /ieqas/disclosures/compare            — 공시 대조: SettleOn 소명 전 vs 공시
@@ -36,7 +37,7 @@ router = APIRouter(prefix="/ieqas", tags=["ieqas"])
 
 
 class DomesticRow(BaseModel):
-    """양식 (10): 학기별 내국인 학생 수(④), 등록금 총액(⑤), 장학금 총액(⑥) — 원 단위."""
+    """내국인 집계: 학기별 내국인 학생 수(④), 등록금 총액(⑤), 장학금 총액(⑥) — 원 단위."""
 
     semester: str
     student_count: int = Field(ge=0)
@@ -50,7 +51,7 @@ class DeptFieldRow(BaseModel):
 
 
 class LangDisclosure(BaseModel):
-    """양식 (11) 4-바-1 학위과정 언어능력 (재학 소명 전)."""
+    """공시값 4-바-1 학위과정 언어능력 (재학 소명 전)."""
 
     title_year: int = 2026
     base_year: int = 2026
@@ -66,7 +67,7 @@ class LangDisclosure(BaseModel):
 
 
 class DropoutDisclosure(BaseModel):
-    """양식 (11) 4-바-2 학위과정 재적·중도탈락 + C-1 소명 값."""
+    """공시값 4-바-2 학위과정 재적·중도탈락 + C-1 소명 값."""
 
     title_year: int = 2026
     base_year: int = 2025
@@ -129,7 +130,7 @@ def _disclosure_indicator(indicator: str) -> str:
     return indicator
 
 
-# ───────────── 양식 (10) ─────────────
+# ───────────── 내국인 집계 ─────────────
 
 
 @router.get("/domestic")
@@ -147,7 +148,7 @@ async def put_domestic(body: list[DomesticRow], session: AsyncSession = Depends(
         raise HTTPException(422, str(exc)) from exc
     b, a = _changed(before, after)
     if a:
-        _audit(session, tenant, user, "IEQAS_DOMESTIC_UPDATE", "domestic", "양식 (10) 내국인 집계 변경", b, a)
+        _audit(session, tenant, user, "IEQAS_DOMESTIC_UPDATE", "domestic", "내국인 집계 변경", b, a)
     return {**await inputs.get_domestic(session, tenant), "ieqas": await recalculate_quietly(session, tenant.id)}
 
 
@@ -173,7 +174,7 @@ async def put_dept_map(body: list[DeptFieldRow], session: AsyncSession = Depends
     return {**await inputs.get_dept_map(session, tenant), "ieqas": await recalculate_quietly(session, tenant.id)}
 
 
-# ───────────── 양식 (11) 공시값 ─────────────
+# ───────────── 공시값 (양식 10) ─────────────
 
 
 @router.get("/disclosures")
@@ -191,12 +192,31 @@ async def get_compare(session: AsyncSession = Depends(get_db), tenant_id=Depends
     return await inputs.compare(session, await _tenant(session, tenant_id))
 
 
+@router.post("/disclosures/preview")
+async def preview_disclosure(
+    file: UploadFile = File(...),
+    school_level: str | None = Form(None),
+    title_year: int | None = Form(None),
+    school_name: str | None = Form(None),
+    session: AsyncSession = Depends(get_db),
+    tenant_id=Depends(get_current_tenant_id),
+) -> dict:
+    tenant = await _tenant(session, tenant_id)
+    try:
+        return await inputs.preview_disclosure(session, tenant, file.filename or "disclosure.xlsx", await file.read(),
+                                               school_level=school_level or None, title_year=title_year,
+                                               school_name=school_name or None)
+    except ValueError as exc:  # UploadError and unreadable files
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.post("/disclosures/import", status_code=201)
 async def import_disclosure(
     file: UploadFile = File(...),
     school_level: str | None = Form(None),
     title_year: int | None = Form(None),
     school_name: str | None = Form(None),
+    acknowledged: bool = Form(False),  # the 검증 warnings were seen and checked
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
     user: User = Depends(require_active),
@@ -206,14 +226,19 @@ async def import_disclosure(
     try:
         record = await inputs.import_disclosure(session, tenant, file.filename or "disclosure.xlsx", content,
                                                 school_level=school_level or None, title_year=title_year,
-                                                school_name=school_name or None)
+                                                school_name=school_name or None, acknowledged=acknowledged,
+                                                uploader=getattr(user, "name", None) or "")
+    except inputs.NeedsAcknowledgement as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:  # UploadError and unreadable files
         raise HTTPException(422, str(exc)) from exc
     body = inputs.import_body(record)
     _audit(session, tenant, user, "IEQAS_DISCLOSURE_IMPORT", f"import:{record.file_kind}",
-           f"공시 파일 가져오기: {record.file_name}", None, {k: v for k, v in body.items() if k != "created_at"})
+           f"공시 파일 가져오기: {record.file_name}", None, {k: v for k, v in body.items() if k not in ("created_at", "datetime")})
     ieqas = await recalculate_quietly(session, tenant.id)
-    return {"import": body, "compare": await inputs.compare(session, tenant), "ieqas": ieqas}
+    out = {"import": body, "compare": await inputs.compare(session, tenant), "ieqas": ieqas}
+    await session.commit()  # get_db commits after the response is sent: the screen reloads the history at once
+    return out
 
 
 @router.put("/disclosures/{indicator}")

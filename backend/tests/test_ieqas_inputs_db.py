@@ -48,10 +48,37 @@ def test_import_sums_files_per_school(run_db) -> None:
         assert (drop.base_year, drop.enrolled, drop.dropped, drop.source) == (2025, 226, 15, "import")
 
         # Re-importing the 대학 file replaces its share instead of adding it twice.
-        await inputs.import_disclosure(session, tenant, "4-2-대학-수정.xlsx", to_xlsx(drop_univ()))
+        await inputs.import_disclosure(session, tenant, "4-2-대학-수정.xlsx", to_xlsx(drop_univ()), acknowledged=True)
         await session.refresh(drop)
         assert drop.enrolled == 226
         assert len(await inputs.list_imports(session, tenant)) == 5
+
+    run_db(body)
+
+
+def test_a_file_that_replaces_typed_values_or_repeats_needs_the_check(run_db) -> None:
+    """WO-R9 with WO-U1, U2, U4: 검증 stores nothing and says what 확정 would replace."""
+    async def body(session):
+        tenant = await univ(session)
+        file = ("4-2-대학.xlsx", to_xlsx(drop_univ()))
+        first = await inputs.preview_disclosure(session, tenant, *file)
+        assert first["file_kind"] == "4-2" and first["current"] is None and first["warnings"] == []
+        assert await inputs.list_imports(session, tenant) == []
+
+        await inputs.put_disclosure(session, tenant, "dropout", {"title_year": 2026, "base_year": 2025, "enrolled": 9,
+                                                                 "dropped": 1})
+        assert "직접 입력한 공시값" in (await inputs.preview_disclosure(session, tenant, *file))["warnings"][0]
+        with pytest.raises(inputs.NeedsAcknowledgement):
+            await inputs.import_disclosure(session, tenant, *file)
+        await inputs.import_disclosure(session, tenant, *file, acknowledged=True, uploader="담당자")
+
+        again = await inputs.preview_disclosure(session, tenant, *file)
+        assert "이미 반영된 파일과 같습니다" in again["warnings"][0] and again["current"]["file_name"] == file[0]
+        assert [(r["file_name"], r["in_use"]) for r in await inputs.list_imports(session, tenant)] == [(file[0], True)]
+        # typed values on top: the file's numbers are no longer the 공시값
+        await inputs.put_disclosure(session, tenant, "dropout", {"title_year": 2026, "base_year": 2025, "enrolled": 9,
+                                                                 "dropped": 1})
+        assert [r["in_use"] for r in await inputs.list_imports(session, tenant)] == [False]
 
     run_db(body)
 
@@ -177,10 +204,19 @@ def test_api(run_db) -> None:
                 assert (await client.patch("/ieqas/disclosures/lang_enrolled/reason",
                                            json={"reason": "x"})).status_code == 404
 
+                preview = await client.post("/ieqas/disclosures/preview",
+                                            files={"file": ("4-1.xlsx", to_xlsx(lang_univ()))})
+                assert preview.status_code == 200 and preview.json()["warnings"] == [], preview.text
                 imported = await client.post("/ieqas/disclosures/import",
                                              files={"file": ("4-1.xlsx", to_xlsx(lang_univ()))})
                 assert imported.status_code == 201, imported.text
                 assert imported.json()["import"]["totals"]["enrolled"] == 120
+                repeat = await client.post("/ieqas/disclosures/import",
+                                           files={"file": ("4-1.xlsx", to_xlsx(lang_univ()))})
+                assert repeat.status_code == 409 and "이미 반영된 파일" in repeat.json()["detail"]
+                history = (await client.get("/uploads/history")).json()
+                assert [(h["type"], h["file"], h["status"]) for h in history] == [
+                    ("대학알리미 공시값 (4-바-1 · 대학)", "4-1.xlsx", "현재 적용 중")]
                 bad = await client.post("/ieqas/disclosures/import", files={"file": ("x.xlsx", b"not a workbook")})
                 assert bad.status_code == 422
 

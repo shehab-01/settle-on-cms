@@ -46,7 +46,7 @@ ACTION_KR = {
     "IEQAS_DISCLOSURE_REASON": "공시 불일치 사유",
     "IEQAS_DISCLOSURE_EVIDENCE_CREATE": "공시 불일치 증빙 첨부",
     "IEQAS_DISCLOSURE_EVIDENCE_DELETE": "공시 불일치 증빙 삭제",
-    "IEQAS_DOMESTIC_UPDATE": "내국인 집계 (양식 10) 변경",
+    "IEQAS_DOMESTIC_UPDATE": "내국인 집계 변경",
     "IEQAS_DEPT_MAP_UPDATE": "학과→계열 매핑 변경",
     "IEQAS_SCHOOL_NAMES_UPDATE": "공시 학교명 변경",
     "IEQAS_SUPPLEMENT": "보완 입력",

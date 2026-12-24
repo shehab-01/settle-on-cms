@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 
 import {
   Select,
@@ -11,7 +12,8 @@ import {
 } from "@/components/ui/select";
 import { SectionCard } from "@/components/common/section-card";
 import { FormField } from "@/components/common/form-field";
-import { UPLOAD_TYPES } from "@/data/upload";
+import { DisclosureUpload } from "@/components/upload/disclosure-upload";
+import { DISCLOSURE_PARAM, DISCLOSURE_TYPE, UPLOAD_TYPES } from "@/data/upload";
 import {
   commitUpload,
   downloadErrorRows,
@@ -41,7 +43,24 @@ const MAX_ERRORS_SHOWN = 10;
  * then 확정. Official forms replace the form's data on confirm; the visa upload keeps the old merge.
  */
 export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
-  const [type, setType] = React.useState(UPLOAD_TYPES[0]);
+  const params = useSearchParams();
+  const [type, setType] = React.useState(params.get("type") === DISCLOSURE_PARAM ? DISCLOSURE_TYPE : UPLOAD_TYPES[0]);
+  const typeSelect = (disabled: boolean) => (
+    <FormField label="업로드 유형" className="mb-3">
+      <Select value={type} onValueChange={changeType} disabled={disabled}>
+        <SelectTrigger className="w-full text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {[...UPLOAD_TYPES, DISCLOSURE_TYPE].map((t) => (
+            <SelectItem key={t} value={t} className="text-xs">
+              {t}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </FormField>
+  );
   const [file, setFile] = React.useState<File | null>(null);
   const [dragging, setDragging] = React.useState(false);
 
@@ -170,22 +189,18 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   const confirmBlocked =
     official && (!preview || preview.can_confirm === false || (needsAck && ackedFor !== preview));
 
+  if (type === DISCLOSURE_TYPE) {
+    return (
+      <SectionCard title="파일 업로드">
+        {typeSelect(false)}
+        <DisclosureUpload onCommitted={onCommitted} />
+      </SectionCard>
+    );
+  }
+
   return (
     <SectionCard title="파일 업로드">
-      <FormField label="업로드 유형" className="mb-3">
-        <Select value={type} onValueChange={changeType} disabled={busy !== null}>
-          <SelectTrigger className="w-full text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {UPLOAD_TYPES.map((t) => (
-              <SelectItem key={t} value={t} className="text-xs">
-                {t}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </FormField>
+      {typeSelect(busy !== null)}
 
       {slug === "tuition" && (
         <FormField label="등록금 열의 금액은 무엇입니까? 파일은 하나만 올립니다." className="mb-3">

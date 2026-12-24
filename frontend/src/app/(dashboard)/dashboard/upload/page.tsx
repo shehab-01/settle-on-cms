@@ -1,3 +1,5 @@
+import * as React from "react";
+
 import { PageHeader } from "@/components/common/page-header";
 import { FlowSteps } from "@/components/common/flow-steps";
 import { UploadArea } from "@/components/upload/upload-area";
@@ -22,7 +24,9 @@ export default function Page() {
         ]}
       />
 
-      <UploadArea />
+      <React.Suspense>
+        <UploadArea />
+      </React.Suspense>
     </>
   );
 }

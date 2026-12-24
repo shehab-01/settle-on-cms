@@ -105,6 +105,11 @@ rules:
   - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option2, param: window_start, value_text: "2026-03-01", source: "서식 B-1 C6 (선택2)"}
   - {indicator: LAW_PERIOD, tracks: ["*"], school_types: ["*"], variant: option2, param: window_end, value_text: "2026-08-31", source: "서식 B-1 C6 (선택2)"}
 
+  # Where a student counted by one of the three 소명 사유 (입학 전 이수, 사회통합프로그램, 조기적응프로그램) goes in the B-1
+  # program table (WO-R3, provisional until F-6). line: a "소명 인정" line of its own, inside 소계. program: added to the
+  # first qualifying program (without one, the line stays). 소계 and the 이수율 are the same either way.
+  - {indicator: LAW_DIRECT_PLACEMENT, tracks: ["*"], school_types: ["*"], value_text: "line", source: "WO-R3 (개정 7)", status: "미확정(F-6)"}
+
   # ───────────── 공인 언어능력 ─────────────
   - {mapping_key: "LANG_NEW.{track_ko}.rate", indicator: LANG_NEW, tracks: [new, monitoring], school_types: ["*"], comparator: gte, value: 40, unit: "%", outcome: pass, source: "편람 p.18, 25, 103"}
   - {mapping_key: "LANG_NEW.실태조사.rate", indicator: LANG_NEW, tracks: [survey], school_types: ["*"], comparator: lt, value: 15, unit: "%", outcome: poor, source: "편람 p.18, 25, 103"}
@@ -125,6 +130,17 @@ rules:
   - {indicator: LANG_CAP_CODE, tracks: ["*"], school_types: ["*"], value: 5, source: "서식 C-2(신입) O56 ⑤ 국내대학 부설 어학연수기관 1년 이상; 사용자 결정 1"}
   - {indicator: LANG_NEW_COUNTRY_CODE, tracks: ["*"], school_types: ["*"], value: 9, source: "서식 C-2(신입) F16: ⑨ 영어권 → 영어권 외국인 유학생 칸, 나머지 코드는 기타 칸"}
   - {indicator: LANG_ENR_EXCLUDE_NEW_CODE, tracks: ["*"], school_types: ["*"], value: 2, source: "서식 C-2(재학) P47 ② 신입생 제외: 25.2·26.1 신·편입생을 뺀 충족률 제출 가능(증빙 필수)"}
+  # 사회통합프로그램 사전평가 score of 소명 ③ (WO-R4): checked and shown, never blocks. arts = 한국어트랙 예체능.
+  - {indicator: LANG_NEW_PRETEST_CODE, tracks: ["*"], school_types: ["*"], value: 3, source: "서식 C-2(신입) ③ 사회통합프로그램 단계 또는 사전평가 점수"}
+  - {indicator: LANG_ENR_PRETEST_CODE, tracks: ["*"], school_types: ["*"], value: 3, source: "서식 C-2(재학) ③ 사회통합프로그램 단계 또는 사전평가 점수"}
+  - {indicator: LANG_NEW_PRETEST_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: general, comparator: gte, value: 61, unit: 점, source: "WO-R4 (개정 7): 신입 대학·대학원 61점"}
+  - {indicator: LANG_NEW_PRETEST_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: arts, comparator: gte, value: 41, unit: 점, source: "WO-R4 (개정 7): 신입 전문대·예체능 41점"}
+  - {indicator: LANG_NEW_PRETEST_MIN, tracks: ["*"], school_types: [college], variant: general, comparator: gte, value: 41, unit: 점, source: "WO-R4 (개정 7): 신입 전문대·예체능 41점"}
+  - {indicator: LANG_NEW_PRETEST_MIN, tracks: ["*"], school_types: [college], variant: arts, comparator: gte, value: 41, unit: 점, source: "WO-R4 (개정 7): 신입 전문대·예체능 41점"}
+  - {indicator: LANG_ENR_PRETEST_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: general, comparator: gte, value: 81, unit: 점, source: "WO-R4 (개정 7): 재학 대학·대학원 81점"}
+  - {indicator: LANG_ENR_PRETEST_MIN, tracks: ["*"], school_types: [univ4, grad_univ], variant: arts, comparator: gte, value: 61, unit: 점, source: "WO-R4 (개정 7): 재학 전문대·예체능 61점"}
+  - {indicator: LANG_ENR_PRETEST_MIN, tracks: ["*"], school_types: [college], variant: general, comparator: gte, value: 61, unit: 점, source: "WO-R4 (개정 7): 재학 전문대·예체능 61점"}
+  - {indicator: LANG_ENR_PRETEST_MIN, tracks: ["*"], school_types: [college], variant: arts, comparator: gte, value: 61, unit: 점, source: "WO-R4 (개정 7): 재학 전문대·예체능 61점"}
   # 재학 소명 ① 일정기준 충족 (E-05, WO-08): checked against form (4) 출석·평균학점 and the TOPIK II score.
   - {indicator: LANG_ENR_CLAIM1_CODE, tracks: ["*"], school_types: ["*"], value: 1, source: "서식 C-2(재학) P44 ① 일정기준 충족자"}
   - {indicator: LANG_ENR_CLAIM1, tracks: ["*"], school_types: ["*"], param: score_pct, comparator: gte, value: 90, unit: "%", source: "서식 C-2(재학) P44: TOPIK 4급(예체능·전문대 3급) 필요 점수의 90% 이상"}

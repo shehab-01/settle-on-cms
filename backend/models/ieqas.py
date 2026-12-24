@@ -103,6 +103,7 @@ class ExemptionRecord(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'claimed'"))
     source: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'upload'"))
     term: Mapped[str | None] = mapped_column(String(10))  # 중도탈락 소명자 연도/학기
+    pretest_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # 언어 ③ 사전평가 점수 (WO-R4)
 
     __table_args__ = (
         CheckConstraint(_in("indicator", ("lang_new", "lang_enrolled", "dropout", "law_edu")),
@@ -265,6 +266,7 @@ class DisclosureImport(Base, CreatedAtMixin):
     base_year: Mapped[int] = mapped_column(Integer, nullable=False)
     totals: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     matched_rows: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    uploader: Mapped[str] = mapped_column(String(100), nullable=False, server_default=text("''"))
 
     __table_args__ = (
         CheckConstraint(_in("file_kind", ("4-1", "4-2")), name="ck_disclosure_import_kind"),

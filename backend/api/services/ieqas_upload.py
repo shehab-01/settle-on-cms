@@ -801,6 +801,14 @@ async def _existing_count(session: AsyncSession, tenant: Tenant, code: str) -> i
     return total
 
 
+async def _pretest_scores(session: AsyncSession, tenant: Tenant) -> dict[tuple[str, str, int], Decimal]:
+    """사전평가 점수 typed on the 소명 screen (WO-R4). Form (2) has no column for it, so a re-upload that keeps the
+    student's 소명 code keeps the score."""
+    return {(r.indicator, r.student_no, r.code): r.pretest_score for r in (await session.scalars(
+        select(ExemptionRecord).where(*_scope_where(ExemptionRecord, tenant),
+                                      ExemptionRecord.pretest_score.is_not(None)))).all()}
+
+
 async def _insert(session: AsyncSession, values: list[dict]) -> None:
     by_model: dict = {}
     for v in values:
@@ -881,11 +889,15 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
         deleted = 0
         for model in _REPLACED[code]:
             deleted += (await session.execute(delete(model).where(*_scope_where(model, tenant)))).rowcount
+        scores = await _pretest_scores(session, tenant) if code == "2" else {}
         if code in CLAIM_INDICATORS:
             deleted += (await session.execute(delete(ExemptionRecord).where(
                 *_scope_where(ExemptionRecord, tenant),
                 ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code])))).rowcount
         values = _models(a.form, tenant, a.valid_rows)
+        for v in values:  # one shape for every row of the insert
+            if code == "2" and v["_model"] is ExemptionRecord:
+                v["pretest_score"] = scores.get((v["indicator"], v["student_no"], v["code"]))
         inserted = len(values)
         await _insert(session, values)
         replaced = {"insert": inserted, "update": 0, "delete": deleted}

@@ -271,7 +271,7 @@ export async function recalculate(): Promise<Verdict> {
   return (await axiosInstance.post<Verdict>("/ieqas/recalculate")).data;
 }
 
-// ───────────── 양식 (10) 내국인 집계 · 학과 → 계열 ─────────────
+// ───────────── 내국인 집계 · 학과 → 계열 ─────────────
 
 export type DomesticRow = {
   semester: string;

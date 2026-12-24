@@ -11,6 +11,7 @@ from datetime import date
 import pytest
 from sqlalchemy import select
 
+from api.services import ieqas_upload as up
 from ieqas.calc.law_edu import LawAttendanceIn
 from models import AuditLog, ClaimEvidenceFile, ExemptionRecord, LawEducationCompletion, TuitionRecord
 from tests import ieqas_sample as sample
@@ -80,6 +81,50 @@ def test_code_claims_preview_save_and_audit(run_db) -> None:
     run_db(body)
 
 
+def test_pretest_score_is_saved_shown_and_kept_by_a_form_2_upload(run_db) -> None:
+    """WO-R4: the score is stored, 기준 미달 is shown without blocking, and form (2), which has no column for it,
+    keeps it while the 소명 code stays."""
+    async def body(session):
+        tenant = await make_school(session)
+        await write(session, tenant, _data())
+
+        def claim(score, code=3):
+            return {"claims": [{"student_no": "S04", "code": code, "pretest_score": score}]}
+
+        async def row(client):
+            screen = (await client.get("/ieqas/claims/lang_enrolled")).json()
+            assert screen["pretest_code"] == 3
+            return next(r for r in screen["rows"] if r["student_no"] == "S04")
+
+        async with api(session, tenant) as client:
+            assert (await row(client))["pretest_min"] == "81"  # known before a score is typed
+            preview = (await client.put("/ieqas/claims/lang_enrolled?dry_run=true", json=claim(80))).json()
+            assert next(r for r in preview["rows"] if r["student_no"] == "S04")["pretest_below"]
+            for bad in (101, -1, "80.123", "NaN"):
+                assert (await client.put("/ieqas/claims/lang_enrolled", json=claim(bad))).status_code == 422, bad
+            assert (await client.put("/ieqas/claims/lang_enrolled", json=claim(80.5))).status_code == 200
+            saved = await row(client)
+            assert (saved["pretest_score"], saved["pretest_below"]) == ("80.5", True)
+            [audit] = await _audits(session, tenant, "IEQAS_CLAIMS_UPDATE")
+            assert audit.meta["after"]["S04"]["pretest_score"] == "80.50"
+
+            async def upload(code):
+                a = await up.analyze(session, tenant, up.official_form("topik"),
+                                     f"학번,구분,비고(소명자)\nS04,재학,{code}\n".encode("utf-8-sig"), "2.csv")
+                await up.commit(session, tenant, a, uploader="t", acknowledged=True)
+
+            await upload("③")
+            assert (await row(client))["pretest_score"] == "80.5"
+            await upload("⑤")
+            assert (await row(client))["pretest_score"] is None
+
+            # another code does not keep a score
+            await client.put("/ieqas/claims/lang_enrolled", json=claim(90, code=5))
+            assert (await row(client))["pretest_score"] is None
+
+    run_db(body)
+
+
 def test_row_claims_mark_the_form_rows(run_db) -> None:
     async def body(session):
         tenant = await make_school(session)
@@ -129,10 +174,10 @@ def test_evidence_files(run_db) -> None:
         tenant = await make_school(session)
         await write(session, tenant, _data())
         async with api(session, tenant) as client:
-            up = await client.post("/ieqas/evidence", data={"indicator": "lang_new", "student_no": "S00"},
-                                   files={"file": ("..\\이수증.pdf", b"%PDF-1.4 x", "application/pdf")})
-            assert up.status_code == 201, up.text
-            f = up.json()
+            sent = await client.post("/ieqas/evidence", data={"indicator": "lang_new", "student_no": "S00"},
+                                     files={"file": ("..\\이수증.pdf", b"%PDF-1.4 x", "application/pdf")})
+            assert sent.status_code == 201, sent.text
+            f = sent.json()
             assert f["file_name"] == "이수증.pdf" and f["ieqas"]["ok"]
             screen = (await client.get("/ieqas/claims/lang_new")).json()
             assert [e["id"] for e in next(r for r in screen["rows"] if r["student_no"] == "S00")["evidence"]] == [f["id"]]

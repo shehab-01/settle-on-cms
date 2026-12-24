@@ -72,7 +72,7 @@ export default function Page() {
             badge="★소명자 반영 전"
             cells={cells(detail.before)}
             onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
-            note="산식 [{(②-③)/①}/{(⑤-⑥)/④}]×100, 소수점 2자리. ①~③은 명단에서 자동 집계, ④~⑥은 대학이 입력합니다 (내국인 집계, 양식 10). 해당 값은 보고서와 같아야 합니다."
+            note="산식 [{(②-③)/①}/{(⑤-⑥)/④}]×100, 소수점 2자리. ①~③은 명단에서 자동 집계, ④~⑥은 대학이 입력합니다 (대학 기준 설정의 내국인 집계). 해당 값은 보고서와 같아야 합니다."
           />
           <FormStage
             indicator="tuition"

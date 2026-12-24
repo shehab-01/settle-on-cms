@@ -4,8 +4,10 @@ import * as React from "react";
 
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
+import { TenantLink as Link } from "@/components/common/tenant-link";
 import { Pill, type PillTone } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
+import { DISCLOSURE_PARAM } from "@/data/upload";
 import { DropoutClaimGuide } from "@/components/ieqas/help-tip";
 import { fmtInt, fmtRatio } from "@/components/ieqas/format";
 import { LoadState, schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
@@ -19,7 +21,6 @@ import {
   getDisclosures,
   getImports,
   getSchoolNames,
-  importDisclosure,
   putDisclosure,
   putSchoolNames,
   SCHOOL_LEVEL_LABEL,
@@ -72,138 +73,38 @@ function signed(n: number | null): string {
   return n > 0 ? `+${fmtInt(n)}` : fmtInt(n);
 }
 
-// ───────────── 불러오기 ─────────────
+// ───────────── 반영된 공시값 ─────────────
 
-function ImportCard({
-  imports,
-  onImported,
-}: {
-  imports: DisclosureImportRow[];
-  onImported: (compare: DisclosureCompareFull, text: string) => void;
-}) {
-  const [file, setFile] = React.useState<File | null>(null);
-  const [level, setLevel] = React.useState("");
-  const [titleYear, setTitleYear] = React.useState("");
-  const [schoolName, setSchoolName] = React.useState("");
-  const [showOptions, setShowOptions] = React.useState(false);
-  const [busy, setBusy] = React.useState(false);
-  const [msg, setMsg] = React.useState<Msg>(null);
-  const fileRef = React.useRef<HTMLInputElement>(null);
-
-  async function run() {
-    if (!file) return;
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await importDisclosure(file, {
-        school_level: level || undefined,
-        title_year: titleYear ? Number(titleYear) : undefined,
-        school_name: schoolName.trim() || undefined,
-      });
-      const imp = res.import;
-      const text = `${imp.file_name}: ${FILE_KIND_LABEL[imp.file_kind]} · ${SCHOOL_LEVEL_LABEL[imp.school_level]} · 기준연도 ${imp.base_year} (${imp.matched_rows.length}행 합산)`;
-      setMsg({ tone: "ok", text: `가져왔습니다. ${text}` });
-      setFile(null);
-      if (fileRef.current) fileRef.current.value = "";
-      onImported(res.compare, text);
-    } catch (e) {
-      const text = errText(e, "가져오지 못했습니다.");
-      setMsg({ tone: "err", text });
-      // 학교명·연도·구분을 못 찾은 경우: 옵션을 열어 다시 시도하게 한다
-      if (/학교명|행이 없습니다|연도|구분|열 구성/.test(text)) setShowOptions(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+/** Which 공시값 are compared, and the way to 엑셀 업로드 where the files go (WO-R9). */
+function SourceCard({ imports, compare }: { imports: DisclosureImportRow[]; compare: DisclosureCompareFull }) {
+  const used = imports.filter((r) => r.in_use);
+  const typed = INDICATORS.filter(({ key }) => compare[key]?.source === "manual");
+  const empty = INDICATORS.every(({ key }) => !compare[key] || compare[key]?.status === "missing" || compare[key]?.status === "not_applicable");
   return (
-    <SectionCard title="대학알리미 공시값 불러오기" className="mb-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".xlsx,.xls,.csv"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="text-[12px] file:mr-2 file:rounded-md file:border-0 file:bg-blue-lt file:px-3 file:py-1.5 file:text-[12px] file:font-bold file:text-blue"
-          disabled={busy}
-        />
-        <button type="button" onClick={run} disabled={!file || busy} className={button}>
-          {busy ? "가져오는 중…" : "가져오기"}
-        </button>
-        <button type="button" onClick={() => setShowOptions((v) => !v)} className={ghost}>
-          {showOptions ? "옵션 닫기" : "옵션"}
-        </button>
-      </div>
-      <div className="mt-2 text-[11px] font-medium text-slate-500">
-        4-바-1 · 4-바-2 파일 (xlsx · csv). 대학과 대학원 파일은 학교명으로 합산합니다. 같은 구분의 파일을 다시 올리면 바뀝니다.
-      </div>
-      {showOptions && (
-        <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-3">
-          <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-500">
-            학교 구분
-            <select className={input} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>
-              <option value="">자동 판별</option>
-              {Object.entries(SCHOOL_LEVEL_LABEL).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-500">
-            공시 연도 (제목)
-            <input
-              className={input}
-              inputMode="numeric"
-              placeholder="자동 (제목에서 읽음)"
-              value={titleYear}
-              onChange={(e) => setTitleYear(e.target.value.replace(/\D/g, ""))}
-              disabled={busy}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-500">
-            파일의 학교명
-            <input
-              className={input}
-              placeholder="비우면 우리 학교명"
-              value={schoolName}
-              onChange={(e) => setSchoolName(e.target.value)}
-              disabled={busy}
-            />
-          </label>
+    <SectionCard title="대학알리미 공시값" className="mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-[12px] font-medium leading-[1.7] text-slate-600">
+          {used.map((r) => (
+            <div key={r.id}>
+              공시값 반영: <b className="tabular-nums">{r.datetime}</b> (한국 시간) · {FILE_KIND_LABEL[r.file_kind]} ·{" "}
+              {SCHOOL_LEVEL_LABEL[r.school_level]} · 기준연도 {r.base_year} · {r.file_name}
+            </div>
+          ))}
+          {typed.map(({ key, label, form }) => (
+            <div key={key}>
+              {form} {label}: 직접 입력한 공시값
+            </div>
+          ))}
+          {empty && (
+            <div>
+              공시값을 아직 올리지 않았습니다. 엑셀 업로드에서 &ldquo;(10) 대학알리미 공시값&rdquo;을 올리면 대조가 시작됩니다.
+            </div>
+          )}
         </div>
-      )}
-      <Message msg={msg} />
-
-      {imports.length > 0 && (
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-max border-collapse text-[12px]">
-            <thead className="bg-slate-50 text-slate-500">
-              <tr>
-                {["파일", "종류", "구분", "공시 / 기준연도", "합산 행", "가져온 때"].map((h) => (
-                  <th key={h} className="border-b border-slate-200 px-2.5 py-1.5 text-left font-bold">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {imports.map((r) => (
-                <tr key={r.id} className="border-b border-slate-100">
-                  <td className="px-2.5 py-1.5 font-semibold text-slate-700">{r.file_name}</td>
-                  <td className="px-2.5 py-1.5">{FILE_KIND_LABEL[r.file_kind] ?? r.file_kind}</td>
-                  <td className="px-2.5 py-1.5">{SCHOOL_LEVEL_LABEL[r.school_level] ?? r.school_level}</td>
-                  <td className="px-2.5 py-1.5 tabular-nums">
-                    {r.title_year} / {r.base_year}
-                  </td>
-                  <td className="px-2.5 py-1.5 tabular-nums">{r.matched_rows.length}</td>
-                  <td className="px-2.5 py-1.5 text-slate-500">{r.created_at?.slice(0, 16).replace("T", " ")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+        <Link href={`/dashboard/upload?type=${DISCLOSURE_PARAM}`} className={cn(empty ? button : ghost, "shrink-0")}>
+          {empty ? "엑셀 업로드로 이동" : "공시값 다시 올리기 →"}
+        </Link>
+      </div>
     </SectionCard>
   );
 }
@@ -223,7 +124,7 @@ function CompareTable({ compare }: { compare: DisclosureCompareFull }) {
             {entry.base_year ? <span className="ml-1 text-slate-400">({entry.base_year})</span> : null}
           </td>
           <td className="px-2.5 py-2 text-slate-400" colSpan={3}>
-            {entry.status === "missing" ? `${ind.form} 공시값을 불러오거나 직접 입력하세요` : "이 학교 유형·트랙에는 대조하지 않습니다"}
+            {entry.status === "missing" ? `${ind.form} 공시값을 엑셀 업로드에서 올리거나 아래에서 직접 입력하세요` : "이 학교 유형·트랙에는 대조하지 않습니다"}
           </td>
           <td className="px-2.5 py-2">
             <Pill tone={STATUS[entry.status].tone}>{STATUS[entry.status].text}</Pill>
@@ -549,7 +450,7 @@ function ManualEntry({
     >
       {!open ? (
         <div className="text-[11.5px] font-medium text-slate-500">
-          공시 파일이 없을 때 양식 (11) 값을 직접 입력합니다. 저장하면 이 지표의 공시값이 입력값으로 바뀝니다.
+          공시 파일이 없을 때 공시값을 직접 입력합니다. 저장하면 이 지표의 공시값이 입력값으로 바뀝니다.
         </div>
       ) : (
         <>
@@ -725,17 +626,10 @@ export default function DisclosuresPage() {
   return (
     <>
       <PageHeader title="공시 대조" subtitle={schoolLine(config)} />
-      <ImportCard
-        imports={imports}
-        onImported={(c) => {
-          setCompare(c);
-          getImports().then(setImports).catch(() => undefined);
-          getDisclosures().then(setStored).catch(() => undefined);
-        }}
-      />
       <LoadState error={error} loading={!compare && !error} />
       {compare && (
         <>
+          <SourceCard imports={imports} compare={compare} />
           <CompareTable compare={compare} />
           <SectionCard title="불일치 소명" className="mb-4">
             <DropoutClaimGuide className="mb-3" />

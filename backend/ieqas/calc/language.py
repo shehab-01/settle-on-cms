@@ -82,6 +82,7 @@ class LangClaimIn:
     status: str = "claimed"
     other_reason: str | None = None
     has_evidence: bool = False  # an attached file or the upload's 증빙 ID
+    pretest_score: Decimal | None = None  # 사회통합프로그램 사전평가 점수, for the 사전평가 code only (WO-R4)
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,9 @@ class LangStudentRow:
     claim_status: str | None = None
     claim_evidence: bool = False
     candidate: bool = False  # 재학: meets ① 일정기준 but has no 소명 yet
+    pretest_score: Decimal | None = None  # 사전평가 점수 of the 소명 (WO-R4)
+    pretest_min: Decimal | None = None  # what this student needs
+    pretest_below: bool = False  # 기준 미달: shown, the 소명 still counts
 
 
 @dataclass
@@ -209,14 +213,17 @@ def english_scores(ctx: CalcContext) -> list[dict]:
     return out
 
 
+def _variant(student: StudentIn) -> str:
+    return "arts" if student.entry_track == EntryTrack.KO_ARTS else "general"
+
+
 class _Scorer:
     def __init__(self, ctx: CalcContext, indicator: str) -> None:
         self.ctx = ctx
         self.topik_indicator = "LANG_NEW_TOPIK_MIN" if indicator == Indicator.LANG_NEW else "LANG_ENR_TOPIK_MIN"
 
     def topik_rule(self, student: StudentIn) -> Rule:
-        variant = "arts" if student.entry_track == EntryTrack.KO_ARTS else "general"
-        return self.ctx.rules.get(self.topik_indicator, variant=variant)
+        return self.ctx.rules.get(self.topik_indicator, variant=_variant(student))
 
     def english_rule(self, family: str, on: date) -> Rule | None:
         rules = self.ctx.rules
@@ -383,6 +390,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
         claim = chosen.get(row.student_no)
         if claim is not None:
             row.claim_code, row.claim_evidence, row.claim_reason = claim.code, claim.has_evidence, claim.other_reason
+            _pretest(row, claim, students[row.student_no], Indicator.LANG_NEW, rules)
         if row.met_by is not None:
             row.counted_after = row.met_by
             if claim is not None:
@@ -415,6 +423,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
         value.detail["roster"] = roster
         value.warnings.extend(override_warnings)
     after.warnings.extend(claim_warnings)
+    after.warnings.extend(_pretest_warnings(rows))
     after.detail["claims"] = _summary(rows)
     if over_cap:
         after.warnings.append(f"자체평가(코드 {cap_code}) 소명 {over_cap}명이 상한({cap}명)을 넘어 반영하지 않았습니다")
@@ -455,6 +464,7 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
                 row.notes.append(f"소명 코드 {claim1.code} 가능: {'; '.join(claim1.check(student)[1])}")
             continue
         row.claim_code, row.claim_evidence, row.claim_reason = claim.code, claim.has_evidence, claim.other_reason
+        _pretest(row, claim, student, Indicator.LANG_ENROLLED, rules)
         if claim.code == exclude_code:
             if is_new_student(student, ctx):
                 if _blocked(row, claim, required):
@@ -502,10 +512,41 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
     after.detail["claims"] = _summary(rows)
     after.detail["claim1_candidates"] = [r.student_no for r in rows if r.candidate]
     after.warnings.extend(claim_warnings)
+    after.warnings.extend(_pretest_warnings(rows))
     return LangOutcome(before, after, sorted(rows, key=lambda r: (r.claim_code is None, r.student_no)))
 
 
 # ───────────── 소명 helpers ─────────────
+
+
+def pretest_code(indicator: str, rules: RuleSet) -> int | None:
+    """The 소명 code that takes a 사전평가 점수 (WO-R4), or None when the rules have none."""
+    name = "LANG_NEW_PRETEST_CODE" if indicator == Indicator.LANG_NEW else "LANG_ENR_PRETEST_CODE"
+    return int(rules.number(name)) if rules.has(name) else None
+
+
+def pretest_rule(indicator: str, student: StudentIn, rules: RuleSet) -> Rule | None:
+    name = "LANG_NEW_PRETEST_MIN" if indicator == Indicator.LANG_NEW else "LANG_ENR_PRETEST_MIN"
+    return rules.find(name, variant=_variant(student))
+
+
+def _pretest(row: LangStudentRow, claim: LangClaimIn, student: StudentIn, indicator: str, rules: RuleSet) -> None:
+    """Compare the 사전평가 점수 with the school's minimum. Below it the row says so; nothing else changes. No score
+    is fine: the same code also covers a completed 사회통합프로그램 level."""
+    if claim.pretest_score is None or claim.code != pretest_code(indicator, rules):
+        return
+    rule = pretest_rule(indicator, student, rules)
+    if rule is None:
+        return
+    row.pretest_score, row.pretest_min = claim.pretest_score, rule.value
+    if not rule.holds(claim.pretest_score):
+        row.pretest_below = True
+        row.notes.append(f"사전평가 {format_decimal(claim.pretest_score)}점: 기준 미달 ({rule.threshold_text})")
+
+
+def _pretest_warnings(rows: list[LangStudentRow]) -> list[str]:
+    below = sum(1 for r in rows if r.pretest_below)
+    return [f"사전평가 점수가 기준에 못 미치는 소명이 {below}명 있습니다. 증빙을 확인하세요"] if below else []
 
 
 def _blocked(row: LangStudentRow, claim: LangClaimIn, required: bool) -> bool:

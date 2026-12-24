@@ -23,7 +23,7 @@ const toDraft = (r: DomesticRow): Draft => ({
 });
 
 /**
- * 양식 (10) 내국인 집계: replaces the deleted 국내학생 1인 평균 순등록금. 등록금 ④~⑥ per semester, in 원;
+ * 내국인 집계: replaces the deleted 국내학생 1인 평균 순등록금. 등록금 ④~⑥ per semester, in 원;
  * the calculation truncates the totals to 천원.
  */
 export function DomesticForm() {
@@ -77,7 +77,7 @@ export function DomesticForm() {
   }
 
   return (
-    <SectionCard title="내국인 집계 입력 (양식 10)" className="mb-4">
+    <SectionCard title="내국인 집계 입력" className="mb-4">
       {legacyAverage != null && (
         <div className="mb-3 rounded-md bg-slate-50 px-3 py-2 text-[11.5px] font-medium text-slate-500">
           삭제된 항목: 국내학생 1인 평균 순등록금 {legacyAverage.toLocaleString("ko-KR")}원 → 내국인 집계(학생 수 ·

@@ -323,7 +323,7 @@ def compute_tuition(
         status_override = ResultStatus.EXCLUDED  # 편람 p.19: 대학원 과정에만 유학생 → 등록금 지표 제외
     else:
         missing = [msg for absent, msg in ((not records, "등록금·장학금 내역(양식 6) 업로드 필요"),
-                                           (not domestic, "내국인 집계(양식 10) 입력 필요")) if absent]
+                                           (not domestic, "내국인 집계 입력 필요")) if absent]
         if missing:
             status_override = ResultStatus.MISSING_INPUT
     before = _value(Stage.BEFORE, rows, domestic, ctx, status_override)

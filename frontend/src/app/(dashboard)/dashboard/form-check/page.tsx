@@ -18,6 +18,7 @@ import {
   type FormCheck,
   type TemplateCheck,
 } from "@/lib/api/ieqas-checks";
+import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
 
 const STATUS: Record<CellCheckStatus, { text: string; tone: PillTone }> = {
@@ -268,6 +269,10 @@ function TemplateCheckCard() {
   const [busy, setBusy] = React.useState<"check" | "download" | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [onlyOpen, setOnlyOpen] = React.useState(true);
+  // a check of SettleOn itself: folded for 담당자, who can still open it (WO-R6)
+  const isManager = useAuthStore((s) => s.canManageUsers);
+  const [toggled, setToggled] = React.useState<boolean | null>(null);
+  const open = toggled ?? isManager;
 
   async function run(kind: "check" | "download") {
     setBusy(kind);
@@ -286,16 +291,32 @@ function TemplateCheckCard() {
     "rounded-lg px-[14px] py-[6px] text-[11.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50";
   return (
     <SectionCard
-      title="서식 자동값 대조 (3트랙)"
+      title="서식 자동값 대조 (3트랙) · 관리자·개발자용"
       className="mb-4"
       action={
-        report && (
-          <Pill tone={report.passed ? "green" : "red"} className="px-3 py-1 text-[12px]">
-            {report.passed ? "3트랙 모두 일치" : `불일치 ${report.diff}건`}
-          </Pill>
-        )
+        <div className="flex items-center gap-2">
+          {report && (
+            <Pill tone={report.passed ? "green" : "red"} className="px-3 py-1 text-[12px]">
+              {report.passed ? "3트랙 모두 일치" : `불일치 ${report.diff}건`}
+            </Pill>
+          )}
+          <button
+            type="button"
+            onClick={() => setToggled(!open)}
+            aria-expanded={open}
+            className="rounded-lg border border-slate-200 px-3 py-[4px] text-[11.5px] font-bold text-slate-600 hover:border-blue-md"
+          >
+            {open ? "접기" : "열기"}
+          </button>
+        </div>
       }
     >
+      {!open ? (
+        <div className="text-[12px] font-medium text-slate-500">
+          SettleOn 계산이 재단 서식의 수식과 맞는지 보는 검증용입니다. 일반 담당자는 쓰지 않아도 됩니다.
+        </div>
+      ) : (
+        <>
       <div className="mb-3 text-[12px] font-medium leading-[1.6] text-slate-500">
         SettleOn이 학교 데이터로 트랙별 빈 02 서식을 채우고, 재단 서식의 수식으로 다시 계산한 값(재단 양식 값)을
         SettleOn 값과 비교합니다. 파일을 올리지 않아도 되며, 서식 재계산에 10~30초 걸립니다.
@@ -423,6 +444,8 @@ function TemplateCheckCard() {
           </div>
         </>
       )}
+        </>
+      )}
     </SectionCard>
   );
 }
@@ -436,8 +459,8 @@ export default function FormCheckPage() {
     <>
       <PageHeader title="서식 검증" subtitle={schoolLine(config)} />
       <div className="-mt-2 mb-4 text-[12px] font-medium leading-[1.6] text-slate-500">
-        학교가 작성한 02 서식을 SettleOn 값과 칸별로 대조하고, SettleOn 값이 재단 서식의 수식 결과와 같은지
-        확인합니다.
+        학교가 직접 작성한 재단 양식(02 서식)과 SettleOn 계산값이 같은지 확인합니다. 업로드 자료를 올리는 화면이 아니라 계산이
+        맞는지 검증하는 화면입니다.
       </div>
       <Upload onDone={setReport} />
       {report && <Result key={`${report.file_name}-${report.rows.length}-${report.counts.diff}`} report={report} />}

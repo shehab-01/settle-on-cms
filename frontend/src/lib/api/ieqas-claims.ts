@@ -51,6 +51,10 @@ export type ClaimRow = {
   term?: string | null;
   source?: "upload" | "manual" | null;
   evidence_ref?: string | null;
+  /** 언어 ③: the 사전평가 점수, this student's minimum, and 기준 미달 (shown only, WO-R4) */
+  pretest_score?: string | null;
+  pretest_min?: string | null;
+  pretest_below?: boolean;
   outside?: boolean;
   column?: string;
   met_by?: string | null;
@@ -80,6 +84,8 @@ export type ClaimScreen = {
   reasons: { code: number; label: string }[];
   /** 언어: the accepted English scores as the rules hold them; [] otherwise (WO-V6) */
   english_scores: { test: string; minimum: string; period: string }[];
+  /** 언어: the 소명 code that takes a 사전평가 점수 (WO-R4) */
+  pretest_code: number | null;
   before: Stage;
   after: Stage;
   summary: { total: number; counted: number; no_evidence?: number; pending?: number } | null;
@@ -88,7 +94,7 @@ export type ClaimScreen = {
   ieqas?: { ok: boolean; label?: string; error?: string };
 };
 
-export type ClaimEdit = { student_no: string; code: number; other_reason?: string | null; term?: string | null };
+export type ClaimEdit = { student_no: string; code: number; other_reason?: string | null; term?: string | null; pretest_score?: string | null };
 export type RowClaim = { student_no: string; key: string; reason?: number | null; memo?: string | null };
 export type ClaimsBody = { claims?: ClaimEdit[]; rows?: RowClaim[] };
 

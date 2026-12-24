@@ -1,14 +1,18 @@
-"""Screen inputs of IEQAS v2.3: form (10) 내국인 집계, form (11) 공시값 and 공시 대조, 학과 → 계열 map.
+"""Screen inputs of IEQAS v2.3: 내국인 집계, 공시값 (form 10) and 공시 대조, 학과 → 계열 map.
 
 Ported from settleon-NRF (app/disclosure/service.py, app/api/inputs_routes.py) onto the CMS's async session.
 
 공시 대조 (WO-09): import 대학알리미 files, sum the school's rows, compare with SettleOn's 소명 전 values.
 4년제 schools import the 대학 file (학부 → 학위과정 column) and the 대학원 file (→ 학위과정(대학원) column);
 전문대학 the 전문대 file; 대학원대학 the 대학원대학 file, which goes to the 학위과정 column (서식 B10).
-For each (file kind, level) the latest import counts.
+For each (file kind, level) the latest import counts. 엑셀 업로드 lists the files as form (10) (WO-R9): ``preview``
+says what a file would replace, and an import that replaces typed-in values or repeats the applied file needs the
+user's 확인, as the other forms do (WO-U1, U2).
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +34,7 @@ from ieqas.disclosure.parser import (
     normalize_school_name,
     parse_disclosure,
 )
+from api.timefmt import kst_text
 from ieqas.domain import Indicator
 from ieqas.uploads.reader import UploadError
 from models import (
@@ -57,6 +62,13 @@ DISCLOSURE_FIELDS = {str(Indicator.LANG_ENROLLED): LANG_VALUE_FIELDS, str(Indica
 DISCLOSURE_INDICATORS = tuple(DISCLOSURE_FIELDS)
 
 
+KIND_TITLES = {"4-1": "4-바-1 언어능력", "4-2": "4-바-2 중도탈락"}
+
+
+class NeedsAcknowledgement(ValueError):
+    """The file would replace typed-in 공시값 or repeats the applied file, and the 확인 was not given."""
+
+
 class InputError(ValueError):
     """A value the screen sent cannot be stored (shown to the user as is)."""
 
@@ -69,7 +81,7 @@ def _school_type(tenant: Tenant) -> str:
     return str(vocab.to_core(vocab.SCHOOL_TYPE, tenant.school_type))
 
 
-# ───────────── 양식 (10) 내국인 집계 ─────────────
+# ───────────── 내국인 집계 ─────────────
 
 
 async def get_domestic(session: AsyncSession, tenant: Tenant) -> dict:
@@ -84,7 +96,7 @@ async def get_domestic(session: AsyncSession, tenant: Tenant) -> dict:
 
 
 async def put_domestic(session: AsyncSession, tenant: Tenant, rows: list[dict]) -> tuple[dict, dict]:
-    """Replace form (10). Returns (before, after) by semester for the audit log."""
+    """Replace 내국인 집계. Returns (before, after) by semester for the audit log."""
     semesters = (await load_ruleset(session, tenant)).items("TUITION_SEMESTERS")
     after: dict[str, dict] = {}
     for row in rows:
@@ -134,7 +146,7 @@ async def put_dept_map(session: AsyncSession, tenant: Tenant, rows: list[dict]) 
     return before, after
 
 
-# ───────────── 양식 (11) 공시값 ─────────────
+# ───────────── 공시값 (양식 10) ─────────────
 
 
 def _value_body(row: DisclosureValue) -> dict:
@@ -247,9 +259,21 @@ async def put_school_names(session: AsyncSession, tenant: Tenant, rows: list[dic
 # ───────────── 공시 파일 가져오기 · 대조 (WO-09) ─────────────
 
 
-async def import_disclosure(session: AsyncSession, tenant: Tenant, file_name: str, content: bytes, *,
-                            school_level: str | None = None, title_year: int | None = None,
-                            school_name: str | None = None) -> DisclosureImport:
+@dataclass
+class DisclosureFile:
+    """A read 공시 file: what it is and this school's rows in it."""
+
+    kind: str
+    school_level: str
+    title_year: int
+    base_year: int
+    totals: dict
+    matched_rows: list[dict]
+
+
+async def read_disclosure(session: AsyncSession, tenant: Tenant, file_name: str, content: bytes, *,
+                          school_level: str | None = None, title_year: int | None = None,
+                          school_name: str | None = None) -> DisclosureFile:
     parsed = parse_disclosure(content, file_name, school_level=school_level, title_year=title_year)
     allowed = LEVEL_COLUMNS[_school_type(tenant)]
     if parsed.school_level not in allowed:
@@ -268,11 +292,59 @@ async def import_disclosure(session: AsyncSession, tenant: Tenant, file_name: st
         hint = f" 비슷한 이름: {', '.join(near)}" if near else ""
         raise UploadError(f"파일에 '{school_name or tenant.name}' 행이 없습니다. 학교명 매핑을 확인하세요.{hint}")
     fields = [f for f in matched[0] if f not in ("school", "normalized", "rate")]
-    totals = {f: sum(r[f] or 0 for r in matched) for f in fields}
+    return DisclosureFile(parsed.kind, parsed.school_level, parsed.title_year, parsed.base_year,
+                          {f: sum(r[f] or 0 for r in matched) for f in fields},
+                          [{k: v for k, v in r.items() if k != "normalized"} for r in matched])
+
+
+async def _value_for(session: AsyncSession, tenant: Tenant, kind: str, base_year: int) -> DisclosureValue | None:
+    indicator = str(Indicator.LANG_ENROLLED if kind == KIND_LANG else Indicator.DROPOUT)
+    return await session.scalar(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == indicator,
+        DisclosureValue.base_year == base_year))
+
+
+async def _replaces(session: AsyncSession, tenant: Tenant, f: DisclosureFile) -> tuple[DisclosureImport | None, list[str]]:
+    """(the import this file replaces, the warnings that need the 확인)."""
+    value = await _value_for(session, tenant, f.kind, f.base_year)
+    if value is None:
+        return None, []
+    if value.source != "import":
+        return None, [f"직접 입력한 공시값({KIND_TITLES[f.kind]}, 기준연도 {f.base_year})이 이 파일의 값으로 바뀝니다"]
+    current = await session.scalar(select(DisclosureImport).where(
+        *_scope(DisclosureImport, tenant), DisclosureImport.file_kind == f.kind,
+        DisclosureImport.base_year == f.base_year, DisclosureImport.school_level == f.school_level,
+    ).order_by(DisclosureImport.created_at.desc()).limit(1))
+    if current is not None and (current.totals, current.matched_rows) == (f.totals, f.matched_rows):
+        return current, [f"이미 반영된 파일과 같습니다 ({current.file_name}, {kst_text(current.created_at)} 한국 시간)"]
+    return current, []
+
+
+async def preview_disclosure(session: AsyncSession, tenant: Tenant, file_name: str, content: bytes, **options) -> dict:
+    """파일 검증 of a 공시 file: what it holds for this school and what 확정 would replace. Nothing is stored."""
+    f = await read_disclosure(session, tenant, file_name, content, **options)
+    current, warnings = await _replaces(session, tenant, f)
+    indicator = str(Indicator.LANG_ENROLLED if f.kind == KIND_LANG else Indicator.DROPOUT)
+    year = _compare_year(await load_ruleset(session, tenant), indicator)
+    notices = [] if year in (None, f.base_year) else [
+        f"이 파일의 기준연도는 {f.base_year}입니다. 공시 대조는 {year}년 값을 쓰므로 대조 결과는 바뀌지 않습니다"]
+    return {"file_name": file_name, "file_kind": f.kind, "school_level": f.school_level, "title_year": f.title_year,
+            "base_year": f.base_year, "totals": f.totals, "matched_rows": f.matched_rows,
+            "current": None if current is None else {"file_name": current.file_name, "totals": current.totals,
+                                                     "datetime": kst_text(current.created_at)},
+            "warnings": warnings, "notices": notices}
+
+
+async def import_disclosure(session: AsyncSession, tenant: Tenant, file_name: str, content: bytes, *,
+                            acknowledged: bool = False, uploader: str = "", **options) -> DisclosureImport:
+    f = await read_disclosure(session, tenant, file_name, content, **options)
+    _, warnings = await _replaces(session, tenant, f)
+    if warnings and not acknowledged:
+        raise NeedsAcknowledgement("확인이 필요합니다: " + " / ".join(warnings))
     record = DisclosureImport(tenant_id=tenant.id, course_type=tenant.course_type, file_name=file_name[:300],
-                              file_kind=parsed.kind, school_level=parsed.school_level, title_year=parsed.title_year,
-                              base_year=parsed.base_year, totals=totals,
-                              matched_rows=[{k: v for k, v in r.items() if k != "normalized"} for r in matched])
+                              file_kind=f.kind, school_level=f.school_level, title_year=f.title_year,
+                              base_year=f.base_year, totals=f.totals, matched_rows=f.matched_rows,
+                              uploader=uploader[:100])
     session.add(record)
     await session.flush()
     await rebuild_value(session, tenant, record)
@@ -288,9 +360,7 @@ async def rebuild_value(session: AsyncSession, tenant: Tenant, newest: Disclosur
     latest = {imp.school_level: imp for imp in imports}
     latest[newest.school_level] = newest  # same-transaction imports share created_at
     indicator = str(Indicator.LANG_ENROLLED if kind == KIND_LANG else Indicator.DROPOUT)
-    value = await session.scalar(select(DisclosureValue).where(
-        *_scope(DisclosureValue, tenant), DisclosureValue.indicator == indicator,
-        DisclosureValue.base_year == base_year))
+    value = await _value_for(session, tenant, kind, base_year)
     if value is None:
         value = DisclosureValue(tenant_id=tenant.id, course_type=tenant.course_type, indicator=indicator,
                                 base_year=base_year, title_year=newest.title_year)
@@ -318,13 +388,31 @@ async def rebuild_value(session: AsyncSession, tenant: Tenant, newest: Disclosur
 def import_body(r: DisclosureImport) -> dict:
     return {"id": str(r.id), "file_name": r.file_name, "file_kind": r.file_kind, "school_level": r.school_level,
             "title_year": r.title_year, "base_year": r.base_year, "totals": r.totals, "matched_rows": r.matched_rows,
-            "created_at": r.created_at}
+            "created_at": r.created_at, "datetime": kst_text(r.created_at)}
+
+
+async def imports_with_status(session: AsyncSession, tenant: Tenant) -> list[tuple[DisclosureImport, bool]]:
+    """Newest first, each with whether its numbers are the 공시값 in use (WO-U4)."""
+    rows = (await session.scalars(select(DisclosureImport).where(*_scope(DisclosureImport, tenant))
+                                  .order_by(DisclosureImport.created_at.desc()))).all()
+    imported = {(v.indicator, v.base_year) for v in (await session.scalars(select(DisclosureValue).where(
+        *_scope(DisclosureValue, tenant), DisclosureValue.source == "import"))).all()}
+    seen: set[tuple] = set()
+    out = []
+    for r in rows:
+        key = (r.file_kind, r.base_year, r.school_level)
+        indicator = str(Indicator.LANG_ENROLLED if r.file_kind == KIND_LANG else Indicator.DROPOUT)
+        out.append((r, key not in seen and (indicator, r.base_year) in imported))
+        seen.add(key)
+    return out
 
 
 async def list_imports(session: AsyncSession, tenant: Tenant) -> list[dict]:
-    rows = (await session.scalars(select(DisclosureImport).where(*_scope(DisclosureImport, tenant))
-                                  .order_by(DisclosureImport.created_at.desc()))).all()
-    return [import_body(r) for r in rows]
+    return [{**import_body(r), "in_use": used} for r, used in await imports_with_status(session, tenant)]
+
+
+def import_label(r: DisclosureImport) -> str:
+    return f"대학알리미 공시값 ({KIND_TITLES[r.file_kind].split()[0]} · {LEVEL_LABELS[r.school_level]})"
 
 
 def _lang_columns(tenant: Tenant) -> set[str]:

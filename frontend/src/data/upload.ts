@@ -12,6 +12,11 @@ export const UPLOAD_TYPES = [
   "(8) 중도탈락 소명자 등록",
 ];
 
+/** Form (10): the 대학알리미 files go through /ieqas/disclosures, not the form wizard (WO-R9). */
+export const DISCLOSURE_TYPE = "(10) 대학알리미 공시값 (4-바-1·4-바-2)";
+/** /dashboard/upload?type=disclosure opens the page with form (10) chosen */
+export const DISCLOSURE_PARAM = "disclosure";
+
 export type UploadHistory = {
   datetime: string;
   type: string;

@@ -48,7 +48,7 @@ const STATUS: Record<string, { text: string; tone: PillTone }> = {
   not_counted: { text: "미반영", tone: "red" },
 };
 
-type CodeDraft = Record<string, { code: number; other_reason: string; term: string }>;
+type CodeDraft = Record<string, { code: number; other_reason: string; term: string; pretest: string }>;
 type RowDraft = Record<string, { reason: number | null; memo: string }>;
 type Draft = { codes: CodeDraft; rows: RowDraft };
 
@@ -59,7 +59,7 @@ function draftOf(screen: ClaimScreen): Draft {
   const rows: RowDraft = {};
   for (const r of screen.rows) {
     if (screen.kind === "code" && r.code != null) {
-      codes[r.student_no] = { code: r.code, other_reason: r.other_reason ?? "", term: r.term ?? "" };
+      codes[r.student_no] = { code: r.code, other_reason: r.other_reason ?? "", term: r.term ?? "", pretest: r.pretest_score ?? "" };
     }
     if (screen.kind === "row" && r.claimed) rows[rowKey(r)] = { reason: r.reason ?? null, memo: r.memo ?? "" };
   }
@@ -84,6 +84,7 @@ function bodyOf(kind: ClaimScreen["kind"], draft: Draft): ClaimsBody {
         code: c.code,
         other_reason: c.other_reason.trim() || null,
         term: c.term.trim() || null,
+        pretest_score: c.pretest && Number.isFinite(Number(c.pretest)) ? c.pretest : null,
       }),
     ),
   };
@@ -92,6 +93,11 @@ function bodyOf(kind: ClaimScreen["kind"], draft: Draft): ClaimsBody {
 function sameDraft(a: Draft, b: Draft): boolean {
   return JSON.stringify(bodyOf("code", a)) === JSON.stringify(bodyOf("code", b)) &&
     JSON.stringify(bodyOf("row", a)) === JSON.stringify(bodyOf("row", b));
+}
+
+/** 사전평가 점수 under this student's minimum: shown, never blocks the save (WO-R4). */
+function below(d: CodeDraft[string], r: ClaimRow): boolean {
+  return d.pretest !== "" && !!r.pretest_min && Number(d.pretest) < Number(r.pretest_min);
 }
 
 /** What a row 소명 still needs before it can be saved, or null (the server checks the same). */
@@ -310,11 +316,11 @@ export default function ClaimsPage() {
     setDraft((d) => {
       const codes = { ...d.codes };
       if (code === null) delete codes[no];
-      else codes[no] = { ...(codes[no] ?? { other_reason: "", term: "" }), code };
+      else codes[no] = { ...(codes[no] ?? { other_reason: "", term: "", pretest: "" }), code };
       return { ...d, codes };
     });
   }
-  function setCodeField(no: string, field: "other_reason" | "term", value: string) {
+  function setCodeField(no: string, field: "other_reason" | "term" | "pretest", value: string) {
     setDraft((d) => (d.codes[no] ? { ...d, codes: { ...d.codes, [no]: { ...d.codes[no], [field]: value } } } : d));
   }
   function toggleRow(k: string) {
@@ -404,6 +410,12 @@ export default function ClaimsPage() {
               </div>
             ))}
           </div>
+          {screen.pretest_code !== null && (
+            <div className="mt-2 text-[11px] font-medium text-slate-500">
+              사전평가 점수로 소명하면 아래 표에서 {codeMark(screen.indicator, screen.pretest_code)}을 고르고 점수를 입력하세요. 기준보다 낮으면
+              &ldquo;기준 미달&rdquo;로 표시하며 저장은 됩니다. 사회통합프로그램 단계로 소명하면 점수를 비워 두세요.
+            </div>
+          )}
           {screen.english_scores.length > 0 && (
             <div className="mt-3">
               <EnglishScoreTable rows={screen.english_scores} />
@@ -544,6 +556,20 @@ export default function ClaimsPage() {
                                 </option>
                               ))}
                             </select>
+                            {d && screen.pretest_code !== null && d.code === screen.pretest_code && (
+                              <label className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                                사전평가 점수
+                                <input
+                                  value={d.pretest}
+                                  onChange={(e) => /^\d{0,3}(\.\d{0,2})?$/.test(e.target.value) && setCodeField(r.student_no, "pretest", e.target.value)}
+                                  inputMode="decimal"
+                                  placeholder={r.pretest_min ? `${r.pretest_min} 이상` : ""}
+                                  aria-label={`${r.student_no} 사전평가 점수`}
+                                  className={cn("h-7 w-20 rounded border bg-white px-1.5 text-right tabular-nums", below(d, r) ? "border-orange" : "border-slate-200")}
+                                />
+                                {r.pretest_min && <span className="font-medium text-slate-400">기준 {r.pretest_min}점</span>}
+                              </label>
+                            )}
                             {isCouncilCode(screen.indicator, d?.code) && (
                               <div className="mt-0.5">
                                 <Pill tone="amber">{COUNCIL_TEXT}</Pill>
@@ -581,6 +607,11 @@ export default function ClaimsPage() {
                       </td>
                       <td>
                         <Status row={r} selected={sel} noReason={kind === "row" && sel && !rd?.reason} />
+                        {d && d.code === screen.pretest_code && below(d, r) && (
+                          <div className="mt-0.5">
+                            <Pill tone="amber">기준 미달</Pill>
+                          </div>
+                        )}
                         {kind === "code" && sel && r.claim_status && r.claim_status !== "counted" && r.notes?.length ? (
                           <div className="mt-0.5 max-w-[220px] text-[10.5px] text-slate-500">{r.notes.join(" · ")}</div>
                         ) : null}

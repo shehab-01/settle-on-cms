@@ -451,7 +451,7 @@ def write_form(slug: str, rows: list[dict], path: Path) -> None:
 
 
 def domestic_rows(foreign_net_per_head: float) -> list[dict]:
-    """양식 (10) values so that the 등록금 부담률 (foreign net per head ÷ domestic net per head) lands near the target."""
+    """내국인 집계 values so that the 등록금 부담률 (foreign net per head ÷ domestic net per head) lands near the target."""
     domestic_net = foreign_net_per_head / TARGET_TUITION_RATIO
     scholarship = DOMESTIC_STUDENTS * (DOMESTIC_TUITION_EACH - domestic_net)
     return [{"semester": term_label(sem), "student_count": DOMESTIC_STUDENTS,
@@ -667,7 +667,7 @@ def guide(out: Path, made: dict, report: dict | None) -> None:
              "모든 이름·번호·연락처는 가상입니다. 먼저 설정 › 데이터 초기화를 마친 뒤, 아래 순서대로 진행하세요.", "",
              "## 1. 설정 › 대학 기준 설정", ""]
     lines += [f"- {k}: **{v}**" for k, v in SETTINGS.items()]
-    lines += ["", "같은 화면의 **양식 (10) 내국인 학생 집계**:", "", "| 학기 | 내국인 학생 수 | 등록금 총액(원) | 장학금 총액(원) |",
+    lines += ["", "같은 화면의 **내국인 학생 집계**:", "", "| 학기 | 내국인 학생 수 | 등록금 총액(원) | 장학금 총액(원) |",
               "|---|---|---|---|"]
     lines += [f"| {r['semester']} | {r['student_count']:,} | {r['tuition_total']:,} | {r['scholarship_total']:,} |"
               for r in made["10"]]

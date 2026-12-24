@@ -32,6 +32,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import get_current_tenant_id, require_active
 from api.schemas import UploadHistory
 from api.services import ieqas_upload as official
+from api.services.ieqas_inputs import import_label
+from api.services.ieqas_inputs import imports_with_status as disclosure_imports
 from api.services.upload import analyze, commit_records, save_mapping_profile
 from api.services.upload_schemas import resolve_spec
 from api.timefmt import kst_text
@@ -55,6 +57,7 @@ _TYPE_LABEL = {
     "ATTENDANCE": "출석률",
 }
 
+HISTORY_ROWS = 50
 DEFAULT_UPLOADER = "국제처 담당자"
 
 
@@ -229,11 +232,13 @@ async def commit_upload(
         analysis = await _official_analysis(form, file, mapping, options, aggregate, aggregate_reason, session,
                                             tenant_id)
         try:
-            return await official.commit(
+            out = await official.commit(
                 session, await _tenant(session, tenant_id), analysis, uploader=uploader,
                 actor_user_id=user.id, save_mapping=save_mapping, mapping_name=mapping_name,
                 acknowledged=acknowledged,
             )
+            await session.commit()  # get_db commits after the response is sent: the screen reloads the history at once
+            return out
         except official.ConfirmBlocked as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         except official.NeedsAcknowledgement as exc:
@@ -257,9 +262,11 @@ async def commit_upload(
             mapping=result.effective_mapping,
             name=mapping_name,
         )
-    return await commit_records(
+    out = await commit_records(
         spec, result, session, tenant_id, uploader, actor_user_id=user.id
     )
+    await session.commit()
+    return out
 
 
 @router.get("/history", response_model=list[UploadHistory])
@@ -272,13 +279,19 @@ async def upload_history(
             select(UploadBatch)
             .where(UploadBatch.tenant_id == tenant_id)
             .order_by(UploadBatch.uploaded_at.desc())
-            .limit(50)
+            .limit(HISTORY_ROWS)
         )
     ).scalars().all()
+    tenant = await _tenant(session, tenant_id)
     seen: set[str] = set()
     out = []
+    for r, used in await disclosure_imports(session, tenant):  # form (10): 대학알리미 공시값 (WO-R9)
+        out.append((r.created_at, UploadHistory(
+            datetime=kst_text(r.created_at), type=import_label(r), uploader=r.uploader or "-", file=r.file_name,
+            total=f"{len(r.matched_rows)}행", success=f"{len(r.matched_rows)}행", error="0행",
+            status="현재 적용 중" if used else "대체됨")))
     for b in rows:  # newest first: the first upload met for a form is the one applied now
-        out.append(UploadHistory(
+        out.append((b.uploaded_at, UploadHistory(
             datetime=kst_text(b.uploaded_at),
             type=_type_label(b),
             uploader=b.uploader or "",
@@ -287,8 +300,9 @@ async def upload_history(
             success=f"{b.success_count}{_unit(b)}",
             error=f"{b.error_count}{_unit(b)}",
             status=_status(b, seen),
-        ))
-    return out
+        )))
+    out.sort(key=lambda x: x[0], reverse=True)
+    return [row for _, row in out[:HISTORY_ROWS]]
 
 
 def _status(b: UploadBatch, seen: set[str]) -> str:

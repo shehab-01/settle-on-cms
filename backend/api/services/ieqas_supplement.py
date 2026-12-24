@@ -102,7 +102,7 @@ async def apply(session: AsyncSession, tenant: Tenant, items: list[dict], user=N
     for i, item in enumerate(items):
         source, key = str(item.get("source") or ""), str(item.get("field") or "")
         if source not in FIELDS or key not in FIELDS[source]:
-            hint = " (내국인 집계는 양식 10 화면에서 입력합니다)" if source == "10" else ""
+            hint = " (내국인 집계는 대학 기준 설정에서 입력합니다)" if source == "10" else ""
             problems.append({"index": i, "message": f"보완 입력할 수 없는 항목입니다: 양식 {source} {key}{hint}"})
             continue
         label = FIELD_LABELS.get(key) or SPECS[source].column(key).header

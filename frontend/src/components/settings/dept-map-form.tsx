@@ -6,8 +6,8 @@ import { SectionCard } from "@/components/common/section-card";
 import { getDeptFieldMap, putDeptFieldMap, type DeptFieldRow } from "@/lib/api/ieqas";
 
 /**
- * 학과 → 계열: fills an empty 계열 in form (1) when calculating (students are not changed). The departments
- * in the roster that have no 계열 yet are listed first, so the school sees what is left.
+ * 학과 → 계열, optional (WO-R7): fills an empty 계열 of form (1) for the form's 계열(학과) column. No indicator uses it
+ * and students are not changed. The departments that have no 계열 yet are listed first.
  */
 export function DeptMapForm() {
   const [rows, setRows] = React.useState<DeptFieldRow[] | null>(null);
@@ -44,16 +44,15 @@ export function DeptMapForm() {
     }
   }
 
-  const unmapped = rows?.filter((r) => !r.field_group.trim()).length ?? 0;
-
   return (
     <SectionCard
       title="학과 → 계열 매핑"
       className="mb-4"
-      action={unmapped > 0 ? <span className="text-[11px] font-bold text-orange">계열 미지정 {unmapped}개 학과</span> : undefined}
+      action={<span className="text-[11px] font-semibold text-slate-400">선택 사항</span>}
     >
       <div className="mb-2 text-[11px] font-medium text-slate-500">
-        학생 기본정보(양식 1)의 계열이 비어 있으면 이 표로 채워 계산합니다. 학생 자료는 바꾸지 않습니다.
+        양식 1의 계열이 비어 있을 때만 이 표로 채워 양식의 &ldquo;계열(학과)&rdquo; 칸을 만듭니다. 판정과 계산에는 영향이 없고, 학생
+        자료는 바뀌지 않습니다.
       </div>
       {!rows ? (
         <div className="py-4 text-center text-xs font-semibold text-slate-400">{message?.text ?? "불러오는 중…"}</div>
