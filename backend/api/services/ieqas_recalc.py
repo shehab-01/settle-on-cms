@@ -137,6 +137,7 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
             paid_date=r.paid_date, payment_method=r.payment_method, refunded_or_leave=r.refunded_or_leave,
             scholarship_amount=int(r.scholarship or 0), scholarship_type=r.scholarship_type,
             scholarship_paid_date=r.scholarship_paid_date, note=r.note, is_claim=r.is_claim,
+            claim_reason=r.claim_reason, claim_memo=r.claim_memo,
             claim_evidence=(Indicator.TUITION, r.student_no) in data.evidence,
             refunded=r.refunded, returned_on=r.returned_on, scholarship_confirmed=r.scholarship_confirmed,
             scholarship_settled=r.scholarship_settled,
@@ -163,7 +164,7 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
     attendance = await rows(LawEducationCompletion, order=by_row(LawEducationCompletion))
     data.law_attendance = [
         LawAttendanceIn(no, a.student_no, a.session_no or "", a.completed, a.is_claim,
-                        (Indicator.LAW_EDU, a.student_no) in data.evidence)
+                        (Indicator.LAW_EDU, a.student_no) in data.evidence, a.claim_reason, a.claim_memo)
         for no, a in zip(_row_nos(attendance), attendance)
     ]
     scores = await rows(LanguageScore, LanguageScore.course_type == course, order=by_row(LanguageScore))
@@ -175,6 +176,10 @@ async def load_data(session: AsyncSession, tenant: Tenant, rules: RuleSet) -> Te
         has_evidence = bool(c.evidence_ref) or (c.indicator, c.student_no) in data.evidence
         if c.indicator == Indicator.DROPOUT:
             data.claims_dropout.append(DropoutClaimIn(c.student_no, c.code, c.term, c.other_reason, has_evidence))
+            continue
+        if c.indicator == Indicator.LAW_EDU:  # a 소명자 without a form (7) row (WO-V3)
+            data.law_attendance.append(LawAttendanceIn(len(data.law_attendance) + 1, c.student_no, "", True, True,
+                                                       has_evidence, c.code, c.other_reason, has_row=False))
             continue
         claim = LangClaimIn(c.student_no, c.code, c.status, c.other_reason, has_evidence)
         (data.claims_new if c.indicator == Indicator.LANG_NEW else data.claims_enrolled).append(claim)

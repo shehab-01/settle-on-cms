@@ -43,6 +43,15 @@ def term_end(term: str | None) -> date | None:
     return date(year + 1, 2, calendar.monthrange(year + 1, 2)[1])
 
 
+def term_of(day: date | None) -> str | None:
+    """The term a day falls in: March–August = 1학기, September–February = 2학기 (of the earlier year)."""
+    if day is None:
+        return None
+    if 3 <= day.month <= 8:
+        return f"{day.year}-1"
+    return f"{day.year if day.month >= 9 else day.year - 1}-2"
+
+
 def months_before(day: date, months: int) -> date:
     """The same day ``months`` calendar months earlier (clamped to the month's last day)."""
     index = day.year * 12 + day.month - 1 - months

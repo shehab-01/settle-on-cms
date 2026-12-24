@@ -185,3 +185,62 @@ def test_disclosure_mismatch_evidence(run_db) -> None:
             assert len(await _audits(session, tenant, "IEQAS_DISCLOSURE_EVIDENCE_DELETE")) == 1
 
     run_db(body)
+
+
+def test_row_claim_reasons(run_db) -> None:
+    async def body(session):
+        tenant = await make_school(session)
+        data = _data()
+        data.law_attendance.pop()  # S09 has no form (7) row
+        await write(session, tenant, data)
+        async with api(session, tenant) as client:
+            screen = (await client.get("/ieqas/claims/tuition")).json()
+            assert [r["label"] for r in screen["reasons"]] == ["기준일 이후 납부", "분할납부 완납", "복학자", "기타"]
+
+            def put(indicator, *rows, dry=False):
+                return client.put(f"/ieqas/claims/{indicator}{'?dry_run=true' if dry else ''}", json={"rows": list(rows)})
+
+            row = {"student_no": "S09", "key": "2025-2"}
+            assert (await put("tuition", {**row, "reason": 9})).status_code == 422
+            assert (await put("tuition", {**row, "reason": 4})).status_code == 422  # 기타 needs a 메모
+            assert (await put("tuition", {**row, "reason": 4}, dry=True)).status_code == 200  # while typing it
+            saved = (await put("tuition", {**row, "reason": 1, "memo": " 10.14 완납 "})).json()
+            assert saved["rows"][0] | {"reason": 1, "memo": "10.14 완납", "claimed": True} == saved["rows"][0]
+            assert saved == {**(await client.get("/ieqas/claims/tuition")).json(), "ieqas": saved["ieqas"]}  # WO-V5 (6)
+            detail = (await client.get("/ieqas/indicators/tuition")).json()
+            marked = next(r for r in detail["rows"] if r["student_no"] == "S09" and r["semester"] == "2025-2")
+            assert marked["claim_label"] == "기준일 이후 납부" and marked["claim_memo"] == "10.14 완납"
+            assert detail["rows"][0]["student_no"] == "S09"  # 소명자 first, re-sorted by the save (WO-V4)
+            [audit] = await _audits(session, tenant, "IEQAS_CLAIMS_UPDATE")
+            assert audit.meta["after"] == {"claimed": ["S09 · 2025-2 · 기준일 이후 납부 (10.14 완납)"]}
+            await put("tuition")
+            rec = await session.scalar(select(TuitionRecord).where(TuitionRecord.tenant_id == tenant.id,
+                                                                    TuitionRecord.student_no == "S09"))
+            await session.refresh(rec)
+            assert (rec.is_claim, rec.claim_reason, rec.claim_memo) == (False, None, None)
+
+            # 법령교육: a student without a form (7) row
+            law = (await client.get("/ieqas/claims/law_edu")).json()
+            no_row = next(r for r in law["rows"] if r["key"] == "@none")
+            no, before = no_row["student_no"], law["before"]["ratio"]
+            new = {"student_no": no, "key": "@none"}
+            assert (await put("law_edu", new)).status_code == 422  # a 사유 is needed to store it
+            assert (await put("law_edu", {"student_no": "NOBODY", "key": "@none", "reason": 2})).status_code == 422
+            saved = (await put("law_edu", {**new, "reason": 2})).json()
+            mine = next(r for r in saved["rows"] if r["student_no"] == no)
+            assert mine["claim_status"] == "no_evidence" and saved["after"]["ratio"] == law["after"]["ratio"]
+            await client.post("/ieqas/evidence", data={"indicator": "law_edu", "student_no": no},
+                              files={"file": ("이수증.pdf", b"%PDF", "application/pdf")})
+            counted = (await client.get("/ieqas/claims/law_edu")).json()
+            assert next(r for r in counted["rows"] if r["student_no"] == no)["claim_status"] == "counted"
+            assert counted["before"]["ratio"] == before
+            assert counted["after"]["numerator"] == law["after"]["numerator"] + 1
+            rows = (await client.get("/ieqas/indicators/law_edu")).json()["attendance"]
+            assert rows[-1]["claim_label"] == "사회통합프로그램 5단계 이상" and rows[-1]["counted_after"]
+            # it does not leak into the 언어 소명
+            assert next(t for t in (await client.get("/ieqas/claims")).json() if t["indicator"] == "lang_enrolled")["total"] == 0
+            await put("law_edu")
+            assert (await session.scalar(select(ExemptionRecord).where(
+                ExemptionRecord.tenant_id == tenant.id, ExemptionRecord.indicator == "law_edu"))) is None
+
+    run_db(body)

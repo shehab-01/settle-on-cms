@@ -107,7 +107,7 @@ def claim_rows(claims: list[DropoutClaimIn], students: dict[str, StudentIn], ill
             if not c.has_evidence:
                 row.notes.append(NOTE_NEEDS_EVIDENCE)
         seen.add(c.student_no)
-    return rows
+    return sorted(rows, key=lambda r: r.term or "9999")  # C-1 명단 order (WO-V4): 25-1 → 25-2, no term last
 
 
 def roster_recount(students: dict[str, StudentIn], ctx: CalcContext) -> dict:

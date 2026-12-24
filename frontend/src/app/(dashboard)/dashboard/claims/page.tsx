@@ -13,6 +13,8 @@ import {
   deleteEvidence,
   downloadEvidence,
   EVIDENCE_ACCEPT,
+  NO_ROW,
+  REASON_OTHER,
   getClaims,
   getClaimTabs,
   putClaims,
@@ -43,18 +45,19 @@ const STATUS: Record<string, { text: string; tone: PillTone }> = {
 };
 
 type CodeDraft = Record<string, { code: number; other_reason: string; term: string }>;
-type Draft = { codes: CodeDraft; rows: Set<string> };
+type RowDraft = Record<string, { reason: number | null; memo: string }>;
+type Draft = { codes: CodeDraft; rows: RowDraft };
 
 const rowKey = (r: { student_no: string; key?: string }) => `${r.student_no}|${r.key ?? ""}`;
 
 function draftOf(screen: ClaimScreen): Draft {
   const codes: CodeDraft = {};
-  const rows = new Set<string>();
+  const rows: RowDraft = {};
   for (const r of screen.rows) {
     if (screen.kind === "code" && r.code != null) {
       codes[r.student_no] = { code: r.code, other_reason: r.other_reason ?? "", term: r.term ?? "" };
     }
-    if (screen.kind === "row" && r.claimed) rows.add(rowKey(r));
+    if (screen.kind === "row" && r.claimed) rows[rowKey(r)] = { reason: r.reason ?? null, memo: r.memo ?? "" };
   }
   return { codes, rows };
 }
@@ -62,10 +65,12 @@ function draftOf(screen: ClaimScreen): Draft {
 function bodyOf(kind: ClaimScreen["kind"], draft: Draft): ClaimsBody {
   if (kind === "row") {
     return {
-      rows: [...draft.rows].map((k) => {
-        const [student_no, key] = k.split("|");
-        return { student_no, key };
-      }),
+      rows: Object.keys(draft.rows)
+        .sort()
+        .map((k) => {
+          const at = k.indexOf("|");
+          return { student_no: k.slice(0, at), key: k.slice(at + 1), reason: draft.rows[k].reason, memo: draft.rows[k].memo.trim() || null };
+        }),
     };
   }
   return {
@@ -82,7 +87,15 @@ function bodyOf(kind: ClaimScreen["kind"], draft: Draft): ClaimsBody {
 
 function sameDraft(a: Draft, b: Draft): boolean {
   return JSON.stringify(bodyOf("code", a)) === JSON.stringify(bodyOf("code", b)) &&
-    [...a.rows].sort().join() === [...b.rows].sort().join();
+    JSON.stringify(bodyOf("row", a)) === JSON.stringify(bodyOf("row", b));
+}
+
+/** What a row 소명 still needs before it can be saved, or null (the server checks the same). */
+function unsaved(key: string, d: RowDraft[string]): string | null {
+  const no = key.slice(0, key.indexOf("|"));
+  if (d.reason === REASON_OTHER && !d.memo.trim()) return `${no}: 소명 사유가 기타이면 메모를 적어야 합니다.`;
+  if (key.endsWith(`|${NO_ROW}`) && d.reason === null) return `${no}: 이수 행이 없는 학생은 소명 사유를 골라야 저장할 수 있습니다.`;
+  return null;
 }
 
 function Tabs({ tabs, active, onPick }: { tabs: ClaimTab[]; active: ClaimIndicator | null; onPick: (k: ClaimIndicator) => void }) {
@@ -178,8 +191,9 @@ function EvidenceCell({
   );
 }
 
-function Status({ row, selected }: { row: ClaimRow; selected: boolean }) {
+function Status({ row, selected, noReason }: { row: ClaimRow; selected: boolean; noReason?: boolean }) {
   if (!selected && row.claim_status !== "outside") return <span className="text-slate-300">—</span>;
+  if (noReason) return <Pill tone="amber">사유 미입력</Pill>;
   const s = row.claim_status ? STATUS[row.claim_status] : null;
   return s ? <Pill tone={s.tone}>{s.text}</Pill> : <Pill tone="slate">계산 중</Pill>;
 }
@@ -214,7 +228,7 @@ export default function ClaimsPage() {
   const [active, setActive] = React.useState<ClaimIndicator | null>(null);
   const [saved, setSaved] = React.useState<ClaimScreen | null>(null);
   const [shown, setShown] = React.useState<ClaimScreen | null>(null);
-  const [draft, setDraft] = React.useState<Draft>({ codes: {}, rows: new Set() });
+  const [draft, setDraft] = React.useState<Draft>({ codes: {}, rows: {} });
   const [filter, setFilter] = React.useState<"targets" | "claimed" | "all">("targets");
   const [addNo, setAddNo] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -301,15 +315,45 @@ export default function ClaimsPage() {
   }
   function toggleRow(k: string) {
     setDraft((d) => {
-      const rows = new Set(d.rows);
-      if (rows.has(k)) rows.delete(k);
-      else rows.add(k);
+      const rows = { ...d.rows };
+      if (rows[k]) delete rows[k];
+      else rows[k] = { reason: null, memo: "" };
       return { ...d, rows };
     });
+  }
+  function setRow(k: string, patch: Partial<RowDraft[string]>) {
+    setDraft((d) => ({ ...d, rows: { ...d.rows, [k]: { ...(d.rows[k] ?? { reason: null, memo: "" }), ...patch } } }));
+  }
+  async function addRowStudent(no: string) {
+    if (!shown || !active) return;
+    if (active === "law_edu") {
+      // 이수 행이 없어도 소명할 수 있는 사유 3종이 있어, 학번만으로 추가합니다
+      const k = `${no}|${NO_ROW}`;
+      const next: Draft = { ...draft, rows: { ...draft.rows, [k]: draft.rows[k] ?? { reason: null, memo: "" } } };
+      try {
+        setShown(await putClaims(active, bodyOf("row", next), true)); // refuses a 학번 that is not in 양식 1
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "추가하지 못했습니다.");
+        return;
+      }
+      setRow(k, {});
+      setFilter("claimed");
+    } else {
+      const mine = shown.rows.filter((r) => r.student_no === no);
+      if (!mine.length) {
+        setError(`${no}: 소명할 등록금 행이 없습니다. 이미 소명 전 값에 반영된 학생이거나, 등록금 내역(양식 6)에 없는 학번입니다. 고지액이 있어야 계산할 수 있으므로 양식 6에 행을 먼저 올려 주세요.`);
+        return;
+      }
+      for (const r of mine) if (!draft.rows[rowKey(r)]) setRow(rowKey(r), {});
+      setFilter("claimed");
+    }
+    setError(null);
+    setAddNo("");
   }
   function addStudent() {
     const no = addNo.trim();
     if (!no || !shown) return;
+    if (shown.kind === "row") return void addRowStudent(no);
     if (!draft.codes[no]) setCode(no, shown.codes[shown.codes.length - 1]?.code ?? 1);
     setAddNo("");
   }
@@ -323,13 +367,15 @@ export default function ClaimsPage() {
   const screen = shown;
   const kind = screen?.kind ?? "code";
   const lastCode = screen?.codes[screen.codes.length - 1]?.code;
-  const selected = (r: ClaimRow) => (kind === "row" ? draft.rows.has(rowKey(r)) : !!draft.codes[r.student_no]);
+  const selected = (r: ClaimRow) => (kind === "row" ? !!draft.rows[rowKey(r)] : !!draft.codes[r.student_no]);
   const rows = (screen?.rows ?? []).filter((r) => {
     if (filter === "all") return true;
     if (filter === "claimed") return selected(r);
     if (kind === "row" || active === "dropout") return true;
     return selected(r) || r.candidate || !r.met_by || r.outside;
   });
+
+  const blocker = kind === "row" ? (Object.entries(draft.rows).map(([k, d]) => unsaved(k, d)).find(Boolean) ?? null) : null;
 
   return (
     <>
@@ -385,15 +431,16 @@ export default function ClaimsPage() {
           {kind === "row" && (
             <div className="mb-2 text-[11px] font-medium text-slate-500">
               {active === "tuition"
-                ? "소명 전 값에서 빠진 등록금 행입니다. 소명으로 표시하면 소명 후 값에만 반영됩니다 (양식 6 비고 '소명')."
-                : "소명 전 값에 산입되지 않은 법령교육 이수 행입니다. 소명으로 표시하면 소명 후 값에만 반영됩니다 (양식 7 비고 '소명')."}{" "}
-              양식을 다시 올리면 파일의 표시로 바뀝니다.
+                ? "소명 전 값에서 빠진 등록금 행입니다. 학기 순(25-2 → 26-1)으로, 각 학기 안에서 소명자를 먼저 보여 줍니다. 사유 목록은 재단 답변 전 임시 목록입니다."
+                : "소명 전 값에 산입되지 않은 학생과 이수 행입니다. 입학 전 이수 · 사회통합프로그램 5단계 이상 · 조기적응프로그램은 교육시간(60분)과 평가 기간 검사를 건너뛰며, 증빙을 첨부해야 소명 후 값에 반영됩니다 (2026 편람 신규 42쪽, 모니터링 82쪽, 실태조사 111쪽)."}{" "}
+              사유와 메모는 명단 내려받기의 비고(소명자)에 들어갑니다. 양식을 다시 올리면 파일의 비고로 바뀝니다{active === "law_edu" ? " (이수 행이 없는 소명은 유지)" : ""}.
             </div>
           )}
           <div className="overflow-x-auto">
             <table className="w-full min-w-max border-collapse text-[12px]">
               <thead className="bg-slate-50 text-slate-500">
                 <tr className="[&>th]:border-b [&>th]:border-slate-200 [&>th]:px-2.5 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-bold">
+                  <th>연번</th>
                   <th>학번</th>
                   <th>이름</th>
                   {kind === "row" ? (
@@ -401,6 +448,8 @@ export default function ClaimsPage() {
                       <th>{active === "tuition" ? "학기" : "프로그램"}</th>
                       <th>소명 전 제외 사유</th>
                       <th>소명</th>
+                      <th>소명 사유</th>
+                      <th>메모</th>
                     </>
                   ) : (
                     <>
@@ -418,16 +467,47 @@ export default function ClaimsPage() {
                 {rows.map((r) => {
                   const sel = selected(r);
                   const d = draft.codes[r.student_no];
+                  const rd = draft.rows[rowKey(r)];
                   return (
                     <tr key={kind === "row" ? `${rowKey(r)}|${r.row_no}` : r.student_no} className="border-b border-slate-100 align-top [&>td]:px-2.5 [&>td]:py-1.5">
+                      <td className="tabular-nums text-slate-400">{r.seq ?? "—"}</td>
                       <td className="font-semibold text-slate-700">{r.student_no}</td>
                       <td className="text-slate-700">{r.name ?? <span className="text-slate-400">명단에 없음</span>}</td>
                       {kind === "row" ? (
                         <>
-                          <td>{active === "tuition" ? termLabel(r.semester) : r.program_id}{active === "law_edu" && r.completed === false ? " (미이수)" : ""}</td>
+                          <td>{active === "tuition" ? termLabel(r.semester) : r.has_row === false ? "—" : r.program_id}{active === "law_edu" && r.has_row && r.completed === false ? " (미이수)" : ""}</td>
                           <td className="max-w-[320px] text-[11px] text-slate-500">{(r.notes ?? []).join(" · ") || "—"}</td>
                           <td>
                             <input type="checkbox" checked={sel} onChange={() => toggleRow(rowKey(r))} aria-label={`${r.student_no} 소명`} />
+                          </td>
+                          <td className="bg-amber-lt/60">
+                            <select
+                              value={rd?.reason ?? ""}
+                              onChange={(e) => setRow(rowKey(r), { reason: e.target.value ? Number(e.target.value) : null })}
+                              className="h-7 max-w-[210px] rounded border border-slate-200 bg-white px-1 text-[12px] font-semibold"
+                              aria-label={`${r.student_no} 소명 사유`}
+                            >
+                              <option value="">선택</option>
+                              {screen.reasons.map((x) => (
+                                <option key={x.code} value={x.code}>
+                                  {x.label}
+                                  {x.code === REASON_OTHER ? " (메모 필수)" : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td>
+                            <input
+                              value={rd?.memo ?? ""}
+                              onChange={(e) => setRow(rowKey(r), { memo: e.target.value })}
+                              disabled={!rd}
+                              placeholder={rd?.reason === REASON_OTHER ? "메모 (필수)" : active === "tuition" && rd?.reason === 1 ? "지연 사유" : "메모"}
+                              aria-label={`${r.student_no} 메모`}
+                              className={cn(
+                                "h-7 w-44 rounded border px-1.5 text-[12px] disabled:bg-slate-50",
+                                rd?.reason === REASON_OTHER && !rd.memo.trim() ? "border-orange" : "border-slate-200",
+                              )}
+                            />
                           </td>
                         </>
                       ) : (
@@ -481,8 +561,8 @@ export default function ClaimsPage() {
                         <EvidenceCell row={r} indicator={screen.indicator} onChanged={afterEvidence} setError={setError} />
                       </td>
                       <td>
-                        <Status row={r} selected={sel} />
-                        {sel && r.claim_status && r.claim_status !== "counted" && r.notes?.length ? (
+                        <Status row={r} selected={sel} noReason={kind === "row" && sel && !rd?.reason} />
+                        {kind === "code" && sel && r.claim_status && r.claim_status !== "counted" && r.notes?.length ? (
                           <div className="mt-0.5 max-w-[220px] text-[10.5px] text-slate-500">{r.notes.join(" · ")}</div>
                         ) : null}
                       </td>
@@ -491,7 +571,7 @@ export default function ClaimsPage() {
                 })}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-6 text-center text-[12px] font-semibold text-slate-400">
+                    <td colSpan={11} className="py-6 text-center text-[12px] font-semibold text-slate-400">
                       {kind === "row" ? "소명 후보가 없습니다." : "표시할 학생이 없습니다."}
                     </td>
                   </tr>
@@ -500,20 +580,18 @@ export default function ClaimsPage() {
             </table>
           </div>
 
-          {kind === "code" && (
-            <div className="mt-3 flex items-center gap-2">
-              <input
-                value={addNo}
-                onChange={(e) => setAddNo(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addStudent()}
-                placeholder="명단에 없는 학번 추가"
-                className="h-8 w-48 rounded border border-slate-200 px-2 text-[12px]"
-              />
-              <button type="button" onClick={addStudent} className="rounded-lg border border-slate-200 px-3 py-[5px] text-[12px] font-bold text-slate-600 hover:border-blue-md">
-                추가
-              </button>
-            </div>
-          )}
+          <div className="mt-3 flex items-center gap-2">
+            <input
+              value={addNo}
+              onChange={(e) => setAddNo(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addStudent()}
+              placeholder={kind === "row" ? "학번으로 추가" : "명단에 없는 학번 추가"}
+              className="h-8 w-48 rounded border border-slate-200 px-2 text-[12px]"
+            />
+            <button type="button" onClick={addStudent} className="rounded-lg border border-slate-200 px-3 py-[5px] text-[12px] font-bold text-slate-600 hover:border-blue-md">
+              추가
+            </button>
+          </div>
 
           <div className="mt-4 text-[11.5px] font-medium text-slate-500">
             소명을 넣어도 소명 전 값은 바뀌지 않고 소명 후 값만 변합니다.
@@ -521,11 +599,12 @@ export default function ClaimsPage() {
           <div className="mt-2">
             <Preview screen={screen} dirty={dirty} />
           </div>
+          {blocker && <div className="mt-2 text-[11.5px] font-semibold text-orange">{blocker}</div>}
           <div className="mt-3 flex gap-2">
             <button
               type="button"
               onClick={save}
-              disabled={!dirty || saving}
+              disabled={!dirty || saving || !!blocker}
               className="rounded-lg bg-blue px-4 py-[7px] text-[12px] font-bold text-white hover:opacity-90 disabled:opacity-50"
             >
               {saving ? "저장 중…" : "저장"}

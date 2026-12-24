@@ -272,6 +272,8 @@ class LawEducationCompletion(Base, CreatedAtMixin):
     is_claim: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )  # 비고 '소명'
+    claim_reason: Mapped[int | None] = mapped_column(Integer)  # 소명 사유 (WO-V2, V3; migration 0034)
+    claim_memo: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
@@ -365,6 +367,9 @@ class TuitionRecord(Base, CreatedAtMixin):
     is_claim: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )  # 비고 '소명자'
+    # WO-V2 (migration 0034): 소명 사유 (ieqas.domain.ROW_CLAIM_REASONS) and memo; NULL = 미입력.
+    claim_reason: Mapped[int | None] = mapped_column(Integer)
+    claim_memo: Mapped[str | None] = mapped_column(Text)
     # WO-19 (migration 0030); NULL = not entered.
     refunded: Mapped[bool | None] = mapped_column(Boolean)               # 환불여부 (T-14)
     returned_on: Mapped[date | None] = mapped_column(Date)               # 복학일 (T-15)

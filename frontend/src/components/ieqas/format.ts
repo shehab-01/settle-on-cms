@@ -152,3 +152,10 @@ export function downloadCsv(filename: string, header: string[], rows: (string | 
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/** The form's 비고(소명자) cell: "소명자: 사유 (메모)". The upload reads the same text back. */
+export function claimNote(r: { is_claim: boolean; claim_label?: string | null; claim_memo?: string | null }): string {
+  if (!r.is_claim) return "";
+  const memo = r.claim_memo ? (r.claim_label ? ` (${r.claim_memo})` : r.claim_memo) : "";
+  return r.claim_label || memo ? `소명자: ${r.claim_label ?? ""}${memo}` : "소명자";
+}

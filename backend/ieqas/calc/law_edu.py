@@ -5,6 +5,10 @@
 ② students of ① who completed a qualifying program: in the window, at least the minimum minutes, required
    topic (성희롱·성매매·가정폭력 법령) included. A student counts once, under their earliest program, so the
    per-program counts add up like the form's E12:E16 → E17.
+
+소명 (소명 후 only): a 소명자's form (7) row counts like any other. Three 사유 (WO-V3) count without a qualifying
+program, and without a form (7) row: 입학 전 이수, 사회통합프로그램 5단계 이상, 조기적응프로그램. They always need 증빙, and
+are counted on their own line (``DIRECT``), so program counts + that line = ②.
 """
 
 from __future__ import annotations
@@ -23,16 +27,32 @@ from ieqas.calc.common import (
 )
 from ieqas.calc.formulas import law_rate
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
-from ieqas.domain import EnrollmentStatus, Indicator, Judgment, ResultStatus, Stage
+from ieqas.core.terms import term_of
+from ieqas.domain import (
+    LAW_DIRECT_REASONS,
+    LAW_OTHER_PROGRAMS,
+    EnrollmentStatus,
+    Indicator,
+    Judgment,
+    ResultStatus,
+    Stage,
+    claim_label,
+)
+
+DIRECT = ""  # the "program" of a 소명 counted by its 사유
+DIRECT_NAME = "소명 인정 (교육프로그램 외)"
 
 LEAVER_STATUSES = frozenset({EnrollmentStatus.WITHDRAWN, EnrollmentStatus.EXPELLED, EnrollmentStatus.LEAVE})
 
 # Why a 소명자 did not add to 소명 후 (the 소명 screen shows these per student).
 CLAIM_ALREADY = ("already_met", "소명 전에 이미 산입됨 (다른 이수 기록)")
 CLAIM_NO_EVIDENCE = ("no_evidence", NOTE_NO_EVIDENCE_SKIPPED)
+NOTE_DIRECT_EVIDENCE = "증빙 없음: 이 소명 사유는 증빙을 첨부해야 반영합니다"
 CLAIM_OUTSIDE = ("outside", "기준일 재학생이 아니어서 산입하지 않음")
 CLAIM_NOT_COMPLETED = ("not_counted", "이수 여부가 N이라 산입하지 않음")
 CLAIM_UNKNOWN_PROGRAM = ("not_counted", "운영현황(양식 9)에 없는 프로그램")
+CLAIM_NO_ROW = ("not_counted", "이수 행(양식 7)이 없어 반영하지 않음: 입학 전 이수·사회통합프로그램·조기적응프로그램만 가능")
+CLAIM_TOPIC = ("not_counted", "필수주제(성희롱·성매매·가정폭력 법령)가 없는 교육")
 CLAIM_PROGRAM_FAILS = ("not_counted", "인정 요건을 갖추지 못한 교육")
 
 
@@ -54,6 +74,9 @@ class LawAttendanceIn:
     completed: bool
     is_claim: bool = False
     claim_evidence: bool = False  # an evidence file attached to this student's 법령교육 소명
+    claim_reason: int | None = None  # 소명 사유 (ROW_CLAIM_REASONS); None = 미입력
+    claim_memo: str | None = None
+    has_row: bool = True  # False: a 소명 entered on screen for a student without a form (7) row
 
 
 @dataclass
@@ -82,6 +105,11 @@ class LawAttendanceRow:
     counted_before: bool
     counted_after: bool
     reasons: list[str] = field(default_factory=list)
+    claim_reason: int | None = None
+    claim_label: str | None = None
+    claim_memo: str | None = None
+    direct: bool = False  # counted by its 사유, not by the program
+    has_row: bool = True
 
 
 @dataclass
@@ -151,6 +179,9 @@ def compute_law_edu(
     required = evidence_required(rules)
     assigned_by_stage: dict[str, dict[str, str]] = {}
     blocked: set[str] = set()
+    direct = {id(a): _direct_problem(a, rows) for a in attendance
+              if a.is_claim and a.claim_reason in LAW_DIRECT_REASONS}
+    counted_by_reason: dict[str, int] = {}  # 학번 → id of the 소명 that counts the student
 
     def stage_value(stage: str) -> IndicatorValue:
         assigned: dict[str, str] = {}
@@ -162,7 +193,9 @@ def compute_law_edu(
             key=lambda a: (rows[a.program_id].edu_date if a.program_id in rows else date.max, a.program_id, a.row_no),
         )
         for a in ordered:
-            if (stage == Stage.BEFORE and a.is_claim) or not a.completed:
+            if stage == Stage.BEFORE and a.is_claim:
+                continue
+            if id(a) in direct or not a.completed or not a.has_row:
                 continue
             if a.is_claim and required and not a.claim_evidence:
                 blocked.add(a.student_no)
@@ -177,6 +210,16 @@ def compute_law_edu(
                 outside.add(a.student_no)
                 continue
             assigned.setdefault(a.student_no, a.program_id)
+        for a in ordered if stage == Stage.AFTER else ():
+            if id(a) not in direct or direct[id(a)] is not None or a.student_no in assigned:
+                continue
+            if a.student_no not in member_set:
+                outside.add(a.student_no)
+            elif not a.claim_evidence:
+                blocked.add(a.student_no)
+            else:
+                assigned[a.student_no] = DIRECT
+                counted_by_reason[a.student_no] = id(a)
         counts: dict[str, int] = {}
         for pid in assigned.values():
             counts[pid] = counts.get(pid, 0) + 1
@@ -194,10 +237,13 @@ def compute_law_edu(
             detail={
                 "basis_date": basis.isoformat(), "window": [start.isoformat(), end.isoformat()],
                 "programs": [{"program_id": pid, "name": rows[pid].name, "count": n}
-                             for pid, n in counts.items()],
+                             for pid, n in counts.items() if pid != DIRECT],
             },
         )
         value.detail["programs"].sort(key=lambda p: (rows[p["program_id"]].edu_date, p["program_id"]))
+        if counts.get(DIRECT):
+            value.detail["programs"].append({"program_id": DIRECT, "name": DIRECT_NAME, "count": counts[DIRECT]})
+        value.detail["direct_claims"] = counts.get(DIRECT, 0)
         if value.ratio is None:
             value.status = ResultStatus.NOT_COMPUTABLE
             value.warnings.append("산출 불가: 기준일 재학생이 없습니다")
@@ -214,30 +260,70 @@ def compute_law_edu(
 
     before = stage_value(Stage.BEFORE)
     after = stage_value(Stage.AFTER)
+    blocked -= set(assigned_by_stage[Stage.AFTER])  # counted by another of the student's rows
     claimed = {a.student_no: a for a in attendance if a.is_claim}
     added = set(assigned_by_stage[Stage.AFTER]) - set(assigned_by_stage[Stage.BEFORE])
     counted = added & set(claimed)
+    no_evidence = {no for no in counted if not claimed[no].claim_evidence}
+    if not required:  # the three 사유 wait for their 증빙
+        no_evidence |= blocked
     after.detail["claims"] = claims_summary(len(claimed), len(counted),
-                                            sum(1 for no in counted if not claimed[no].claim_evidence))
+                                            len(no_evidence))
     after.detail["claims_counted"] = sorted(counted)
     after.detail["claim_status"] = {no: _claim_status(no, counted, assigned_by_stage[Stage.BEFORE], blocked,
-                                                      member_set, attendance, rows)
+                                                      member_set, attendance, rows, direct)
                                     for no in sorted(claimed)}
     if blocked - added:
-        after.warnings.append(f"소명자 {len(blocked - added)}명: {NOTE_NO_EVIDENCE_SKIPPED}")
+        after.warnings.append(f"소명자 {len(blocked - added)}명: {NOTE_NO_EVIDENCE_SKIPPED if required else NOTE_DIRECT_EVIDENCE}")
     return LawOutcome(before=before, after=after, programs=list(rows.values()), population=members,
                       excluded_leavers=leavers,
-                      attendance=_attendance_rows(attendance, rows, member_set, assigned_by_stage, blocked))
+                      attendance=_attendance_rows(attendance, rows, member_set, assigned_by_stage, blocked, direct,
+                                                  counted_by_reason))
 
 
-def _attendance_rows(attendance, programs, members, assigned_by_stage, blocked) -> list[LawAttendanceRow]:
+def _direct_problem(a: LawAttendanceIn, programs: dict[str, LawProgramRow]) -> tuple[str, str] | None:
+    """Why a 소명 with one of the three 사유 cannot count (besides 증빙 and the population), or None."""
+    if a.claim_reason in LAW_OTHER_PROGRAMS or not a.has_row:
+        return None
+    if not a.completed:  # 입학 전 이수 of a form (7) row
+        return CLAIM_NOT_COMPLETED
+    program = programs.get(a.program_id)
+    return CLAIM_TOPIC if program is not None and not program.topic_required_included else None
+
+
+def roster_order(attendance: list[LawAttendanceIn], programs: dict[str, LawProgramRow]) -> list[LawAttendanceIn]:
+    """The form's 명단 order (WO-V4): the 학기 of the education, 소명자 first in each, then the upload row. A 소명
+    without a program has no 학기 and comes last."""
+    def key(a):
+        program = programs.get(a.program_id)
+        return term_of(program.edu_date) if program else "9999", not a.is_claim, not a.has_row, a.row_no, a.student_no
+
+    return sorted(attendance, key=key)
+
+
+def _attendance_rows(attendance, programs, members, assigned_by_stage, blocked, direct,
+                     counted_by_reason) -> list[LawAttendanceRow]:
     """Each attendance row with whether it is the one counted for its student, and why it is not."""
     out = []
-    for a in sorted(attendance, key=lambda a: (a.row_no, a.student_no)):
-        counted = {stage: assigned_by_stage[stage].get(a.student_no) == a.program_id for stage in assigned_by_stage}
+    for a in roster_order(attendance, programs):
+        by_reason = id(a) in direct
+        counted = {stage: a.has_row and not by_reason and assigned_by_stage[stage].get(a.student_no) == a.program_id
+                   for stage in assigned_by_stage}
         reasons = []
         program = programs.get(a.program_id)
-        if not a.completed:
+        if by_reason:
+            counted[Stage.AFTER] = counted_by_reason.get(a.student_no) == id(a)
+            if direct[id(a)] is not None:
+                reasons.append(direct[id(a)][1])
+            elif a.student_no not in members:
+                reasons.append("기준일 재학생 아님")
+            elif a.student_no in blocked:
+                reasons.append(NOTE_DIRECT_EVIDENCE)
+            elif not counted[Stage.AFTER]:
+                reasons.append("중복 참여: 다른 이수 기록으로 1명으로 계산")
+        elif not a.has_row:
+            reasons.append(CLAIM_NO_ROW[1])
+        elif not a.completed:
             reasons.append("미이수")
         elif program is None:
             reasons.append("운영현황(양식 9)에 없는 프로그램")
@@ -251,11 +337,14 @@ def _attendance_rows(attendance, programs, members, assigned_by_stage, blocked) 
             reasons.append("중복 참여: 다른 프로그램에서 1명으로 계산")
         out.append(LawAttendanceRow(a.row_no, a.student_no, a.program_id, a.completed, a.is_claim,
                                     counted_before=counted[Stage.BEFORE], counted_after=counted[Stage.AFTER],
-                                    reasons=reasons))
+                                    reasons=reasons, claim_reason=a.claim_reason if a.is_claim else None,
+                                    claim_label=claim_label(Indicator.LAW_EDU, a.claim_reason) if a.is_claim else None,
+                                    claim_memo=a.claim_memo if a.is_claim else None,
+                                    direct=by_reason, has_row=a.has_row))
     return out
 
 
-def _claim_status(no, counted, before, blocked, members, attendance, programs) -> dict:
+def _claim_status(no, counted, before, blocked, members, attendance, programs, direct) -> dict:
     """The status and note the 소명 screen shows for one 법령교육 소명자."""
     if no in counted:
         return {"status": "counted", "note": None}
@@ -263,11 +352,19 @@ def _claim_status(no, counted, before, blocked, members, attendance, programs) -
         status, note = CLAIM_ALREADY
     elif no in blocked:
         status, note = CLAIM_NO_EVIDENCE
+        if any(id(a) in direct for a in attendance if a.is_claim and a.student_no == no):
+            note = NOTE_DIRECT_EVIDENCE
     elif no not in members:
         status, note = CLAIM_OUTSIDE
     else:
-        rows = [a for a in attendance if a.is_claim and a.student_no == no]
-        if not any(a.completed for a in rows):
+        claims = [a for a in attendance if a.is_claim and a.student_no == no]
+        problems = [direct[id(a)] for a in claims if direct.get(id(a))]
+        rows = [a for a in claims if id(a) not in direct and a.has_row]
+        if problems:
+            status, note = problems[0]
+        elif not rows:
+            status, note = CLAIM_NO_ROW
+        elif not any(a.completed for a in rows):
             status, note = CLAIM_NOT_COMPLETED
         elif all(a.program_id not in programs for a in rows if a.completed):
             status, note = CLAIM_UNKNOWN_PROGRAM

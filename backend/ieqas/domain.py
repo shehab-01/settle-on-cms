@@ -150,6 +150,31 @@ CLAIM_CODES: dict[str, dict[int, str]] = {
     },
 }
 
+# 소명 사유 of 등록금 and 법령교육 (WO-V2, V3; decision #129). The 등록금 list is provisional until 재단 answers F-1.
+ROW_CLAIM_REASONS: dict[str, dict[int, str]] = {
+    "tuition": {
+        1: "기준일 이후 납부",
+        2: "분할납부 완납",
+        3: "복학자",
+        4: "기타",
+    },
+    "law_edu": {
+        1: "입학 전 이수",
+        2: "사회통합프로그램 5단계 이상",
+        3: "조기적응프로그램",
+        4: "기타",
+    },
+}
+ROW_CLAIM_OTHER = 4  # 기타: the memo is required
+LAW_BEFORE_ADMISSION = 1  # needs a completed education with the required topic; its 교육시간·평가 기간 are not checked
+LAW_OTHER_PROGRAMS = (2, 3)  # accepted in place of the school's own education, whatever the row says
+LAW_DIRECT_REASONS = (LAW_BEFORE_ADMISSION, *LAW_OTHER_PROGRAMS)  # 증빙 is always required
+
+
+def claim_label(indicator: str, reason: int | None) -> str | None:
+    return ROW_CLAIM_REASONS[indicator].get(reason) if reason is not None else None
+
+
 # Indicators whose 소명 rows are entered on the 소명 screen; 등록금·법령교육 소명자 come from forms (6)·(7) 비고.
 CLAIM_EDITABLE = ("lang_new", "lang_enrolled", "dropout")
 CLAIM_SOURCE_UPLOAD, CLAIM_SOURCE_MANUAL = "upload", "manual"

@@ -30,7 +30,7 @@ from ieqas.calc.formulas import tuition_ratio
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
 from ieqas.core.decimal_utils import won_to_thousand
 from ieqas.core.terms import term_end
-from ieqas.domain import EnrollmentStatus, Indicator, ResultStatus, Stage
+from ieqas.domain import EnrollmentStatus, Indicator, ResultStatus, Stage, claim_label
 
 PAYMENT_FULL, PAYMENT_SPLIT, PAYMENT_PARTIAL = "완납", "분할", "일부"
 SCHOLARSHIP_EXTERNAL, SCHOLARSHIP_LIVING = "교외", "생활비성"
@@ -59,6 +59,8 @@ class TuitionRecordIn:
     returned_on: date | None = None  # 복학일 (T-15)
     scholarship_confirmed: bool | None = None  # 장학금 지급 확정 (T-16); None = not entered
     scholarship_settled: bool | None = None  # 교비회계 결산서 반영 (T-16); None = not entered
+    claim_reason: int | None = None  # 소명 사유 (ROW_CLAIM_REASONS); None = 미입력
+    claim_memo: str | None = None
     paid_amount: int | None = None  # 납부액, when the school's file holds 납부액 instead of 고지액 (U-18)
 
 
@@ -87,6 +89,9 @@ class TuitionRow:
     paid_date: date | None = None
     scholarship_amount: int = 0
     scholarship_paid_date: date | None = None
+    claim_reason: int | None = None
+    claim_label: str | None = None
+    claim_memo: str | None = None
 
 
 @dataclass
@@ -177,7 +182,8 @@ def classify_records(
                 counted_scholarship = amount
                 if rec.scholarship_paid_date is None:
                     warnings.append("장학금 입금일자 누락")
-                elif cutoff is not None and rec.scholarship_paid_date > cutoff and not (rec.note or "").strip():
+                elif cutoff is not None and rec.scholarship_paid_date > cutoff and not (
+                    rec.note or rec.claim_memo or "").strip():
                     warnings.append("기준일 이후 장학금 입금: 비고에 지연사유 필요")
             elif rec.scholarship_type == SCHOLARSHIP_EXTERNAL:
                 warnings.append("교외 장학금 제외")
@@ -215,6 +221,9 @@ def classify_records(
                 paid_date=rec.paid_date,
                 scholarship_amount=rec.scholarship_amount or 0,
                 scholarship_paid_date=rec.scholarship_paid_date,
+                claim_reason=rec.claim_reason if rec.is_claim else None,
+                claim_label=claim_label(Indicator.TUITION, rec.claim_reason) if rec.is_claim else None,
+                claim_memo=rec.claim_memo if rec.is_claim else None,
             )
         )
     return rows
@@ -248,9 +257,11 @@ def missing_items(rows: list[TuitionRow], domestic: list[DomesticIn], ctx: CalcC
 
 
 def roster_order(rows: list[TuitionRow], ctx: CalcContext) -> list[TuitionRow]:
-    """The form's 명단 order (T-17): semesters as the rules list them (25-2 → 26-1), then the upload row."""
+    """The form's 명단 order (T-17, WO-V4): semesters as the rules list them (25-2 → 26-1), 소명자 first in each,
+    then the upload row."""
     order = {s: i for i, s in enumerate(ctx.rules.items("TUITION_SEMESTERS"))}
-    return sorted(rows, key=lambda r: (order.get(r.semester, len(order)), r.semester, r.row_no))
+    return sorted(rows, key=lambda r: (order.get(r.semester, len(order)), r.semester, not r.is_claim,
+                                       r.row_no))
 
 
 def _value(stage: str, rows: list[TuitionRow], domestic: list[DomesticIn], ctx: CalcContext,

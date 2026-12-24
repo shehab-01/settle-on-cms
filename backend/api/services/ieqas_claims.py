@@ -4,8 +4,9 @@ Ported from settleon-NRF ``app/services/claims.py`` (sync) to the CMS's async se
 
 - 언어 신입 ①~⑩, 재학 ①~⑨ and 중도탈락 C-1 소명내용 1~3 are code claims (``exemption_records``). Saving replaces
   the indicator's set, as a form (2) / (8) upload does; unchanged rows keep their upload source and 증빙 ID.
-- 등록금 and 법령교육 소명 are a flag on the form (6) / (7) rows (비고 '소명'). NRF showed them read-only; here the
-  flag can be set on screen too (decision #99). A later upload of the form replaces it, like every other edit.
+- 등록금 and 법령교육 소명 are a flag on the form (6) / (7) rows (비고 '소명'), with a 사유 and a 메모 (WO-V2, decision
+  #129). A later upload of the form replaces them, like every other edit. A 법령교육 소명 for a student without a
+  form (7) row (WO-V3) uses the key ``NO_ROW``; it is kept in ``exemption_records``, so an upload leaves it alone.
 - Evidence files belong to (indicator, 학번), so they survive a replaced 소명 set.
 
 A save recalculates the school's result. ``view(..., proposed=...)`` computes the values for a set without saving
@@ -28,13 +29,24 @@ from ieqas.calc.dropout import DropoutClaimIn, dropped_in_window
 from ieqas.calc.language import LangClaimIn, LangStudentRow, enrolled_population, new_population
 from ieqas.calc.verdict import LABELS
 from ieqas.core.terms import normalize_term
-from ieqas.domain import CLAIM_CODES, CLAIM_EDITABLE, CLAIM_SOURCE_MANUAL, Indicator
+from ieqas.calc.law_edu import LawAttendanceIn
+from ieqas.domain import (
+    CLAIM_CODES,
+    CLAIM_EDITABLE,
+    CLAIM_SOURCE_MANUAL,
+    ROW_CLAIM_OTHER,
+    ROW_CLAIM_REASONS,
+    Indicator,
+    claim_label,
+)
 from ieqas.pipeline import TenantData, calculate, jsonable, stage_dict
 from models import ClaimEvidenceFile, ExemptionRecord, LawEducationCompletion, Tenant, TuitionRecord
 
 CLAIM_INDICATORS = (Indicator.LANG_NEW, Indicator.LANG_ENROLLED, Indicator.DROPOUT, Indicator.TUITION,
                     Indicator.LAW_EDU)
 ROW_CLAIMS = (Indicator.TUITION, Indicator.LAW_EDU)  # 소명 is a flag on the form row: (학번, 학기 | 프로그램ID)
+
+NO_ROW = "@none"  # the key of a 법령교육 소명 without a form (7) row
 
 EVIDENCE_MAX_BYTES = 20 * 1024 * 1024
 EVIDENCE_EXTENSIONS = ("pdf", "jpg", "jpeg", "png", "gif", "hwp", "hwpx", "doc", "docx", "xls", "xlsx", "zip")
@@ -56,10 +68,18 @@ class ClaimEdit:
 
 @dataclass(frozen=True)
 class RowClaim:
-    """A 소명 flag on a form row: 등록금 (학번, 학기) or 법령교육 (학번, 프로그램ID)."""
+    """A 소명 on a form row: 등록금 (학번, 학기) or 법령교육 (학번, 프로그램ID or NO_ROW), with its 사유 and 메모."""
 
     student_no: str
     key: str
+    reason: int | None = None
+    memo: str | None = None
+
+    def text(self, indicator: str) -> str:
+        """For the audit log: '학번 · 학기 · 사유 (메모)'."""
+        out = " · ".join(p for p in (self.student_no, "이수 행 없음" if self.key == NO_ROW else self.key,
+                                     claim_label(indicator, self.reason)) if p)
+        return f"{out} ({self.memo})" if self.memo else out
 
 
 def _scope(model, tenant: Tenant) -> tuple:
@@ -97,21 +117,34 @@ def _validate(indicator: str, claims: list[ClaimEdit]) -> list[ClaimEdit]:
 def _row_keys(indicator: str, data: TenantData) -> set[tuple[str, str]]:
     if indicator == Indicator.TUITION:
         return {(t.student_no, t.semester) for t in data.tuition}
-    return {(a.student_no, a.program_id) for a in data.law_attendance}
+    return {(a.student_no, a.program_id) for a in data.law_attendance if a.has_row}
 
 
-def _validate_rows(indicator: str, rows: list[RowClaim], data: TenantData) -> set[tuple[str, str]]:
+def _validate_rows(indicator: str, rows: list[RowClaim], data: TenantData, *,
+                   saving: bool = False) -> dict[tuple[str, str], RowClaim]:
+    """The proposed 소명 by row key. What is only half entered (기타 without a 메모) is refused when saving."""
     known = _row_keys(indicator, data)
     what = "학기" if indicator == Indicator.TUITION else "프로그램"
-    out = set()
+    reasons = ROW_CLAIM_REASONS[indicator]
+    out: dict[tuple[str, str], RowClaim] = {}
     for r in rows:
         value = r.key.strip()
         if indicator == Indicator.TUITION:
             value = normalize_term(value) or value
         key = (r.student_no.strip(), value)
-        if key not in known:
+        no_row = indicator == Indicator.LAW_EDU and value == NO_ROW
+        if no_row and key[0] not in data.students:
+            raise ClaimError(f"{key[0]}: 학생 기본정보(양식 1)에 없는 학번입니다")
+        if not no_row and key not in known:
             raise ClaimError(f"{key[0]}: 업로드된 양식에 없는 {what}입니다 ({r.key})")
-        out.add(key)
+        if r.reason is not None and r.reason not in reasons:
+            raise ClaimError(f"{key[0]}: 소명 사유는 1~{max(reasons)}입니다 ({r.reason})")
+        memo = (r.memo or "").strip() or None
+        if saving and r.reason == ROW_CLAIM_OTHER and not memo:
+            raise ClaimError(f"{key[0]}: 소명 사유가 기타이면 메모를 적어야 합니다")
+        if saving and no_row and r.reason is None:
+            raise ClaimError(f"{key[0]}: 이수 행이 없는 학생은 소명 사유를 골라야 저장할 수 있습니다")
+        out[key] = RowClaim(*key, r.reason, memo)
     return out
 
 
@@ -138,12 +171,22 @@ def _apply(data: TenantData, indicator: str, claims: list[ClaimEdit], refs: dict
         data.claims_enrolled = lang
 
 
-def _apply_rows(data: TenantData, indicator: str, keys: set[tuple[str, str]]) -> None:
+def _apply_rows(data: TenantData, indicator: str, claims: dict[tuple[str, str], RowClaim]) -> None:
+    def marked(row, key: str):
+        c = claims.get((row.student_no, key))
+        return dataclasses.replace(row, is_claim=c is not None, claim_reason=c.reason if c else None,
+                                   claim_memo=c.memo if c else None)
+
     if indicator == Indicator.TUITION:
-        data.tuition = [dataclasses.replace(t, is_claim=(t.student_no, t.semester) in keys) for t in data.tuition]
-    else:
-        data.law_attendance = [dataclasses.replace(a, is_claim=(a.student_no, a.program_id) in keys)
-                               for a in data.law_attendance]
+        data.tuition = [marked(t, t.semester) for t in data.tuition]
+        return
+    rows = [marked(a, a.program_id) for a in data.law_attendance if a.has_row]
+    for c in claims.values():
+        if c.key == NO_ROW:
+            rows.append(LawAttendanceIn(len(rows) + 1, c.student_no, "", True, True,
+                                        (Indicator.LAW_EDU, c.student_no) in data.evidence, c.reason, c.memo,
+                                        has_row=False))
+    data.law_attendance = rows
 
 
 async def _evidence(session: AsyncSession, tenant: Tenant, indicator: str) -> dict[str, list[dict]]:
@@ -204,8 +247,8 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
             members = (new_population if indicator == Indicator.LANG_NEW else enrolled_population)(data.students, ctx)
             rows = [LangStudentRow(no, col) for no, col in members.items()]
         listed = {r.student_no for r in rows}
-        out_rows = [{**person(r.student_no), **asdict(r), **claim_fields(r.student_no), "outside": False}
-                    for r in rows]
+        out_rows = [{**person(r.student_no), **asdict(r), **claim_fields(r.student_no), "outside": False, "seq": i}
+                    for i, r in enumerate(rows, 1)]
         out_rows += [{**person(no), **claim_fields(no), "outside": True, "claim_status": "outside",
                       "notes": ["대상 명단(신입·재학 모수)에 없는 학생"]}
                      for no in current if no not in listed]
@@ -214,39 +257,49 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
         end = rules.date("DROPOUT_PERIOD", param="window_end")
         claim_rows = {r.student_no: r for r in outcome.rows}
         dropped = [s.student_no for s in data.students.values() if dropped_in_window(s, start, end)]
-        order = [*current, *(no for no in dropped if no not in current)]
+        listed = [r.student_no for r in outcome.rows]  # 학기 order (WO-V4)
+        order = [*dict.fromkeys(listed), *(no for no in dropped if no not in current)]
         out_rows = []
         for no in order:
             r = claim_rows.get(no)
             out_rows.append({**person(no), **claim_fields(no), "dropped_in_window": no in dropped,
+                             "seq": listed.index(no) + 1 if r else None,
                              "counted": bool(r and r.counted), "notes": list(r.notes) if r else [],
                              "claim_status": ("counted" if r.counted else "not_counted") if r else None})
     elif indicator == Indicator.TUITION:
         # 소명 candidates: rows the 소명 전 value leaves out, plus the rows already marked
-        out_rows = [{**person(r.student_no), "row_no": r.row_no, "key": r.semester, "semester": r.semester,
-                     "claimed": r.is_claim, "included_before": r.included_before, "counted": r.included_after,
+        out_rows = [{**person(r.student_no), "row_no": r.row_no, "key": r.semester, "semester": r.semester, "seq": i,
+                     "claimed": r.is_claim, "reason": r.claim_reason, "memo": r.claim_memo, "included_before": r.included_before, "counted": r.included_after,
                      "notes": [*r.reasons, *r.warnings], "evidence": evidence.get(r.student_no, []),
                      "claim_status": ("counted" if r.included_after else "not_counted") if r.is_claim else None}
-                    for r in outcome.rows if r.is_claim or not r.included_before]
+                    for i, r in enumerate(outcome.rows, 1) if r.is_claim or not r.included_before]
     else:  # law_edu
         statuses = outcome.after.detail.get("claim_status", {})
         counted_before = {a.student_no for a in outcome.attendance if a.counted_before}
         out_rows = []
-        for a in outcome.attendance:
+        for i, a in enumerate(outcome.attendance, 1):
             if not a.is_claim and (a.counted_before or a.student_no in counted_before):
                 continue  # already counted (here or through another program): a 소명 changes nothing
             st = statuses.get(a.student_no) if a.is_claim else None
-            out_rows.append({**person(a.student_no), "row_no": a.row_no, "key": a.program_id,
+            out_rows.append({**person(a.student_no), "row_no": a.row_no, "seq": i,
+                             "key": a.program_id if a.has_row else NO_ROW, "has_row": a.has_row,
                              "program_id": a.program_id, "completed": a.completed, "claimed": a.is_claim,
+                             "reason": a.claim_reason, "memo": a.claim_memo,
                              "included_before": a.counted_before, "counted": a.counted_after,
-                             "notes": [*a.reasons, *([st["note"]] if st and st.get("note") else [])],
+                             "notes": list(dict.fromkeys([*a.reasons, *([st["note"]] if st and st.get("note") else [])])),
                              "evidence": evidence.get(a.student_no, []),
                              "claim_status": st["status"] if st else None})
+        with_row = {a.student_no for a in outcome.attendance}
+        out_rows += [{**person(no), "row_no": None, "seq": None, "key": NO_ROW, "has_row": False, "program_id": "",
+                      "completed": False, "claimed": False, "reason": None, "memo": None, "included_before": False,
+                      "counted": False, "notes": ["명단에 이수 행 없음"], "evidence": evidence.get(no, []),
+                      "claim_status": None} for no in outcome.population if no not in with_row]
 
     return jsonable({
         "indicator": indicator, "label": LABELS.get(indicator, indicator),
         "editable": True, "kind": "row" if indicator in ROW_CLAIMS else "code",
         "codes": [{"code": k, "label": v} for k, v in CLAIM_CODES.get(indicator, {}).items()],
+        "reasons": [{"code": k, "label": v} for k, v in ROW_CLAIM_REASONS.get(indicator, {}).items()],
         "before": stage_dict(outcome.before), "after": stage_dict(outcome.after),
         "summary": outcome.after.detail.get("claims"), "rows": out_rows, "preview": preview,
     })
@@ -281,24 +334,47 @@ async def save(session: AsyncSession, tenant: Tenant, indicator: str, claims: li
 
 async def save_rows(session: AsyncSession, tenant: Tenant, indicator: str,
                     rows: list[RowClaim]) -> tuple[list[str], list[str]]:
-    """Set the 소명 flag of the form (6) / (7) rows: on for the given keys, off for the rest.
-    Returns the keys switched (off, on) for the audit log. The caller recalculates.
+    """Set the 소명, 사유 and 메모 of the form (6) / (7) rows: on for the given keys, off for the rest.
+    Returns what changed as (before, after) texts for the audit log. The caller recalculates.
     """
     check_indicator(indicator)
     if indicator not in ROW_CLAIMS:
         raise ClaimError("이 지표의 소명은 소명 코드로 입력합니다")
     rules = await load_ruleset(session, tenant)
-    keys = _validate_rows(indicator, rows, await load_data(session, tenant, rules))
+    claims = _validate_rows(indicator, rows, await load_data(session, tenant, rules), saving=True)
     model = TuitionRecord if indicator == Indicator.TUITION else LawEducationCompletion
-    switched_off, switched_on = set(), set()
+    before, after = [], []
+
+    def changed(old: RowClaim | None, new: RowClaim | None) -> bool:
+        if old == new:
+            return False
+        before.extend([old.text(indicator)] if old else [])
+        after.extend([new.text(indicator)] if new else [])
+        return True
+
     for rec in (await session.scalars(select(model).where(model.tenant_id == tenant.id))).all():
         key = (rec.student_no, (rec.semester or "") if model is TuitionRecord else (rec.session_no or ""))
-        want = key in keys
-        if bool(rec.is_claim) != want:
-            (switched_on if want else switched_off).add(" · ".join(key))
-            rec.is_claim = want
+        new = claims.get(key)
+        if changed(RowClaim(*key, rec.claim_reason, rec.claim_memo) if rec.is_claim else None, new):
+            rec.is_claim = new is not None
+            rec.claim_reason, rec.claim_memo = (new.reason, new.memo) if new else (None, None)
+    if indicator == Indicator.LAW_EDU:
+        stored = {r.student_no: r for r in await _records(session, tenant, indicator)}
+        wanted = {c.student_no: c for c in claims.values() if c.key == NO_ROW}
+        for no in sorted(stored.keys() | wanted.keys()):
+            old, new = stored.get(no), wanted.get(no)
+            if not changed(RowClaim(no, NO_ROW, old.code, old.other_reason) if old else None, new):
+                continue
+            if new is None:
+                await session.delete(old)
+            elif old is None:
+                session.add(ExemptionRecord(tenant_id=tenant.id, course_type=tenant.course_type, indicator=indicator,
+                                            student_no=no, code=new.reason, other_reason=new.memo,
+                                            source=CLAIM_SOURCE_MANUAL))
+            else:
+                old.code, old.other_reason = new.reason, new.memo
     await session.flush()
-    return sorted(switched_off), sorted(switched_on)
+    return sorted(before), sorted(after)
 
 
 async def overview(session: AsyncSession, tenant: Tenant) -> list[dict]:

@@ -5,7 +5,7 @@ import * as React from "react";
 import { Pill } from "@/components/common/pill";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
-import { fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
 import {
   BasisOption,
   IndicatorHeader,
@@ -116,8 +116,9 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
   const attendance = detail.attendance ?? [];
   const counted = (a: LawAttendance) => (stage.stage === "before" ? a.counted_before : a.counted_after);
   const raw = (p: LawProgram) =>
-    attendance.filter((a) => a.program_id === p.program_id && (counted(a) || a.reasons.some((r) => r.startsWith("중복")))).length;
-  const total = programs.reduce((n, p) => n + raw(p), 0);
+    attendance.filter((a) => a.has_row !== false && !a.direct && a.program_id === p.program_id && (counted(a) || a.reasons.some((r) => r.startsWith("중복")))).length;
+  const direct = Number(stage.detail.direct_claims ?? 0);
+  const total = programs.reduce((n, p) => n + (p.qualifies ? raw(p) : 0), direct);
   const participants = Number(stage.cells.participants ?? 0);
   const enrolled = stage.cells.enrolled;
   const leavers = detail.excluded_leavers?.length ?? 0;
@@ -161,6 +162,14 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
             <td className={`${cell} bg-amber-lt text-right font-bold tabular-nums`}>{p.qualifies ? fmtInt(raw(p)) : "—"}</td>
           </tr>
         ))}
+        {direct > 0 && (
+          <tr>
+            <td className={cell} />
+            <td className={`${cell} font-semibold text-slate-800`}>소명 인정 (입학 전 이수 · 사회통합프로그램 · 조기적응프로그램)</td>
+            <td className={cell} />
+            <td className={`${cell} text-right font-bold tabular-nums`}>{fmtInt(direct)}</td>
+          </tr>
+        )}
         <tr className="bg-slate-50">
           <td className={cell} />
           <td className={`${cell} font-bold text-slate-700`}>소계 ②</td>
@@ -194,7 +203,7 @@ function Roster({ detail }: { detail: Detail }) {
     { label: "계열(학과)", render: (r) => who(r.student_no)?.department || who(r.student_no)?.field_group || "" },
     { label: "학번", render: (r) => r.student_no },
     { label: "연도/학기", render: (r) => termOf(programs[r.program_id]?.edu_date) },
-    { label: "교육프로그램", render: (r) => programs[r.program_id]?.name ?? r.program_id, input: true },
+    { label: "교육프로그램", render: (r) => (r.has_row === false ? (r.claim_label ?? "") : (programs[r.program_id]?.name ?? r.program_id)), input: true },
     { label: "실시일자", render: (r) => programs[r.program_id]?.edu_date ?? "", input: true },
     { label: "주요내용", render: (r) => programs[r.program_id]?.topic ?? "", input: true },
     {
@@ -211,7 +220,7 @@ function Roster({ detail }: { detail: Detail }) {
       },
       input: true,
     },
-    { label: "비고(소명자)", render: (r) => (r.is_claim ? "소명자" : ""), input: true },
+    { label: "비고(소명자)", render: claimNote, input: true },
     {
       label: "반영",
       screenOnly: true,
@@ -235,6 +244,7 @@ function Roster({ detail }: { detail: Detail }) {
       rows={detail.attendance ?? []}
       filename="법령교육_세부현황.csv"
       muted={(r) => !r.counted_before && !r.counted_after}
+      footnote="학기 순으로, 각 학기 안에서 소명자 먼저 정렬합니다. 이수 행이 없는 소명자는 맨 뒤에 둡니다."
       empty="법령교육 이수 명단(양식 7)과 운영현황(양식 9)을 업로드하면 명단이 표시됩니다."
     />
   );

@@ -92,7 +92,7 @@ function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
     },
     { label: "확인 사항", screenOnly: true, render: (r) => r.notes.join(" · ") },
   ];
-  const rows = [...(detail.rows ?? [])].sort((a, b) => (a.term ?? "").localeCompare(b.term ?? ""));
+  const rows = detail.rows ?? [];
   return (
     <RosterTable
       title="■ 소명자 (전체가 아니라 소명자만 기재)"

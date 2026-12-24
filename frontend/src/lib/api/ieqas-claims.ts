@@ -5,8 +5,13 @@ import type { Stage } from "@/lib/api/ieqas";
 
 /**
  * 소명 입력 (WO-08, backend /ieqas/claims, /ieqas/evidence). 언어·중도탈락 are code claims (one code per 학번);
- * 등록금·법령교육 are a 소명 flag on the form (6)·(7) rows (학번 + 학기 / 프로그램ID).
+ * 등록금·법령교육 are a 소명 on the form (6)·(7) rows (학번 + 학기 / 프로그램ID) with a 사유 and a 메모. A 법령교육 소명 of a
+ * student without a form (7) row has the key NO_ROW.
  */
+
+export const NO_ROW = "@none";
+/** 기타: the memo is required */
+export const REASON_OTHER = 4;
 
 export type ClaimIndicator = "lang_new" | "lang_enrolled" | "dropout" | "tuition" | "law_edu";
 
@@ -59,6 +64,11 @@ export type ClaimRow = {
   completed?: boolean;
   claimed?: boolean;
   included_before?: boolean;
+  has_row?: boolean;
+  reason?: number | null;
+  memo?: string | null;
+  /** 연번 in the indicator's 명단; empty when the row is not listed there */
+  seq?: number | null;
 };
 
 export type ClaimScreen = {
@@ -67,6 +77,7 @@ export type ClaimScreen = {
   editable: boolean;
   kind: "code" | "row";
   codes: { code: number; label: string }[];
+  reasons: { code: number; label: string }[];
   before: Stage;
   after: Stage;
   summary: { total: number; counted: number; no_evidence?: number; pending?: number } | null;
@@ -76,7 +87,7 @@ export type ClaimScreen = {
 };
 
 export type ClaimEdit = { student_no: string; code: number; other_reason?: string | null; term?: string | null };
-export type RowClaim = { student_no: string; key: string };
+export type RowClaim = { student_no: string; key: string; reason?: number | null; memo?: string | null };
 export type ClaimsBody = { claims?: ClaimEdit[]; rows?: RowClaim[] };
 
 const multipart: AxiosRequestConfig = { headers: { "Content-Type": undefined } as unknown as Record<string, string> };

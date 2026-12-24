@@ -401,7 +401,12 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
     after.detail["claims"] = _summary(rows)
     if over_cap:
         after.warnings.append(f"자체평가(코드 {cap_code}) 소명 {over_cap}명이 상한({cap}명)을 넘어 반영하지 않았습니다")
-    return LangOutcome(before, after, rows)
+    return LangOutcome(before, after, roster_order(rows, students))
+
+
+def roster_order(rows: list[LangStudentRow], students: dict[str, StudentIn]) -> list[LangStudentRow]:
+    """The form's 명단 order (WO-V4): 입학학기 (신입 only: the 재학 list has one term), 소명자 first, then 학번."""
+    return sorted(rows, key=lambda r: (students[r.student_no].admission_term or "", r.claim_code is None, r.student_no))
 
 
 def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageScoreIn], claims: list[LangClaimIn],
@@ -480,7 +485,7 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
     after.detail["claims"] = _summary(rows)
     after.detail["claim1_candidates"] = [r.student_no for r in rows if r.candidate]
     after.warnings.extend(claim_warnings)
-    return LangOutcome(before, after, rows)
+    return LangOutcome(before, after, sorted(rows, key=lambda r: (r.claim_code is None, r.student_no)))
 
 
 # ───────────── 소명 helpers ─────────────

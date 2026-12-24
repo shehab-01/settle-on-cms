@@ -44,7 +44,14 @@ from ieqas.calc.missing import FIELD_LABELS
 from ieqas.calc.tuition import PAYMENT_FULL, TuitionRecordIn, classify_records
 from ieqas.core.decimal_utils import won_to_thousand
 from ieqas.core.terms import term_label
-from ieqas.domain import CLAIM_SOURCE_MANUAL, CLAIM_SOURCE_UPLOAD, GRADE_LETTERS, Indicator, TestFamily
+from ieqas.domain import (
+    CLAIM_SOURCE_MANUAL,
+    CLAIM_SOURCE_UPLOAD,
+    GRADE_LETTERS,
+    ROW_CLAIM_REASONS,
+    Indicator,
+    TestFamily,
+)
 from ieqas.settings import UPLOAD_ROW_LIMIT
 from ieqas.uploads import values as V
 from ieqas.uploads.forms import FORMS, WIDE_SUFFIX, Column, FormSpec
@@ -72,6 +79,22 @@ from models.ieqas import DeptFieldMap, ExemptionRecord, LanguageScore
 from models.operations import UploadBatch, UploadMappingProfile
 
 CLAIM_MARK = "소명"
+
+
+def note_claim(indicator: str, note: str | None) -> dict:
+    """The 소명 of a form (6) / (7) row from its 비고. '소명자' marks it; a 사유 and memo written after it are read
+    too: '소명자: 기준일 이후 납부 (10.14 완납)', the text the 명단 download writes."""
+    text = (note or "").strip()
+    if CLAIM_MARK not in text:
+        return {"is_claim": False, "claim_reason": None, "claim_memo": None}
+    rest = re.sub(r"^소명자?\s*[:：]?\s*", "", text)
+    reason = next((k for k, label in ROW_CLAIM_REASONS[indicator].items() if rest.startswith(label)), None)
+    if reason is not None:
+        rest = rest[len(ROW_CLAIM_REASONS[indicator][reason]):].strip()
+        if rest.startswith("(") and rest.endswith(")"):
+            rest = rest[1:-1]
+        rest = rest.lstrip(":：,- ")
+    return {"is_claim": True, "claim_reason": reason, "claim_memo": rest.strip() or None}
 MAX_ROWS_RETURNED = 500
 MAX_ERRORS_RETURNED = 100
 AMOUNT_BILLED, AMOUNT_PAID = "billed", "paid"  # U-18
@@ -174,6 +197,9 @@ OFFICIAL_FORMS = {
 }
 # Forms whose confirm also replaces 소명 rows (they may have been entered on the 소명 screen too).
 CLAIM_INDICATORS = {"2": (str(Indicator.LANG_NEW), str(Indicator.LANG_ENROLLED)), "8": (str(Indicator.DROPOUT),)}
+
+
+ROW_CLAIM_MODELS = {"6": TuitionRecord, "7": LawEducationCompletion}  # 소명 is a flag on the form's own rows
 
 
 def official_form(slug: str) -> OfficialForm | None:
@@ -335,7 +361,7 @@ def _tuition_in(row_no: int, v: dict) -> TuitionRecordIn:
         paid_date=v.get("paid_date"), payment_method=v.get("payment_method") or PAYMENT_FULL,
         refunded_or_leave=bool(v.get("refunded_or_leave")), scholarship_amount=v.get("scholarship_amount") or 0,
         scholarship_type=v.get("scholarship_type"), scholarship_paid_date=v.get("scholarship_paid_date"),
-        note=v.get("note"), is_claim=CLAIM_MARK in (v.get("note") or ""), refunded=v.get("refunded"),
+        note=v.get("note"), **note_claim(Indicator.TUITION, v.get("note")), refunded=v.get("refunded"),
         returned_on=v.get("returned_on"), scholarship_confirmed=v.get("scholarship_confirmed"),
         scholarship_settled=v.get("scholarship_settled"), paid_amount=v.get("paid_amount"),
     )
@@ -403,9 +429,16 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
             ExemptionRecord.tenant_id == tenant.id, ExemptionRecord.course_type == tenant.course_type,
             ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code]), ExemptionRecord.source == CLAIM_SOURCE_MANUAL))
 
+    reasons = 0
+    if code in ROW_CLAIM_MODELS:
+        model = ROW_CLAIM_MODELS[code]
+        reasons = await session.scalar(select(func.count()).select_from(model).where(
+            model.tenant_id == tenant.id, model.is_claim.is_(True), model.claim_reason.is_not(None)))
+
     existing = await _existing_count(session, tenant, code)
     a.preview = {"insert": len(a.valid_rows), "update": 0, "delete": existing}
-    a.replace = {"kind": "rows", "existing": existing, "incoming": len(a.valid_rows), "manual_claims": manual}
+    a.replace = {"kind": "rows", "existing": existing, "incoming": len(a.valid_rows), "manual_claims": manual,
+                 "claim_reasons": reasons}
     if code == "2":  # one row can hold a score and a 소명: count records on both sides, not rows on one
         claims = await session.scalar(select(func.count()).select_from(ExemptionRecord).where(
             *_scope_where(ExemptionRecord, tenant), ExemptionRecord.indicator.in_(CLAIM_INDICATORS[code])))
@@ -469,6 +502,9 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
         warnings.append(f"{'건수가' if r['kind'] == 'language' else '행 수가'} {drop}% 줄어듭니다 ({existing} → {incoming}). 일부만 담긴 파일이 아닌지 확인하세요")
     if r.get("manual_claims"):
         warnings.append(f"소명 입력 화면에서 입력한 소명 {r['manual_claims']}건도 지워지고 이 파일의 소명으로 바뀝니다 "
+                        "(증빙 파일은 유지)")
+    if r.get("claim_reasons"):
+        warnings.append(f"지금 입력된 소명 사유·메모 {r['claim_reasons']}건이 지워지고 이 파일의 비고 내용으로 바뀝니다 "
                         "(증빙 파일은 유지)")
     r["content_hash"] = content_hash(a)
     applied = await _applied_batch(session, tenant, a.form.code)
@@ -668,12 +704,12 @@ def _models(form: OfficialForm, tenant: Tenant, rows: list[RowCheck]) -> list[di
                         "scholarship_paid_date": v.get("scholarship_paid_date"),
                         "scholarship_confirmed": v.get("scholarship_confirmed"),
                         "scholarship_settled": v.get("scholarship_settled"), "note": v.get("note"),
-                        "is_claim": CLAIM_MARK in (v.get("note") or "")})
+                        **note_claim(Indicator.TUITION, v.get("note"))})
         elif form.code == "7":
             out.append({"_model": LawEducationCompletion, **t, "row_no": n, "student_no": v["student_no"],
                         "session_no": v["program_id"], "completed": bool(v["completed"]),
                         "education_date": v.get("edu_date"), "recognition_type": v.get("recognition_type"),
-                        "is_claim": CLAIM_MARK in (v.get("note") or ""), "note": v.get("note")})
+                        **note_claim(Indicator.LAW_EDU, v.get("note")), "note": v.get("note")})
         elif form.code == "8":
             out.append({"_model": ExemptionRecord, **tc, "indicator": str(Indicator.DROPOUT),
                         "student_no": v["student_no"], "code": v["claim_code"], "term": v.get("term"),

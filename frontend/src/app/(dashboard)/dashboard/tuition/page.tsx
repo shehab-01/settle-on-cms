@@ -5,7 +5,7 @@ import * as React from "react";
 import { Pill } from "@/components/common/pill";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
-import { fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
 import {
   BasisOption,
   IndicatorHeader,
@@ -112,7 +112,7 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
       input: true,
     },
     { label: "8) 장학금입금일자", render: (r) => r.scholarship_paid_date ?? "", input: true },
-    { label: "9) 비고(소명자)", render: (r) => (r.is_claim ? "소명자" : ""), input: true },
+    { label: "9) 비고(소명자)", render: claimNote, input: true },
     {
       label: "반영",
       screenOnly: true,
@@ -141,7 +141,7 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
       filename="등록금_세부현황.csv"
       muted={(r) => !r.included_before && !r.included_after}
       empty="등록금·장학금 내역(양식 6)을 업로드하면 명단이 표시됩니다."
-      footnote="학기 순(25년도 2학기 → 26년도 1학기)으로 정렬합니다. 장학금이 등록금보다 많아도 보정하지 않고 경고만 합니다."
+      footnote="학기 순(25년도 2학기 → 26년도 1학기), 각 학기 안에서 소명자 먼저 정렬합니다. 장학금이 등록금보다 많아도 보정하지 않고 경고만 합니다."
     />
   );
 }

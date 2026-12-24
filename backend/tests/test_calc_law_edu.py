@@ -103,7 +103,7 @@ def test_law_attendance_rows_say_which_row_counts_and_why_not() -> None:
                   att(5, "zz", "P1"), att(6, "d", "P9"), att(7, "e", "P1", claim=True)]
     out = compute_law_edu(s, [P_OK, P_LATER, P_SHORT], attendance, ctx("monitoring", "univ4"))
     rows = {r.row_no: r for r in out.attendance}
-    assert [(r.counted_before, r.counted_after) for r in out.attendance] == [
+    assert [(rows[i].counted_before, rows[i].counted_after) for i in range(1, 8)] == [
         (False, False), (True, True), (False, False), (False, False), (False, False), (False, False), (False, True)]
     assert rows[1].reasons == ["중복 참여: 다른 프로그램에서 1명으로 계산"]  # a counts once, under the earlier P1
     assert rows[3].reasons == ["교육시간 60분 이상 아님"]

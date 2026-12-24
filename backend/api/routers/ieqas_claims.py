@@ -46,7 +46,9 @@ class ClaimIn(BaseModel):
 
 class RowClaimIn(BaseModel):
     student_no: str = Field(min_length=1, max_length=40)
-    key: str = Field(min_length=1, max_length=40)  # 학기 (등록금) or 프로그램ID (법령교육)
+    key: str = Field(min_length=1, max_length=40)  # 학기 (등록금), 프로그램ID or "@none" = no form (7) row (법령교육)
+    reason: int | None = None  # 소명 사유
+    memo: str | None = Field(default=None, max_length=2000)
 
 
 class ClaimsPut(BaseModel):
@@ -110,17 +112,17 @@ async def claims_put(indicator: str, body: ClaimsPut, dry_run: bool = False, ses
     if (body.rows if row_kind else body.claims) is None:
         raise HTTPException(422, "rows가 필요합니다 (등록금·법령교육)" if row_kind else "claims가 필요합니다")
     edits = [claims.ClaimEdit(c.student_no, c.code, c.other_reason, c.term) for c in body.claims or []]
-    rows = [claims.RowClaim(r.student_no, r.key) for r in body.rows or []]
+    rows = [claims.RowClaim(r.student_no, r.key, r.reason, r.memo) for r in body.rows or []]
     label = LABELS.get(indicator, indicator)
     try:
         if dry_run:
             return await claims.view(session, tenant, indicator, proposed=None if row_kind else edits,
                                      proposed_rows=rows if row_kind else None)
         if row_kind:
-            off, on = await claims.save_rows(session, tenant, indicator, rows)
-            if off or on:
+            old, new = await claims.save_rows(session, tenant, indicator, rows)
+            if old or new:
                 _audit(session, tenant, user, "IEQAS_CLAIMS_UPDATE", indicator,
-                       f"소명 표시 변경: {label} (해제 {len(off)}건, 표시 {len(on)}건)", {"claimed": off}, {"claimed": on})
+                       f"소명 표시 변경: {label} (이전 {len(old)}건, 이후 {len(new)}건)", {"claimed": old}, {"claimed": new})
         else:
             before, after = await claims.save(session, tenant, indicator, edits)
             changed = sorted(no for no in before.keys() | after.keys() if before.get(no) != after.get(no))

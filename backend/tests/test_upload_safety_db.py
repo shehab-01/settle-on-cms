@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from api.services import ieqas_upload as up
 from api.timefmt import kst_text
+from models import TuitionRecord
 from models.operations import UploadBatch
 from tests.test_ieqas_recalc_db import make_school
 from tests.test_ieqas_screens_db import api
@@ -123,5 +124,25 @@ def test_confirm_route_history_status_and_kst(run_db) -> None:
                                          .order_by(UploadBatch.uploaded_at.desc()))).all()
         assert history[0]["datetime"] == kst_text(batches[0].uploaded_at)
         assert again.json()["datetime"] == history[0]["datetime"]
+
+    run_db(body)
+
+
+def test_uploading_a_form_again_warns_about_typed_reasons(run_db) -> None:
+    headers = ["학번", "성명", "학기", "등록금 고지액", "납부일자", "납부방식", "환불여부", "비고"]
+
+    def rows(note):
+        return [["S00", "학생S00", "2025년도 2학기", 4_000_000, date(2025, 12, 1), "완납", "N", note]]
+
+    async def body(session):
+        tenant = await make_school(session)
+        await add_students(session, tenant, "S00")
+        first = await analyze(session, tenant, "tuition", book(headers, rows("소명자: 기준일 이후 납부 (10.14 완납)")))
+        assert not first.replace["needs_ack"], first.replace
+        await up.commit(session, tenant, first, uploader="담당자")
+        rec = await session.scalar(select(TuitionRecord).where(TuitionRecord.tenant_id == tenant.id))
+        assert (rec.is_claim, rec.claim_reason, rec.claim_memo) == (True, 1, "10.14 완납")
+        again = await analyze(session, tenant, "tuition", book(headers, rows("소명자")))
+        assert any("소명 사유·메모 1건" in w for w in again.replace["warnings"])
 
     run_db(body)

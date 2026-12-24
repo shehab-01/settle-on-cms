@@ -133,6 +133,9 @@ export type StudentInfo = {
   enrollment_status: string | null;
 };
 
+/** 소명 사유 and 메모 of a 등록금·법령교육 명단 row (WO-V2) */
+export type RowClaimInfo = { claim_label?: string | null; claim_memo?: string | null };
+
 export type TuitionRow = {
   row_no: number;
   student_no: string;
@@ -148,7 +151,7 @@ export type TuitionRow = {
   paid_date: string | null;
   scholarship_amount: number;
   scholarship_paid_date: string | null;
-};
+} & RowClaimInfo;
 
 export type LangRow = {
   student_no: string;
@@ -198,7 +201,10 @@ export type LawAttendance = {
   counted_before: boolean;
   counted_after: boolean;
   reasons: string[];
-};
+  /** counted by its 소명 사유, not by the program */
+  direct?: boolean;
+  has_row?: boolean;
+} & RowClaimInfo;
 
 export type IndicatorDetail<Row = unknown> = {
   indicator: IndicatorKey;

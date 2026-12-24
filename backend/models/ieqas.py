@@ -83,7 +83,8 @@ class LanguageScore(Base, CreatedAtMixin):
 
 
 class ExemptionRecord(Base, TimestampMixin):
-    """소명 (WO-08): 언어 신입 ①–⑩, 재학 ①–⑨ (U-07), 중도탈락 C-1 소명내용 1–3.
+    """소명 (WO-08): 언어 신입 ①–⑩, 재학 ①–⑨ (U-07), 중도탈락 C-1 소명내용 1–3, and the 법령교육 소명 of a
+    student without a form (7) row (WO-V3: code = 소명 사유, other_reason = 메모).
 
     Written by the form (2) / (8) uploads or the 소명 screen; the last save replaces the
     indicator's set. No FK to students: a 중도탈락 소명자 may be missing from the roster.
@@ -94,7 +95,7 @@ class ExemptionRecord(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = _pk()
     tenant_id: Mapped[uuid.UUID] = _tenant()
     course_type: Mapped[str] = _course_type()
-    indicator: Mapped[str] = mapped_column(String(20), nullable=False)  # lang_new | lang_enrolled | dropout
+    indicator: Mapped[str] = mapped_column(String(20), nullable=False)  # lang_new | lang_enrolled | dropout | law_edu
     student_no: Mapped[str] = mapped_column(String(20), nullable=False)
     code: Mapped[int] = mapped_column(Integer, nullable=False)
     other_reason: Mapped[str | None] = mapped_column(Text)
@@ -104,7 +105,8 @@ class ExemptionRecord(Base, TimestampMixin):
     term: Mapped[str | None] = mapped_column(String(10))  # 중도탈락 소명자 연도/학기
 
     __table_args__ = (
-        CheckConstraint(_in("indicator", ("lang_new", "lang_enrolled", "dropout")), name="ck_exemption_indicator"),
+        CheckConstraint(_in("indicator", ("lang_new", "lang_enrolled", "dropout", "law_edu")),
+                        name="ck_exemption_indicator"),
         CheckConstraint("code >= 1", name="ck_exemption_code_pos"),
         CheckConstraint(_in("status", ("claimed", "rejected")), name="ck_exemption_status"),
         CheckConstraint(_in("source", ("upload", "manual")), name="ck_exemption_source"),
