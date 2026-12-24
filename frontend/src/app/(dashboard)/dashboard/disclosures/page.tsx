@@ -6,6 +6,7 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Pill, type PillTone } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
+import { DropoutClaimGuide } from "@/components/ieqas/help-tip";
 import { fmtInt, fmtRatio } from "@/components/ieqas/format";
 import { LoadState, schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
 import {
@@ -737,6 +738,7 @@ export default function DisclosuresPage() {
         <>
           <CompareTable compare={compare} />
           <SectionCard title="불일치 소명" className="mb-4">
+            <DropoutClaimGuide className="mb-3" />
             {mismatched.length === 0 ? (
               <div className="text-[12px] font-medium text-slate-500">공시와 다른 값이 없습니다.</div>
             ) : (

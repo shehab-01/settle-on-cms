@@ -35,6 +35,7 @@ from ieqas.core.decimal_utils import floor_int, format_decimal, to_decimal
 from ieqas.core.terms import normalize_term, term_start
 from ieqas.domain import (
     CEFR_ORDER,
+    ENGLISH_TEST_LABELS,
     ENGLISH_TESTS,
     GRADE_LETTERS,
     EntryTrack,
@@ -190,6 +191,22 @@ def topik_points(score: LanguageScoreIn, rules: RuleSet) -> Decimal | None:
     if score.score is None or not cuts or score.score <= max(cuts):
         return None
     return score.score
+
+
+def english_scores(ctx: CalcContext) -> list[dict]:
+    """The accepted English scores as the rules hold them, one row per test (and per 응시일 period), for the
+    table on the language screens (WO-V6)."""
+    out = []
+    for family, label in ENGLISH_TEST_LABELS.items():
+        params = ctx.rules.params("LANG_EN_SCORE", variant=family)
+        if family == TestFamily.NEW_TEPS:
+            params = [ctx.new_teps_basis]
+        found = [r for p in params if (r := ctx.rules.find("LANG_EN_SCORE", variant=family, param=p)) is not None]
+        for r in sorted(found, key=lambda r: r.valid_from or date.min):
+            period = f"응시일 {r.valid_to.isoformat()}까지" if r.valid_to else (
+                f"응시일 {r.valid_from.isoformat()}부터" if r.valid_from else "")
+            out.append({"test": label, "minimum": r.threshold_text, "period": period})
+    return out
 
 
 class _Scorer:

@@ -120,6 +120,7 @@ def test_confirm_route_history_status_and_kst(run_db) -> None:
 
             history = (await client.get("/uploads/history")).json()
         assert [h["status"] for h in history] == ["현재 적용 중", "대체됨"]
+        assert [h["file"] for h in history] == ["(5) 불법체류 확인.xlsx"] * 2
         batches = (await session.scalars(select(UploadBatch).where(UploadBatch.tenant_id == tenant.id)
                                          .order_by(UploadBatch.uploaded_at.desc()))).all()
         assert history[0]["datetime"] == kst_text(batches[0].uploaded_at)
@@ -144,5 +145,70 @@ def test_uploading_a_form_again_warns_about_typed_reasons(run_db) -> None:
         assert (rec.is_claim, rec.claim_reason, rec.claim_memo) == (True, 1, "10.14 완납")
         again = await analyze(session, tenant, "tuition", book(headers, rows("소명자")))
         assert any("소명 사유·메모 1건" in w for w in again.replace["warnings"])
+
+    run_db(body)
+
+
+def test_comparison_of_the_current_upload_and_the_new_file(run_db) -> None:
+    """Wireframe 14: file name, students and the students form (1) would delete."""
+    headers = ["학번", "성명", "과정구분", "입학구분", "입학유형", "입학학기", "학적상태"]
+
+    async def body(session):
+        tenant = await make_school(session)
+        await add_students(session, tenant, *NOS)
+        first = await analyze(session, tenant, "illegal-stay", book(ILLEGAL_HEADERS, illegal_rows(NOS[:4])))
+        assert first.replace["current"] is None and first.replace["students"] == (0, 4)
+        await up.commit(session, tenant, first, uploader="담당자")
+        again = await analyze(session, tenant, "illegal-stay", book(ILLEGAL_HEADERS, illegal_rows(NOS[:3])))
+        assert again.replace["current"]["file_name"] == again.replace["file_name"] == "upload.xlsx"
+        assert again.replace["students"] == (4, 3)
+
+        rows = [[no, f"학생{no}", "학부", "신입", "1.한국어트랙-비예체능계열", "2025년도 2학기", "재학"] for no in NOS[:8]]
+        students = await analyze(session, tenant, "student-info", book(headers, rows))
+        assert students.replace["students"] == (10, 8)
+        assert students.replace["deleted_students"] == [{"student_no": no, "name": f"학생{no}"} for no in NOS[8:]]
+
+        programs = await analyze(session, tenant, "law-session", book(
+            ["프로그램ID", "교육주제", "교육일자", "교육시간", "필수주제 포함"], [["P1", "법령", date(2025, 5, 14), 60, "Y"]]))
+        assert programs.replace["students"] is None  # 운영현황 has no 학번
+
+    run_db(body)
+
+
+def test_a_paid_amount_header_must_be_confirmed(run_db) -> None:
+    """WO-V8: '납입액' does not say whether it is before 감면, so 확정 waits for the answer."""
+    def file(header):
+        return book(["학번", "성명", "학기", header, "납부일자", "환불여부"],
+                    [["S00", "학생S00", "2025년도 2학기", 4_000_000, date(2025, 8, 25), "N"]])
+
+    async def body(session):
+        tenant = await make_school(session)
+        await add_students(session, tenant, *NOS)
+        a = await analyze(session, tenant, "tuition", file("등록금납입액"))
+        assert a.amount_check == {"header": "등록금납입액", "confirmed": False}
+        assert a.blockers == ['파일의 "등록금납입액" 열이 감면 전 금액인지 확인이 필요합니다']
+        with pytest.raises(up.ConfirmBlocked):
+            await up.commit(session, tenant, a, uploader="담당자", acknowledged=True)
+
+        # an answer for another header does not count
+        other = await analyze(session, tenant, "tuition", file("등록금 납부액"), mapping={"billed_amount": 3},
+                              options={"amount_confirmed": "등록금납입액"})
+        assert other.amount_check == {"header": "등록금 납부액", "confirmed": False}
+
+        yes = await analyze(session, tenant, "tuition", file("등록금납입액"),
+                            options={"amount_basis": "billed", "amount_confirmed": "등록금납입액"})
+        assert yes.rows[0].parsed.warnings == []  # asked once for the file, not on every row
+        assert yes.blockers == [] and yes.rows[0].values["billed_amount"] == 4_000_000
+        assert up.content_hash(yes) == up.content_hash(a)  # the answer is not part of the file's content
+        await up.commit(session, tenant, yes, uploader="담당자")
+        batch = await session.scalar(select(UploadBatch).where(UploadBatch.tenant_id == tenant.id))
+        assert batch.meta["amount_check"] == {"header": "등록금납입액", "confirmed": True}
+
+        # 납부액 is an answer too: the amounts load as 납부액 and the indicator stays 확정 불가
+        paid = await analyze(session, tenant, "tuition", file("등록금납입액"), options={"amount_basis": "paid"})
+        assert paid.amount_check is None and paid.rows[0].values["billed_amount"] is None
+
+        clear = await analyze(session, tenant, "tuition", file("등록금 고지액"))
+        assert clear.amount_check is None and clear.blockers == []
 
     run_db(body)

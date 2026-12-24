@@ -85,6 +85,8 @@ rules:
   # T-15: a 복학 student whose payment for the semester was made before this date paid in an earlier semester.
   - {indicator: TUITION_PAY_WINDOW_START, tracks: ["*"], school_types: ["*"], param: "2025-2", value_text: "2025-06-01", source: "T-15 (서식 작성요령 9) 비고)", status: "임시: 학기 시작 3개월 전부터 해당 학기 납부로 봄 (재단 확인 필요)"}
   - {indicator: TUITION_PAY_WINDOW_START, tracks: ["*"], school_types: ["*"], param: "2026-1", value_text: "2025-12-01", source: "T-15 (서식 작성요령 9) 비고)", status: "임시: 학기 시작 3개월 전부터 해당 학기 납부로 봄 (재단 확인 필요)"}
+  # WO-V11: the 산출 제외 reasons a 소명 can waive (ieqas/calc/tuition.py WAIVABLE has the names).
+  - {indicator: TUITION_CLAIM_WAIVES, tracks: ["*"], school_types: ["*"], value_text: "환불,휴학·자퇴·제적,일부 납부,분할납부 미완료,납부일자 누락,기준일 이후 납부,기준학기 이전 납부 후 복학", source: "WO-V11", status: "임시: 현재 동작 유지 (F-1 재단 확인 필요)"}
   - {indicator: TUITION_SCHOLARSHIP_ACCEPTED, tracks: ["*"], school_types: ["*"], value_text: "교내,성적우수,저소득층,근로,교직원,기타,외국인전형", source: "서식 A-3 M45, T-06; 양식(6) 장학금 구분 교내/교외/생활비성 (교외·생활비성 제외)"}
   - {indicator: REGION_CAPITAL, tracks: ["*"], school_types: ["*"], value_text: "서울특별시,인천광역시,경기도", source: "편람 p.18 (수도권: 서울·인천·경기)"}
 

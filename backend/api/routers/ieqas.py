@@ -25,9 +25,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import eval_year_for
 from api.deps import get_current_tenant_id, require_active
-from api.services import ieqas_recalc, ieqas_review
+from api.services import ieqas_claims, ieqas_recalc, ieqas_review
 from api.services.ieqas_vocab import VocabError, core_indicator
 from database import get_db
+from ieqas.calc.language import english_scores
 from ieqas.calc.verdict import LABELS
 from ieqas.domain import Indicator
 from ieqas.pipeline import ORDER, jsonable, outcome_body, stage_dict
@@ -177,6 +178,9 @@ async def _detail_body(session: AsyncSession, tenant: Tenant, indicator: str, ou
     body = _with_reviews(outcome_body(indicator, outcome), indicator,
                          await ieqas_review.load(session, tenant, indicator))
     body["students"] = await _student_info(session, tenant, body)
+    if indicator in ieqas_claims.LANG_INDICATORS:
+        rules = await ieqas_recalc.load_ruleset(session, tenant)
+        body["english_scores"] = english_scores(ieqas_recalc.context_for(tenant, rules))
     return body
 
 

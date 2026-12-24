@@ -5,6 +5,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 import { downloadCsv } from "./format";
+import { HelpTip, type HelpKey } from "./help-tip";
 
 export type RosterColumn<R> = {
   label: string;
@@ -16,6 +17,8 @@ export type RosterColumn<R> = {
   align?: "left" | "right";
   /** SettleOn's own column (반영 여부, 사유): shown, but left out of the downloaded form file */
   screenOnly?: boolean;
+  /** the form's own explanation of the column, opened from the header (WO-V7) */
+  help?: HelpKey;
 };
 
 /**
@@ -93,7 +96,7 @@ export function RosterTable<R>({
                       c.screenOnly && "bg-blue-lt/60 text-blue",
                     )}
                   >
-                    {c.label}
+                    <HelpTip k={c.help}>{c.label}</HelpTip>
                   </th>
                 ))}
               </tr>

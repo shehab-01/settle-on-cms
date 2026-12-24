@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.services.ieqas_recalc import context_for, load_data, load_ruleset
 from ieqas.calc.dropout import DropoutClaimIn, dropped_in_window
-from ieqas.calc.language import LangClaimIn, LangStudentRow, enrolled_population, new_population
+from ieqas.calc.language import LangClaimIn, LangStudentRow, english_scores, enrolled_population, new_population
 from ieqas.calc.verdict import LABELS
 from ieqas.core.terms import normalize_term
 from ieqas.calc.law_edu import LawAttendanceIn
@@ -42,6 +42,7 @@ from ieqas.domain import (
 from ieqas.pipeline import TenantData, calculate, jsonable, stage_dict
 from models import ClaimEvidenceFile, ExemptionRecord, LawEducationCompletion, Tenant, TuitionRecord
 
+LANG_INDICATORS = (Indicator.LANG_NEW, Indicator.LANG_ENROLLED)
 CLAIM_INDICATORS = (Indicator.LANG_NEW, Indicator.LANG_ENROLLED, Indicator.DROPOUT, Indicator.TUITION,
                     Indicator.LAW_EDU)
 ROW_CLAIMS = (Indicator.TUITION, Indicator.LAW_EDU)  # 소명 is a flag on the form row: (학번, 학기 | 프로그램ID)
@@ -241,7 +242,7 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
                 "term": c.term if c else None, "source": sources.get(no, CLAIM_SOURCE_MANUAL) if c else None,
                 "evidence_ref": refs.get(no) if c else None, "evidence": evidence.get(no, [])}
 
-    if indicator in (Indicator.LANG_NEW, Indicator.LANG_ENROLLED):
+    if indicator in LANG_INDICATORS:
         rows = list(outcome.rows)
         if not rows:  # no scores and no 소명 yet: still list the population so 소명 can be entered
             members = (new_population if indicator == Indicator.LANG_NEW else enrolled_population)(data.students, ctx)
@@ -299,6 +300,7 @@ async def view(session: AsyncSession, tenant: Tenant, indicator: str, *, propose
         "indicator": indicator, "label": LABELS.get(indicator, indicator),
         "editable": True, "kind": "row" if indicator in ROW_CLAIMS else "code",
         "codes": [{"code": k, "label": v} for k, v in CLAIM_CODES.get(indicator, {}).items()],
+        "english_scores": english_scores(ctx) if indicator in LANG_INDICATORS else [],
         "reasons": [{"code": k, "label": v} for k, v in ROW_CLAIM_REASONS.get(indicator, {}).items()],
         "before": stage_dict(outcome.before), "after": stage_dict(outcome.after),
         "summary": outcome.after.detail.get("claims"), "rows": out_rows, "preview": preview,

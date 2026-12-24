@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Pill } from "@/components/common/pill";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage, type FormCell } from "@/components/ieqas/form-stage";
-import { fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { COUNCIL_TEXT, fmtInt, formCodes, isCouncilCode, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { EnglishScoreTable, helpKey } from "@/components/ieqas/help-tip";
 import { IndicatorHeader, LoadState, MissingNotice, useIndicator, useSchool } from "@/components/ieqas/indicator-shell";
 import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
 import { getDisclosureCompare, type IndicatorDetail, type LangRow, type Stage } from "@/lib/api/ieqas";
@@ -73,12 +74,18 @@ const LAYOUT: Record<Tab, Record<"before" | "after", [string, string, boolean?][
   },
 };
 
+/** The form's column explanation of a cell: its keys come in pairs (학위과정, 대학원). */
+const CELL_HELP: Record<string, string> = {
+  n1: "topik", n2: "topik", n3: "english", n4: "english", n5: "country", n6: "country", n7: "other", n8: "other", d1: "count", d2: "count",
+};
+
 function cells(tab: Tab, stage: Stage, config: TenantConfig | null): FormCell[] {
   // 4-바-1 학위과정(대학원) is the 4년제 대학's 대학원 only; 전문대학·대학원대학 enter everything in 학위과정 (TC-13)
   const noGrad = config !== null && config.school_type !== "4YEAR";
   return LAYOUT[tab][stage.stage].map(([key, label, input]) => ({
     label,
     input,
+    help: helpKey(`${tab}.${CELL_HELP[key]}`),
     value: noGrad && label.includes("대학원") ? "해당 없음" : fmtInt(stage.cells[key]),
   }));
 }
@@ -155,6 +162,7 @@ function LangTab({ tab, config }: { tab: Tab; config: TenantConfig | null }) {
             indicator={key}
             stage={detail.before}
             title={`1. ${name} (단위 %)`}
+            help={helpKey(`${tab}.formula_before`)}
             badge={tab === "new" ? "★소명자 반영 전" : "★소명자 반영 전 = 정보공시 기재"}
             cells={cells(tab, detail.before, config)}
             onSaved={saved}
@@ -168,11 +176,13 @@ function LangTab({ tab, config }: { tab: Tab; config: TenantConfig | null }) {
             indicator={key}
             stage={detail.after}
             title={`2. ${name} 소명 값 (단위 %)`}
+            help={helpKey(`${tab}.formula_after`)}
             badge="★소명자 반영 후"
             cells={cells(tab, detail.after, config)}
             onSaved={saved}
             note={`'기타' 칸에는 소명 ${tab === "new" ? "①~⑧·⑩" : "①~⑨"} 소명자를 반영합니다. 소명 값은 소명 전 값에서 빼거나 더한 값입니다.`}
           />
+          <EnglishScoreTable rows={detail.english_scores} />
           <Roster tab={tab} detail={detail} />
           <SettleOnChecks
             checks={checks(tab, detail, disclosure)}
@@ -202,23 +212,23 @@ function Roster({ tab, detail }: { tab: Tab; detail: IndicatorDetail<LangRow> })
   const term = (r: LangRow) => (tab === "new" ? termLabel(who(r.student_no)?.admission_term) : basisTerm(detail));
   const claim = (r: LangRow) => (r.claim_code ? `${CIRCLED[r.claim_code] ?? r.claim_code} 소명` : "");
   const columns: RosterColumn<LangRow>[] = [
-    { label: "연번", render: (_, i) => i + 1 },
-    { label: "연도/학기", render: term },
-    { label: "성명", render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "국적", render: (r) => who(r.student_no)?.nationality ?? "" },
+    { label: "연번", help: helpKey(`${tab}.seq`), render: (_, i) => i + 1 },
+    { label: "연도/학기", help: helpKey(`${tab}.term`), render: term },
+    { label: "성명", help: helpKey(`${tab}.name`), render: (r) => who(r.student_no)?.name ?? "" },
+    { label: "국적", help: helpKey(`${tab}.nationality`), render: (r) => who(r.student_no)?.nationality ?? "" },
     {
-      label: "계열(학과)",
+      label: "계열(학과)", help: helpKey(`${tab}.dept`),
       render: (r) => [who(r.student_no)?.field_group, who(r.student_no)?.department].filter(Boolean).join("/"),
     },
-    { label: "학번", render: (r) => r.student_no },
+    { label: "학번", help: helpKey(`${tab}.no`), render: (r) => r.student_no },
     ...(tab === "enrolled"
-      ? [{ label: "학적상태", render: (r: LangRow) => who(r.student_no)?.enrollment_status ?? "" }]
+      ? [{ label: "학적상태", help: helpKey("enrolled.status"), render: (r: LangRow) => who(r.student_no)?.enrollment_status ?? "" }]
       : []),
-    { label: "입학유형", render: (r) => ENTRY_TRACK[who(r.student_no)?.entry_track ?? ""] ?? who(r.student_no)?.entry_track ?? "" },
-    { label: "성적취득일자", render: (r) => r.test_date ?? "", input: true },
-    { label: "언어능력시험", render: (r) => r.test ?? "", input: true },
+    { label: "입학유형", help: helpKey(`${tab}.track`), render: (r) => ENTRY_TRACK[who(r.student_no)?.entry_track ?? ""] ?? who(r.student_no)?.entry_track ?? "" },
+    { label: "성적취득일자", help: helpKey(`${tab}.date`), render: (r) => r.test_date ?? "", input: true },
+    { label: "언어능력시험", help: helpKey(`${tab}.test`), render: (r) => r.test ?? "", input: true },
     { label: "비고(소명자)", render: claim, input: true },
-    ...(tab === "new" ? [{ label: "기타 소명사유", render: (r: LangRow) => r.claim_reason ?? "", input: true }] : []),
+    ...(tab === "new" ? [{ label: "기타 소명사유", help: helpKey("new.reason"), render: (r: LangRow) => r.claim_reason ?? "", input: true }] : []),
     {
       label: "반영",
       screenOnly: true,
@@ -233,7 +243,7 @@ function Roster({ tab, detail }: { tab: Tab; detail: IndicatorDetail<LangRow> })
           <Pill tone="slate">미충족</Pill>
         ),
     },
-    { label: "확인 사항", screenOnly: true, render: (r) => r.notes.join(" · ") },
+    { label: "확인 사항", screenOnly: true, render: (r) => [...(isCouncilCode(`lang_${tab}`, r.claim_code) ? [COUNCIL_TEXT] : []), ...r.notes].join(" · ") },
   ];
   return (
     <RosterTable

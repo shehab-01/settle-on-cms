@@ -63,7 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!realSlug) return;
     if (urlSlug !== realSlug) {
-      router.replace(`/${realSlug}${base}`);
+      router.replace(`/${realSlug}${base}${window.location.search}`);
     }
   }, [realSlug, urlSlug, base, router]);
 

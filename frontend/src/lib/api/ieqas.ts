@@ -218,6 +218,8 @@ export type IndicatorDetail<Row = unknown> = {
   excluded_leavers?: string[];
   /** form (1) values of the 명단 students; optional so a reply without it cannot break a screen */
   students?: Record<string, StudentInfo>;
+  /** 언어: the accepted English scores as the rules hold them (WO-V6) */
+  english_scores?: { test: string; minimum: string; period: string }[];
 };
 
 export type MissingList = {

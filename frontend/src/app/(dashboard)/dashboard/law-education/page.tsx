@@ -6,6 +6,7 @@ import { Pill } from "@/components/common/pill";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
 import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { HelpTip } from "@/components/ieqas/help-tip";
 import {
   BasisOption,
   IndicatorHeader,
@@ -15,6 +16,7 @@ import {
   useSchool,
 } from "@/components/ieqas/indicator-shell";
 import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
+import officialText from "@/data/official-text.json";
 import type { IndicatorDetail, LawAttendance, LawProgram, Stage } from "@/lib/api/ieqas";
 import { updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
 
@@ -98,15 +100,22 @@ function LeaversToggle({ config, onSaved }: { config: TenantConfig | null; onSav
     }
   }
   return (
-    <label className="flex items-center gap-2">
-      <input
-        type="checkbox"
-        checked={!!config?.law_exclude_leavers}
-        disabled={!config || saving}
-        onChange={(e) => toggle(e.target.checked)}
-      />
-      기준시점 이후 자퇴·제적·휴학한 학생은 모수에서 제외합니다.
-    </label>
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id="law-exclude-leavers"
+          type="checkbox"
+          checked={!!config?.law_exclude_leavers}
+          disabled={!config || saving}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+        <label htmlFor="law-exclude-leavers">기준시점 이후 자퇴·제적·휴학한 학생은 모수에서 제외합니다.</label>
+        <HelpTip k="law.leavers">근거</HelpTip>
+      </div>
+      <div className="mt-1 pl-5 text-[10.5px] font-medium text-slate-400">
+        &ldquo;{officialText["law.leavers"].lines[0]}&rdquo; ({officialText["law.leavers"].source})
+      </div>
+    </div>
   );
 }
 
@@ -198,21 +207,21 @@ function Roster({ detail }: { detail: Detail }) {
   const programs = Object.fromEntries((detail.programs ?? []).map((p) => [p.program_id, p]));
   const who = (no: string) => detail.students?.[no];
   const columns: RosterColumn<LawAttendance>[] = [
-    { label: "연번", render: (_, i) => i + 1 },
-    { label: "성명", render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "계열(학과)", render: (r) => who(r.student_no)?.department || who(r.student_no)?.field_group || "" },
-    { label: "학번", render: (r) => r.student_no },
-    { label: "연도/학기", render: (r) => termOf(programs[r.program_id]?.edu_date) },
-    { label: "교육프로그램", render: (r) => (r.has_row === false ? (r.claim_label ?? "") : (programs[r.program_id]?.name ?? r.program_id)), input: true },
-    { label: "실시일자", render: (r) => programs[r.program_id]?.edu_date ?? "", input: true },
-    { label: "주요내용", render: (r) => programs[r.program_id]?.topic ?? "", input: true },
+    { label: "연번", help: "law.seq", render: (_, i) => i + 1 },
+    { label: "성명", help: "law.name", render: (r) => who(r.student_no)?.name ?? "" },
+    { label: "계열(학과)", help: "law.dept", render: (r) => who(r.student_no)?.department || who(r.student_no)?.field_group || "" },
+    { label: "학번", help: "law.no", render: (r) => r.student_no },
+    { label: "연도/학기", help: "law.term", render: (r) => termOf(programs[r.program_id]?.edu_date) },
+    { label: "교육프로그램", help: "law.program", render: (r) => (r.has_row === false ? (r.claim_label ?? "") : (programs[r.program_id]?.name ?? r.program_id)), input: true },
+    { label: "실시일자", help: "law.date", render: (r) => programs[r.program_id]?.edu_date ?? "", input: true },
+    { label: "주요내용", help: "law.content", render: (r) => programs[r.program_id]?.topic ?? "", input: true },
     {
-      label: "성희롱·성매매·가정폭력 법령 포함",
+      label: "성희롱·성매매·가정폭력 법령 포함", help: "law.topic",
       render: (r) => (programs[r.program_id] ? (programs[r.program_id].topic_required_included ? "Y" : "N") : ""),
       input: true,
     },
     {
-      label: "1시간 이상 (Y/N)",
+      label: "1시간 이상 (Y/N)", help: "law.hour",
       render: (r) => {
         const p = programs[r.program_id];
         if (!p) return "";
@@ -220,7 +229,7 @@ function Roster({ detail }: { detail: Detail }) {
       },
       input: true,
     },
-    { label: "비고(소명자)", render: claimNote, input: true },
+    { label: "비고(소명자)", help: "law.note", render: claimNote, input: true },
     {
       label: "반영",
       screenOnly: true,

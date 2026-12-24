@@ -7,12 +7,15 @@ import { putReview, type IndicatorDetail, type IndicatorKey, type Stage } from "
 import { cn } from "@/lib/utils";
 
 import { fmtRatio, judgmentLook, marginText } from "./format";
+import { HelpTip, type HelpKey } from "./help-tip";
 
 export type FormCell = {
   label: string;
   value: React.ReactNode;
   /** a value the school enters or checks (the form's yellow cell) */
   input?: boolean;
+  /** the form's own explanation of the column (WO-V7) */
+  help?: HelpKey;
 };
 
 type FormStageProps = {
@@ -20,6 +23,8 @@ type FormStageProps = {
   stage: Stage;
   /** e.g. "1. 외국인 유학생 등록금 부담률 (단위 %)" */
   title: string;
+  /** the form's 산식 or note about this block, opened from the title (WO-V7) */
+  help?: HelpKey;
   /** e.g. "★소명자 반영 전" */
   badge: string;
   cells: FormCell[];
@@ -35,7 +40,7 @@ type FormStageProps = {
  * One block of the official form (WO-20): 재단 양식 값 (calculated) · 대학 검토 값 (typed by the school) ·
  * TRUE 여부, then the form's input cells as one row, and the formula note.
  */
-export function FormStage({ indicator, stage, title, badge, cells, table, note, noReview, onSaved }: FormStageProps) {
+export function FormStage({ indicator, stage, title, help, badge, cells, table, note, noReview, onSaved }: FormStageProps) {
   const look = judgmentLook(stage.judgment, stage.status);
   const margin = marginText(stage);
   const provisional = stage.status === "missing_input" && stage.ratio !== null;
@@ -44,7 +49,9 @@ export function FormStage({ indicator, stage, title, badge, cells, table, note, 
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-[13.5px] font-bold text-slate-800">{title}</span>
+          <span className="text-[13.5px] font-bold text-slate-800">
+            <HelpTip k={help}>{title}</HelpTip>
+          </span>
           <span className="text-[11px] font-bold text-purple">{badge}</span>
         </div>
         <div className="flex items-center gap-2">
@@ -84,7 +91,7 @@ export function FormStage({ indicator, stage, title, badge, cells, table, note, 
                     key={c.label}
                     className="border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left font-bold text-slate-500"
                   >
-                    {c.label}
+                    <HelpTip k={c.help}>{c.label}</HelpTip>
                   </th>
                 ))}
               </tr>

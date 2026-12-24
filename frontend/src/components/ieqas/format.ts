@@ -154,6 +154,14 @@ export function downloadCsv(filename: string, header: string[], rows: (string | 
 }
 
 /** The form's 비고(소명자) cell: "소명자: 사유 (메모)". The upload reads the same text back. */
+/** 소명 codes a 위원회 decides (영어권, 기타): counted before the 심의, so the screens say so (WO-V6, V10). */
+export const COUNCIL_CODES: Record<string, number[]> = { lang_new: [9, 10], lang_enrolled: [8, 9], dropout: [3] };
+export const COUNCIL_TEXT = "위원회 심의 대상";
+
+export function isCouncilCode(indicator: string, code: number | null | undefined): boolean {
+  return code != null && !!COUNCIL_CODES[indicator]?.includes(code);
+}
+
 export function claimNote(r: { is_claim: boolean; claim_label?: string | null; claim_memo?: string | null }): string {
   if (!r.is_claim) return "";
   const memo = r.claim_memo ? (r.claim_label ? ` (${r.claim_memo})` : r.claim_memo) : "";

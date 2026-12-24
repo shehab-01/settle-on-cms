@@ -78,6 +78,8 @@ export type ClaimScreen = {
   kind: "code" | "row";
   codes: { code: number; label: string }[];
   reasons: { code: number; label: string }[];
+  /** 언어: the accepted English scores as the rules hold them; [] otherwise (WO-V6) */
+  english_scores: { test: string; minimum: string; period: string }[];
   before: Stage;
   after: Stage;
   summary: { total: number; counted: number; no_evidence?: number; pending?: number } | null;

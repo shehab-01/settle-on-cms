@@ -7,7 +7,7 @@ import { SectionCard } from "@/components/common/section-card";
 import { Pill, type PillTone } from "@/components/common/pill";
 import { getUploadHistory, type UploadHistoryRow } from "@/lib/api/upload";
 
-const COLUMNS = ["업로드 일시 (한국 시간)", "유형", "업로드자", "총 행수", "성공", "오류", "상태"];
+const COLUMNS = ["업로드 일시 (한국 시간)", "유형", "파일", "업로드자", "총 행수", "성공", "오류", "상태"];
 
 /** WO-U4: an official form's latest upload is the data in use; earlier ones were replaced by it. */
 const STATUS_TONE: Record<string, PillTone> = {
@@ -68,6 +68,9 @@ export function UploadHistoryTable({ refreshKey }: { refreshKey: number }) {
       rows={rows.map((h) => [
         h.datetime,
         h.type,
+        <span key="f" className="block max-w-[220px] truncate" title={h.file || undefined}>
+          {h.file || "—"}
+        </span>,
         h.uploader,
         h.total,
         <span key="s" className="font-bold text-green">

@@ -117,7 +117,8 @@ def _law_program_checks(row: dict) -> list[str]:
 FORMS: dict[str, FormSpec] = {
     "1": FormSpec(
         "1", "학생 기본정보",
-        description="2025.3.1 이후 재적한 학위과정 외국인 유학생 전원(졸업·자퇴 포함)과 학적변동일",
+        description="2025.3.1 이후 재적한 학위과정 외국인 유학생 전원(졸업·자퇴 포함)과 학적변동일. "
+                    "미입국 온라인 수업 학생도 모수에 포함",
         columns=(
             Column("student_no", "학번", ("학번",), required=True, example="202600001"),
             Column("name", "성명", ("성명", "이름", "학생성명"), required=True, example="홍길동"),
@@ -185,7 +186,8 @@ FORMS: dict[str, FormSpec] = {
     ),
     "6": FormSpec(
         "6", "등록금·장학금 내역",
-        description="학기별 1행. 고지액은 감면 전 금액(입학금·전형료 제외), 원 단위",
+        description="학기별 1행, 원 단위. 등록금 총액은 고지금액(장학금 지급 등으로 감면되기 전 고지금액, 단 입학금·전형료 제외)"
+                    "입니다. 납부일자는 분할납부한 경우 기준일 내에 완납자만 포함하고, 최종 납부일자만 적습니다",
         columns=(
             Column("student_no", "학번", ("학번",), required=True, example="202600001"),
             Column("name", "성명", ("성명", "이름")),

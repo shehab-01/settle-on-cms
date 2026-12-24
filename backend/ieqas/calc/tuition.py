@@ -5,8 +5,8 @@ each total truncated to 천원. ④⑤⑥ come from form (10), treated the same 
 
 Who is counted (T-09): the school type's population (학부 / 전문학사 / 대학원대학 graduate levels), semesters
 2025-2 and 2026-1, fully paid by the semester's basis date, one row per student per semester.
-Rows marked 소명자 are kept out of 소명 전 and added in 소명 후 (the 소명 waives payment/date rules, not data
-errors or the population).
+Rows marked 소명자 are kept out of 소명 전 and added in 소명 후 (the 소명 waives the payment/date rules that
+rule_configs TUITION_CLAIM_WAIVES lists (WO-V11), not data errors or the population).
 
 WO-19 (T-14~T-18): a refund (even partial), or 휴학·자퇴·제적 in the semester by the student's 학적, excludes the
 row; so does a 복학 student whose payment was made before the semester's payment window. Only scholarships not
@@ -36,6 +36,11 @@ PAYMENT_FULL, PAYMENT_SPLIT, PAYMENT_PARTIAL = "완납", "분할", "일부"
 SCHOLARSHIP_EXTERNAL, SCHOLARSHIP_LIVING = "교외", "생활비성"
 # 학적 at the end of the semester that means the semester was not completed (T-14).
 NOT_COMPLETED = {EnrollmentStatus.LEAVE: "휴학", EnrollmentStatus.WITHDRAWN: "자퇴", EnrollmentStatus.EXPELLED: "제적"}
+# Reasons a 소명 can waive, by the names TUITION_CLAIM_WAIVES uses.
+WAIVE_REFUND, WAIVE_LEAVE, WAIVE_PARTIAL = "환불", "휴학·자퇴·제적", "일부 납부"
+WAIVE_SPLIT, WAIVE_NO_DATE, WAIVE_LATE = "분할납부 미완료", "납부일자 누락", "기준일 이후 납부"
+WAIVE_EARLY_RETURN = "기준학기 이전 납부 후 복학"
+WAIVABLE = (WAIVE_REFUND, WAIVE_LEAVE, WAIVE_PARTIAL, WAIVE_SPLIT, WAIVE_NO_DATE, WAIVE_LATE, WAIVE_EARLY_RETURN)
 REASON_NO_BILLED, REASON_NO_LEVEL = "고지액 누락", "과정구분 미입력"
 STUDENT_FIELDS = frozenset({"program_level", "enrollment_status", "status_changed_on"})  # form (1) items
 
@@ -111,12 +116,20 @@ def classify_records(
     pay_window = {s: rules.date("TUITION_PAY_WINDOW_START", param=s) for s in semesters}
     required = evidence_required(rules)
     accepted = set(rules.items("TUITION_SCHOLARSHIP_ACCEPTED"))
+    waives = set(rules.items("TUITION_CLAIM_WAIVES"))
 
     seen: set[tuple[str, str]] = set()
     rows: list[TuitionRow] = []
     for rec in sorted(records, key=lambda r: r.row_no):
         hard: list[str] = []  # data or population problems: never counted, not even by 소명
-        soft: list[str] = []  # payment / date rules: waived by 소명
+        soft: list[str] = []  # payment / date rules: waived by 소명 where the rule lists them
+        locked: list[str] = []  # the soft reasons the rule does not let a 소명 waive
+
+        def exclude(text: str, *names: str) -> None:
+            soft.append(text)
+            if not waives.issuperset(names):
+                locked.append(text)
+
         warnings: list[str] = []
         gaps: list[str] = []  # 미입력: blank required items (they block the judgment, not just this row)
         gap_reasons: list[str] = []  # hard reasons that only come from a blank item
@@ -141,9 +154,9 @@ def classify_records(
 
         cutoff = basis.get(rec.semester)
         if rec.refunded:
-            soft.append("환불")
+            exclude("환불", WAIVE_REFUND)
         if rec.refunded_or_leave:
-            soft.append("휴학·자퇴·환불")
+            exclude("휴학·자퇴·환불", WAIVE_REFUND, WAIVE_LEAVE)  # the old column does not say which
         elif rec.refunded is None:
             gaps.append("refunded")
         end = term_end(rec.semester) if rec.semester in basis else None
@@ -152,18 +165,18 @@ def classify_records(
         elif student is not None and end is not None:
             status = status_on(student, end)
             if status in NOT_COMPLETED:
-                soft.append(f"{NOT_COMPLETED[status]} (학적: 해당 학기 미이수)")
+                exclude(f"{NOT_COMPLETED[status]} (학적: 해당 학기 미이수)", WAIVE_LEAVE)
         if rec.payment_method == PAYMENT_PARTIAL:
-            soft.append("일부 납부")
-        elif rec.paid_date is None:
-            soft.append("분할납부 미완료" if rec.payment_method == PAYMENT_SPLIT else "납부일자 누락")
-        elif cutoff is not None and rec.paid_date > cutoff:
-            soft.append("분할납부 미완료" if rec.payment_method == PAYMENT_SPLIT else "기준일 이후 납부")
+            exclude("일부 납부", WAIVE_PARTIAL)
+        elif rec.paid_date is None or (cutoff is not None and rec.paid_date > cutoff):
+            unpaid = WAIVE_NO_DATE if rec.paid_date is None else WAIVE_LATE
+            reason = WAIVE_SPLIT if rec.payment_method == PAYMENT_SPLIT else unpaid
+            exclude(reason, reason)
         window = pay_window.get(rec.semester)
         returned_on = rec.returned_on or _returned_on(student)
         if returned_on is not None and end is not None and returned_on <= end and rec.paid_date is not None:
             if window is not None and rec.paid_date < window:
-                soft.append("기준학기 이전 납부 후 복학")
+                exclude("기준학기 이전 납부 후 복학", WAIVE_EARLY_RETURN)
 
         counted_scholarship = 0
         amount = rec.scholarship_amount or 0
@@ -192,17 +205,23 @@ def classify_records(
             else:
                 warnings.append(f"장학금 구분 미인정 ({rec.scholarship_type or '구분 없음'})")
 
-        would_count = not hard and (not soft or rec.is_claim)
+        waived = rec.is_claim and not locked
+        would_count = not hard and (not soft or waived)
         hard += gap_reasons
         eligible = not hard and not soft
         blocked = rec.is_claim and required and not rec.claim_evidence
         included_before = eligible and not rec.is_claim
-        included_after = (eligible or (rec.is_claim and not hard)) and not blocked
+        included_after = (eligible or (waived and not hard)) and not blocked
         reasons = hard + soft
         if blocked:
             reasons.append("소명자: 증빙이 없어 반영하지 않음 (증빙 필수 설정)")
         elif rec.is_claim:
-            reasons.append("소명자: 소명 후 값에만 반영" if included_after else "소명자: 데이터 오류로 반영 불가")
+            if included_after:
+                reasons.append("소명자: 소명 후 값에만 반영")
+            elif hard:
+                reasons.append("소명자: 데이터 오류로 반영 불가")
+            else:
+                reasons.append(f"소명자: 소명으로 인정하지 않는 사유 ({', '.join(locked)})")
             if included_after and not rec.claim_evidence:
                 warnings.append(NOTE_NEEDS_EVIDENCE)
         rows.append(

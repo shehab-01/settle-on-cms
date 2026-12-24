@@ -61,6 +61,7 @@ from ieqas.uploads.reader import (
     UploadError,
     locate,
     missing_required,
+    normalize_header,
     parse_table,
     read_tables,
 )
@@ -98,6 +99,9 @@ def note_claim(indicator: str, note: str | None) -> dict:
 MAX_ROWS_RETURNED = 500
 MAX_ERRORS_RETURNED = 100
 AMOUNT_BILLED, AMOUNT_PAID = "billed", "paid"  # U-18
+FILE_NAME_MAX = 200
+MAX_DELETED_LISTED = 500  # students the 확인 card can list by name
+AMOUNT_UNCLEAR = ("납입액", "납부액")  # a 고지액 column with such a header must be confirmed as 감면 전 (WO-V8)
 INSERT_CHUNK = 1000
 
 
@@ -262,6 +266,8 @@ class Analysis:
     preview: dict = field(default_factory=dict)
     replace: dict = field(default_factory=dict)  # WO-U1/U2: what 확정 replaces, warnings, whether to acknowledge
     file_sha256: str = ""
+    file_name: str = ""
+    amount_check: dict | None = None  # WO-V8: {"header", "confirmed"} when the 고지액 column is named 납입액/납부액
 
     @property
     def error_rows(self) -> list[RowCheck]:
@@ -280,6 +286,8 @@ class Analysis:
             out.append(f"오류가 있는 행 {len(self.error_rows)}개를 고친 뒤 다시 올려 주세요")
         if self.form.code == "1" and not self.missing_columns and not self.rows:
             out.append("학생이 한 명도 없습니다")
+        if self.amount_check and not self.amount_check["confirmed"]:
+            out.append(f'파일의 "{self.amount_check["header"]}" 열이 감면 전 금액인지 확인이 필요합니다')
         if self.aggregate and self.aggregate["differences"] and not self.aggregate.get("reason"):
             out.append(f"집계 차이 {self.aggregate['differences']}건: 사유를 입력해야 확정할 수 있습니다")
         return out
@@ -386,7 +394,8 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
         gone = roster - in_file
         a.preview = {"insert": len(in_file - roster), "update": len(in_file & roster), "delete": len(gone)}
         a.replace = {"kind": "students", "existing": len(roster), "incoming": len(in_file),
-                     "deleted": len(gone), "linked_records": await _linked_records(session, tenant, gone)}
+                     "deleted": len(gone), "linked_records": await _linked_records(session, tenant, gone),
+                     "deleted_students": await _named(session, tenant, sorted(gone)[:MAX_DELETED_LISTED])}
         return
 
     if a.form.roster != "none":
@@ -411,6 +420,8 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
             for r in rows:
                 r.values["paid_amount"] = r.values.get("billed_amount")
                 r.values["billed_amount"] = None
+        if a.options.get("amount_basis") == AMOUNT_PAID or a.amount_check:  # asked once for the file, not per row
+            for r in rows:
                 r.parsed.warnings = [w for w in r.parsed.warnings if "고지액(감면 전)으로 읽었습니다" not in w]
         valid = a.valid_rows
         if valid:
@@ -445,6 +456,28 @@ async def _enrich(session: AsyncSession, tenant: Tenant, a: Analysis) -> None:
         new = [v["_model"] for v in _models(a.form, tenant, a.valid_rows)]
         a.replace.update(kind="language", incoming=len(new), existing_claims=claims,
                          incoming_claims=new.count(ExemptionRecord))
+
+
+async def _named(session: AsyncSession, tenant: Tenant, nos: list[str]) -> list[dict]:
+    names = {no: name for no, name in await session.execute(select(Student.student_no, Student.name).where(
+        Student.tenant_id == tenant.id, Student.student_no.in_(nos)))} if nos else {}
+    return [{"student_no": no, "name": names.get(no) or ""} for no in nos]
+
+
+async def _student_counts(session: AsyncSession, tenant: Tenant, a: Analysis) -> tuple[int, int] | None:
+    """Students in the form's stored rows and in the file; None for a form without 학번 (운영현황)."""
+    if a.form.code == "1":
+        return a.replace["existing"], a.replace["incoming"]
+    if not any(c.key == "student_no" for c in a.form.spec.columns):
+        return None
+    stored: set[str] = set()
+    for model in _REPLACED[a.form.code]:
+        stored.update(await session.scalars(select(model.student_no).where(*_scope_where(model, tenant)).distinct()))
+    if a.form.code in CLAIM_INDICATORS:
+        stored.update(await session.scalars(select(ExemptionRecord.student_no).where(
+            *_scope_where(ExemptionRecord, tenant),
+            ExemptionRecord.indicator.in_(CLAIM_INDICATORS[a.form.code])).distinct()))
+    return len(stored), len({r.values["student_no"] for r in a.valid_rows})
 
 
 async def _linked_records(session: AsyncSession, tenant: Tenant, gone: set[str]) -> int:
@@ -508,6 +541,10 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
                         "(증빙 파일은 유지)")
     r["content_hash"] = content_hash(a)
     applied = await _applied_batch(session, tenant, a.form.code)
+    r["file_name"] = a.file_name
+    r["current"] = {"file_name": (applied.meta or {}).get("file_name") or "",
+                    "datetime": kst_text(applied.uploaded_at)} if applied is not None else None
+    r["students"] = await _student_counts(session, tenant, a)
     r["same_as"] = None
     if applied is not None and (applied.meta or {}).get("content_hash") == r["content_hash"]:
         r["same_as"] = {"datetime": kst_text(applied.uploaded_at), "uploader": applied.uploader or ""}
@@ -561,6 +598,19 @@ def _aggregate(a: Analysis, entered: dict | None, reason: str | None) -> dict | 
             "entered": bool(entered)}
 
 
+def _unclear_amount_header(headers: list, mapping: dict[str, int]) -> str | None:
+    """The header of the column read as 고지액 when its name says 납입액 or 납부액."""
+    for key in ("billed_amount", "legacy_paid", *(k for k in mapping if k.startswith("billed_amount"))):
+        idx = mapping.get(key)
+        if key == "legacy_paid" and "billed_amount" in mapping:
+            continue  # both columns are in the file: 고지액 is the one read
+        if idx is not None and idx < len(headers):
+            header = str(headers[idx] or "").strip()
+            if any(word in normalize_header(header) for word in AMOUNT_UNCLEAR):
+                return header
+    return None
+
+
 async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, content: bytes, file_name: str, *,
                   mapping: dict | None = None, options: dict | None = None, aggregate: dict | None = None,
                   aggregate_reason: str | None = None) -> Analysis:
@@ -577,12 +627,18 @@ async def analyze(session: AsyncSession, tenant: Tenant, form: OfficialForm, con
         if profile is not None:
             effective = _apply_mapping(effective, profile.mapping, spec, width, strict=False)
             profile_applied = True
-    basis = (options or {}).get("amount_basis") or AMOUNT_BILLED
+    options = options or {}
+    basis = options.get("amount_basis") or AMOUNT_BILLED
     if basis not in (AMOUNT_BILLED, AMOUNT_PAID):
         raise UploadError("등록금 열의 의미는 고지액(billed) 또는 납부액(paid)입니다")
     a = Analysis(form, located, effective, fingerprint, profile_applied, mapping is not None,
                  {"amount_basis": basis} if form.code == "6" else {})
+    a.file_name = file_name[:FILE_NAME_MAX]
     a.file_sha256 = hashlib.sha256(content).hexdigest()
+    if form.code == "6" and basis == AMOUNT_BILLED:
+        header = _unclear_amount_header(located.headers, effective)
+        if header is not None:  # confirmed by header, so another file or mapping asks again
+            a.amount_check = {"header": header, "confirmed": options.get("amount_confirmed") == header}
     a.missing_columns = missing_required(spec, effective)
     if a.missing_columns:
         return a
@@ -652,6 +708,7 @@ def analysis_body(a: Analysis) -> dict:
             for r in a.rows[:MAX_ROWS_RETURNED]
         ],
         "notices": a.notices, "aggregate": a.aggregate, "options": a.options,
+        "amount_check": a.amount_check,
         "replace": {k: v for k, v in a.replace.items() if k != "content_hash"} or None,
         "can_confirm": not a.blockers, "blockers": a.blockers, "mapping": _mapping_info(a),
     }
@@ -836,7 +893,8 @@ async def commit(session: AsyncSession, tenant: Tenant, a: Analysis, *, uploader
     now = now_utc()
     meta = {"form": code, "file_rows": len(a.located.table) - a.located.header_idx - 1, "options": a.options,
             "content_hash": a.replace.get("content_hash"), "file_sha256": a.file_sha256,
-            "acknowledged": a.replace.get("warnings") or [],
+            "file_name": a.file_name,
+            "acknowledged": a.replace.get("warnings") or [], "amount_check": a.amount_check,
             "warning": sum(1 for r in a.rows if r.result == "경고"),
             "excluded": sum(1 for r in a.rows if r.result == "집계 제외"),
             "missing": sum(1 for r in a.rows if r.result == "미입력"), "replaced": replaced,

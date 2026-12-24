@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { SectionCard } from "@/components/common/section-card";
 import { getTenantConfig, updateTenantConfig, type SchoolType, type TenantConfig, type TenantConfigUpdate } from "@/lib/api/tenant";
+import { HelpTip } from "@/components/ieqas/help-tip";
 import { cn } from "@/lib/utils";
 
 const TRACKS: { value: TenantConfig["track"]; label: string; rule: string }[] = [
@@ -262,15 +263,18 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
             <option value="table_202">환산표 기준 202점</option>
           </select>
         </Field>
-        <label className="flex items-center gap-2 self-end pb-2 text-[11.5px] font-semibold text-slate-600">
-          <input
-            type="checkbox"
-            checked={form.law_exclude_leavers}
-            onChange={(e) => set("law_exclude_leavers", e.target.checked)}
-            disabled={disabled}
-          />
-          법령교육: 기준시점 이후 자퇴·제적·휴학 학생 모수 제외
-        </label>
+        <div className="flex flex-wrap items-center gap-2 self-end pb-2 text-[11.5px] font-semibold text-slate-600">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={form.law_exclude_leavers}
+              onChange={(e) => set("law_exclude_leavers", e.target.checked)}
+              disabled={disabled}
+            />
+            법령교육: 기준시점 이후 자퇴·제적·휴학 학생 모수 제외
+          </label>
+          <HelpTip k="law.leavers">근거</HelpTip>
+        </div>
       </div>
 
       <Heading>3. 규모 입력</Heading>

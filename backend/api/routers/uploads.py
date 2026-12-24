@@ -282,6 +282,7 @@ async def upload_history(
             datetime=kst_text(b.uploaded_at),
             type=_type_label(b),
             uploader=b.uploader or "",
+            file=(b.meta or {}).get("file_name") or "",
             total=f"{b.total_count}{_unit(b)}",
             success=f"{b.success_count}{_unit(b)}",
             error=f"{b.error_count}{_unit(b)}",

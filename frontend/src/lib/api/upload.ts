@@ -124,7 +124,8 @@ export type AggregateBlock = {
 
 export type AmountBasis = "billed" | "paid";
 
-export type UploadOptions = { amount_basis?: AmountBasis };
+/** ``amount_confirmed``: the header of a 납입액/납부액 column the user confirmed as 감면 전 고지액 (WO-V8). */
+export type UploadOptions = { amount_basis?: AmountBasis; amount_confirmed?: string };
 
 export type ValidateResult = {
   template: string;
@@ -145,6 +146,8 @@ export type ValidateResult = {
   notices?: string[];
   aggregate?: AggregateBlock | null;
   options?: UploadOptions;
+  /** the 고지액 column is named 납입액/납부액, so its meaning must be confirmed (WO-V8) */
+  amount_check?: { header: string; confirmed: boolean } | null;
   can_confirm?: boolean;
   blockers?: string[];
   replace?: ReplaceNotice | null;
@@ -159,6 +162,11 @@ export type ReplaceNotice = {
   warnings: string[];
   needs_ack: boolean;
   same_as: { datetime: string; uploader: string } | null;
+  /** wireframe 14: 현재 적용 중 / 새 파일 */
+  file_name: string;
+  current: { file_name: string; datetime: string } | null;
+  students: [number, number] | null;
+  deleted_students?: { student_no: string; name: string }[];
   deleted?: number;
   linked_records?: number;
   manual_claims?: number;
@@ -205,6 +213,8 @@ export type UploadHistoryRow = {
   datetime: string;
   type: string;
   uploader: string;
+  /** "" for uploads from before the name was kept */
+  file: string;
   total: string;
   success: string;
   error: string;

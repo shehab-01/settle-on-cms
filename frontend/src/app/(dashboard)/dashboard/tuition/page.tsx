@@ -6,6 +6,7 @@ import { Pill } from "@/components/common/pill";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
 import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { helpKey } from "@/components/ieqas/help-tip";
 import {
   BasisOption,
   IndicatorHeader,
@@ -27,7 +28,7 @@ const CELLS: [key: string, label: string, input?: boolean][] = [
 ];
 
 function cells(stage: Stage) {
-  return CELLS.map(([key, label, input]) => ({ label, value: fmtInt(stage.cells[key]), input }));
+  return CELLS.map(([key, label, input]) => ({ label, value: fmtInt(stage.cells[key]), input, help: helpKey(`tuition.cell.${key}`) }));
 }
 
 /** 외국인 유학생 등록금 부담률 (WO-04, WO-19, wireframe screen 4): the A-3 form's layout. */
@@ -67,6 +68,7 @@ export default function Page() {
             indicator="tuition"
             stage={detail.before}
             title="1. 외국인 유학생 등록금 부담률 (단위 %)"
+            help="tuition.formula"
             badge="★소명자 반영 전"
             cells={cells(detail.before)}
             onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
@@ -76,6 +78,7 @@ export default function Page() {
             indicator="tuition"
             stage={detail.after}
             title="2. 외국인 유학생 등록금 부담률 소명 값 (단위 %) (선택)"
+            help="tuition.claim_value"
             badge="★소명자 반영 후"
             cells={cells(detail.after)}
             onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
@@ -98,21 +101,21 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
   const rows = detail.rows ?? [];
   const who = (no: string): StudentInfo | undefined => detail.students?.[no];
   const columns: RosterColumn<TuitionRow>[] = [
-    { label: "1) 연번", render: (_, i) => i + 1 },
-    { label: "2) 학기", render: (r) => termLabel(r.semester) },
-    { label: "3) 성명", render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "4) 학번", render: (r) => r.student_no },
-    { label: "5) 등록금 총액(원)", render: (r) => fmtInt(r.billed_amount), csv: (r) => r.billed_amount, align: "right", input: true },
-    { label: "6) 등록금 납부일자", render: (r) => r.paid_date ?? "", input: true },
+    { label: "1) 연번", help: "tuition.seq", render: (_, i) => i + 1 },
+    { label: "2) 학기", help: "tuition.term", render: (r) => termLabel(r.semester) },
+    { label: "3) 성명", help: "tuition.name", render: (r) => who(r.student_no)?.name ?? "" },
+    { label: "4) 학번", help: "tuition.no", render: (r) => r.student_no },
+    { label: "5) 등록금 총액(원)", help: "tuition.billed", render: (r) => fmtInt(r.billed_amount), csv: (r) => r.billed_amount, align: "right", input: true },
+    { label: "6) 등록금 납부일자", help: "tuition.paid_date", render: (r) => r.paid_date ?? "", input: true },
     {
-      label: "7) 장학금액(원)",
+      label: "7) 장학금액(원)", help: "tuition.scholarship",
       render: (r) => fmtInt(r.scholarship_amount),
       csv: (r) => r.scholarship_amount,
       align: "right",
       input: true,
     },
-    { label: "8) 장학금입금일자", render: (r) => r.scholarship_paid_date ?? "", input: true },
-    { label: "9) 비고(소명자)", render: claimNote, input: true },
+    { label: "8) 장학금입금일자", help: "tuition.scholarship_date", render: (r) => r.scholarship_paid_date ?? "", input: true },
+    { label: "9) 비고(소명자)", help: "tuition.note", render: claimNote, input: true },
     {
       label: "반영",
       screenOnly: true,

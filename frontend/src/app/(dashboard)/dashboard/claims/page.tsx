@@ -7,7 +7,8 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Pill, type PillTone } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
-import { fmtRatio, termLabel } from "@/components/ieqas/format";
+import { COUNCIL_TEXT, fmtRatio, isCouncilCode, termLabel } from "@/components/ieqas/format";
+import { DropoutClaimGuide, EnglishScoreTable, HelpTip, helpKey } from "@/components/ieqas/help-tip";
 import { schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
 import {
   deleteEvidence,
@@ -30,6 +31,9 @@ import { cn } from "@/lib/utils";
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
 const codeMark = (indicator: ClaimIndicator, code: number) => (indicator === "dropout" ? String(code) : CIRCLED[code - 1] ?? String(code));
+
+/** The official form's text for a 소명 code: 언어 신입·재학 비고(소명자), 중도탈락 소명내용. */
+const codeHelp = (indicator: ClaimIndicator, code: number) => helpKey(`${indicator.replace("lang_", "")}.claim.${code}`);
 
 const STATUS: Record<string, { text: string; tone: PillTone }> = {
   counted: { text: "인정", tone: "green" },
@@ -394,10 +398,18 @@ export default function ClaimsPage() {
             {screen.codes.map((c) => (
               <div key={c.code} className="flex gap-2">
                 <span className="w-5 font-bold text-blue">{codeMark(screen.indicator, c.code)}</span>
-                <span className="text-slate-700">{c.label}</span>
+                <span className="text-slate-700">
+                  <HelpTip k={codeHelp(screen.indicator, c.code)}>{c.label}</HelpTip>
+                </span>
               </div>
             ))}
           </div>
+          {screen.english_scores.length > 0 && (
+            <div className="mt-3">
+              <EnglishScoreTable rows={screen.english_scores} />
+            </div>
+          )}
+          {screen.indicator === "dropout" && <DropoutClaimGuide className="mt-3" />}
         </SectionCard>
       )}
 
@@ -448,7 +460,9 @@ export default function ClaimsPage() {
                       <th>{active === "tuition" ? "학기" : "프로그램"}</th>
                       <th>소명 전 제외 사유</th>
                       <th>소명</th>
-                      <th>소명 사유</th>
+                      <th>
+                        <HelpTip k={active === "tuition" ? "tuition.note" : "law.note"}>소명 사유</HelpTip>
+                      </th>
                       <th>메모</th>
                     </>
                   ) : (
@@ -530,6 +544,11 @@ export default function ClaimsPage() {
                                 </option>
                               ))}
                             </select>
+                            {isCouncilCode(screen.indicator, d?.code) && (
+                              <div className="mt-0.5">
+                                <Pill tone="amber">{COUNCIL_TEXT}</Pill>
+                              </div>
+                            )}
                             {r.source === "upload" && sel && <div className="mt-0.5 text-[10px] text-slate-400">업로드 값</div>}
                           </td>
                           {active === "dropout" && (

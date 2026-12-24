@@ -59,6 +59,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
 
   // official forms: U-18 (tuition) and 집계 대조 (tuition, 법령교육 이수)
   const [amountBasis, setAmountBasis] = React.useState<AmountBasis>("billed");
+  const [amountConfirmed, setAmountConfirmed] = React.useState<string | null>(null); // WO-V8: the confirmed header
   const [aggregate, setAggregate] = React.useState<Record<string, string>>({});
   const [aggregateReason, setAggregateReason] = React.useState("");
 
@@ -73,6 +74,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     setMappingOpen(false);
     setCustomMapping(null);
     setSaveMapping(false);
+    setAmountConfirmed(null);
     setAggregate({});
     setAggregateReason("");
   }
@@ -89,7 +91,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  function request(mapping: ColumnMapping | null): UploadRequest {
+  function request(mapping: ColumnMapping | null, confirmed = amountConfirmed): UploadRequest {
     const entered = Object.fromEntries(
       Object.entries(aggregate)
         .filter(([, v]) => v.trim() !== "")
@@ -97,19 +99,19 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     );
     return {
       mapping,
-      options: slug === "tuition" ? { amount_basis: amountBasis } : undefined,
+      options: slug === "tuition" ? { amount_basis: amountBasis, amount_confirmed: confirmed ?? undefined } : undefined,
       aggregate: entered,
       aggregateReason,
     };
   }
 
-  async function runValidate(mapping: ColumnMapping | null) {
+  async function runValidate(mapping: ColumnMapping | null, confirmed = amountConfirmed) {
     if (!file) return;
     setBusy("validate");
     setError(null);
     setCommitted(null);
     try {
-      const result = await validateUpload(slug, file, request(mapping));
+      const result = await validateUpload(slug, file, request(mapping, confirmed));
       setPreview(result);
       // a required column the aliases couldn't find -> open the mapping editor
       const missingColumn = result.errors.some((e) => e.row === 0);
@@ -186,12 +188,20 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
       </FormField>
 
       {slug === "tuition" && (
-        <FormField label="등록금 열의 금액" className="mb-3">
-          <div className="flex gap-2">
+        <FormField label="등록금 열의 금액은 무엇입니까? 파일은 하나만 올립니다." className="mb-3">
+          <div className="flex flex-col gap-2 sm:flex-row">
             {(
               [
-                ["billed", "고지액 (감면 전)", "산출에 쓰는 금액"],
-                ["paid", "납부액", "고지액이 없으면 등록금은 확정 불가"],
+                [
+                  "billed",
+                  "감면 전 고지액 (권장)",
+                  "장학금 등으로 줄어들기 전에 학교가 고지한 금액입니다. 입학금과 전형료는 뺍니다. 납부액 파일은 따로 올리지 않습니다.",
+                ],
+                [
+                  "paid",
+                  "감면 후 납부액",
+                  "학생이 실제로 낸 금액입니다. 이 금액만으로는 고지액을 구할 수 없어 등록금 부담률이 \"확정 불가\"로 표시됩니다.",
+                ],
               ] as const
             ).map(([value, label, hint]) => (
               <label
@@ -216,9 +226,18 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
                   />
                   {label}
                 </span>
-                <span className="mt-0.5 pl-[18px] text-[10px] font-medium text-slate-400">{hint}</span>
+                <span className="mt-0.5 pl-[18px] text-[10.5px] font-medium leading-[1.55] text-slate-500">{hint}</span>
               </label>
             ))}
+          </div>
+          {amountBasis === "paid" && (
+            <div className="mt-2 rounded-md border border-amber/60 bg-amber-lt px-3 py-2 text-[11.5px] font-semibold leading-[1.6] text-amber-ink">
+              고지액을 구할 수 없어 판정이 확정되지 않습니다. 가능하면 감면 전 고지액이 들어 있는 파일을 올려 주세요.
+            </div>
+          )}
+          <div className="mt-2 text-[10.5px] font-medium leading-[1.65] text-slate-500">
+            <b>양식 6 안내.</b> 등록금 총액은 고지금액(장학금 지급 등으로 감면되기 전 고지금액, 단 입학금·전형료 제외)입니다.
+            납부일자는 분할납부한 경우 기준일 내에 완납자만 포함하고, 최종 납부일자만 적습니다.
           </div>
         </FormField>
       )}
@@ -305,6 +324,19 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
           onChange={(key, v) => setAggregate((a) => ({ ...a, [key]: v }))}
           onReasonChange={setAggregateReason}
           onRecheck={() => runValidate(customMapping)}
+        />
+      )}
+
+      {preview?.amount_check && (
+        <AmountCheckCard
+          header={preview.amount_check.header}
+          confirmed={preview.amount_check.confirmed}
+          busy={busy !== null}
+          onConfirm={(on) => {
+            const header = on ? preview.amount_check!.header : null;
+            setAmountConfirmed(header);
+            runValidate(customMapping, header);
+          }}
         />
       )}
 
@@ -617,6 +649,37 @@ const RESULT_STYLE: Record<RowResult, string> = {
 
 type Filter = "all" | RowResult;
 
+/** WO-V8: a 고지액 column named 납입액/납부액 does not say whether it is before 감면, so the user must. */
+function AmountCheckCard({
+  header,
+  confirmed,
+  busy,
+  onConfirm,
+}: {
+  header: string;
+  confirmed: boolean;
+  busy: boolean;
+  onConfirm: (on: boolean) => void;
+}) {
+  return (
+    <div className="mt-3 rounded-md border border-amber/60 bg-amber-lt px-[13px] py-[10px] text-[11.5px] leading-[1.7] text-amber-ink">
+      <div className="font-bold">열 이름 확인: {header} → 등록금 총액(고지액)</div>
+      <div className="font-semibold">파일의 &ldquo;{header}&rdquo; 열이 감면 전 금액인지 확인이 필요합니다.</div>
+      <label className="mt-1.5 flex cursor-pointer items-center gap-2 font-bold">
+        <input
+          type="checkbox"
+          checked={confirmed}
+          disabled={busy}
+          onChange={(e) => onConfirm(e.target.checked)}
+          className="h-[14px] w-[14px] accent-[var(--blue)]"
+        />
+        이 열은 감면 전 고지액입니다.
+      </label>
+      {!confirmed && <div className="mt-1 font-medium">감면 후 금액이면 위에서 &lsquo;감면 후 납부액&rsquo;을 고르고 다시 검증하세요.</div>}
+    </div>
+  );
+}
+
 /** What 확정 replaces (WO-U1), with the warnings that need the checkbox (rows drop 30%+, students deleted,
  *  소명 typed on screen replaced, the same content as the upload applied now: WO-U1, U2). */
 function ReplaceCard({
@@ -637,6 +700,7 @@ function ReplaceCard({
       )}
     >
       <div className="font-bold">{notice.summary}</div>
+      {notice.existing > 0 && <Comparison notice={notice} />}
       {warned && (
         <>
           <ul className="mt-1 list-disc pl-4 font-semibold">
@@ -654,6 +718,86 @@ function ReplaceCard({
             위 내용을 확인했고 그대로 반영합니다
           </label>
         </>
+      )}
+    </div>
+  );
+}
+
+function change(before: number, after: number): string {
+  const d = after - before;
+  if (d === 0) return "변화 없음";
+  const pct = before > 0 ? ` (${d > 0 ? "+" : ""}${Math.round((d * 100) / before)}%)` : "";
+  return `${d > 0 ? "+" : ""}${d}${pct}`;
+}
+
+/** Wireframe 14: 현재 적용 중 / 새 파일 / 변화, and the students form (1) would delete. */
+function Comparison({ notice }: { notice: ReplaceNotice }) {
+  const [listed, setListed] = React.useState(false);
+  const deleted = notice.deleted_students ?? [];
+  const cell = "border border-slate-200 px-2 py-1 text-left";
+  const lines: [string, number, number][] = [
+    ...(notice.kind === "students"
+      ? []
+      : [[notice.kind === "language" ? "건수 (성적·소명)" : "행 수", notice.existing, notice.incoming] as [string, number, number]]),
+    ...(notice.students ? [["학생 수", ...notice.students] as [string, number, number]] : []),
+  ];
+  return (
+    <div className="mt-2 overflow-x-auto">
+      <table className="w-full border-collapse bg-white text-[11px] font-medium text-slate-700">
+        <thead className="bg-slate-50 text-slate-500">
+          <tr>
+            {["항목", "현재 적용 중", "새 파일", "변화"].map((h) => (
+              <th key={h} className={cn(cell, "font-bold")}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className={cell}>파일</td>
+            <td className={cn(cell, "break-all")}>
+              {notice.current?.file_name || "파일 이름 기록 없음"}
+              {notice.current && <div className="text-[10px] text-slate-400">{notice.current.datetime} (한국 시간)</div>}
+            </td>
+            <td className={cn(cell, "break-all")}>
+              {notice.file_name}
+              <div className="text-[10px] text-slate-400">지금 올린 파일</div>
+            </td>
+            <td className={cell} />
+          </tr>
+          {lines.map(([label, before, after]) => (
+            <tr key={label} className="tabular-nums">
+              <td className={cell}>{label}</td>
+              <td className={cell}>{before}</td>
+              <td className={cell}>{after}</td>
+              <td className={cn(cell, after < before && "font-bold text-red")}>{change(before, after)}</td>
+            </tr>
+          ))}
+          {(notice.deleted ?? 0) > 0 && (
+            <tr>
+              <td className={cell}>삭제될 학생</td>
+              <td className={cell}>—</td>
+              <td className={cell}>
+                {notice.deleted}명{" "}
+                <button type="button" onClick={() => setListed((v) => !v)} className="font-bold text-blue underline">
+                  {listed ? "명단 닫기" : "명단 보기"}
+                </button>
+              </td>
+              <td className={cn(cell, "font-bold text-red")}>확인 필요</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {listed && (
+        <div className="mt-1 max-h-[160px] overflow-y-auto rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700">
+          {deleted.map((s) => (
+            <div key={s.student_no}>
+              {s.student_no} {s.name}
+            </div>
+          ))}
+          {(notice.deleted ?? 0) > deleted.length && <div>외 {(notice.deleted ?? 0) - deleted.length}명</div>}
+        </div>
       )}
     </div>
   );

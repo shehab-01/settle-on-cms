@@ -6,7 +6,7 @@ import { Pill } from "@/components/common/pill";
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
-import { fmtInt, fmtRatio, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
+import { COUNCIL_TEXT, fmtInt, fmtRatio, formCodes, isCouncilCode, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
 import { IndicatorHeader, LoadState, MissingNotice, useIndicator, useSchool } from "@/components/ieqas/indicator-shell";
 import { RosterTable, type RosterColumn } from "@/components/ieqas/roster";
 import type { DropoutClaimRow, IndicatorDetail, Stage } from "@/lib/api/ieqas";
@@ -60,6 +60,7 @@ export default function Page() {
             indicator="dropout"
             stage={detail.after}
             title="□ 소명값 (정보공시와 불일치 시 작성)"
+            help="dropout.same"
             badge="★소명자 반영 후"
             cells={cells(detail.after, "소명 ")}
             noReview
@@ -77,20 +78,20 @@ export default function Page() {
 function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
   const who = (no: string) => detail.students?.[no];
   const columns: RosterColumn<DropoutClaimRow>[] = [
-    { label: "연번", render: (_, i) => i + 1 },
-    { label: "연도/학기", render: (r) => termLabel(r.term) },
-    { label: "성명", render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "국적", render: (r) => who(r.student_no)?.nationality ?? "" },
-    { label: "학과", render: (r) => who(r.student_no)?.department ?? "" },
-    { label: "학번", render: (r) => r.student_no },
-    { label: "소명내용", render: (r) => CLAIM_CODE[r.code] ?? String(r.code), input: true },
-    { label: "기타사유", render: (r) => r.other_reason ?? "", input: true },
+    { label: "연번", help: "dropout.seq", render: (_, i) => i + 1 },
+    { label: "연도/학기", help: "dropout.term", render: (r) => termLabel(r.term) },
+    { label: "성명", help: "dropout.name", render: (r) => who(r.student_no)?.name ?? "" },
+    { label: "국적", help: "dropout.nationality", render: (r) => who(r.student_no)?.nationality ?? "" },
+    { label: "학과", help: "dropout.dept", render: (r) => who(r.student_no)?.department ?? "" },
+    { label: "학번", help: "dropout.no", render: (r) => r.student_no },
+    { label: "소명내용", help: "dropout.code", render: (r) => CLAIM_CODE[r.code] ?? String(r.code), input: true },
+    { label: "기타사유", help: "dropout.reason", render: (r) => r.other_reason ?? "", input: true },
     {
       label: "반영",
       screenOnly: true,
       render: (r) => (r.counted ? <Pill tone="green">인정</Pill> : <Pill tone="red">미인정</Pill>),
     },
-    { label: "확인 사항", screenOnly: true, render: (r) => r.notes.join(" · ") },
+    { label: "확인 사항", screenOnly: true, render: (r) => [...(isCouncilCode("dropout", r.code) ? [COUNCIL_TEXT] : []), ...r.notes].join(" · ") },
   ];
   const rows = detail.rows ?? [];
   return (
