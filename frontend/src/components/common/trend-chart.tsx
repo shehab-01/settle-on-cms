@@ -7,7 +7,7 @@ import type { TrendPoint } from "@/lib/api/indicators";
 /**
  * Renders an indicator's live year-over-year trend, or a prompt to import
  * history when there aren't enough points yet (a new tenant only has the
- * current year until past years are imported via Settings → 지표 이력).
+ * current year until past years are imported on 종합 판정 › 지난 연도 결과 입력).
  */
 export function TrendChartOrEmpty({
   points,
@@ -27,10 +27,10 @@ export function TrendChartOrEmpty({
       <div className="py-10 text-center text-xs text-slate-400">
         연도별 이력이 없습니다.{" "}
         <TenantLink
-          href="/dashboard/settings"
+          href="/dashboard/indicators#past-results"
           className="font-semibold text-blue hover:underline"
         >
-          지표 이력 업로드
+          지난 연도 결과 입력
         </TenantLink>{" "}
         후 추이가 표시됩니다.
       </div>

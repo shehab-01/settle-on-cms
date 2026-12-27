@@ -1,10 +1,7 @@
-"""Write a FILLED sample 지표 이력 file (past-year indicator values) to import via
-Settings → 지표 이력 가져오기. Bootstraps the dashboard 추이 charts with real
-history; the current year (2026) then comes from recalc on the uploaded data.
+"""Write the files of 지난 연도 결과 입력 (종합 판정, WO-R8): the blank form indicator-history.xlsx with choice lists, and a
+filled sample with illustrative values.
 
-Values are illustrative past years for the demo tenant. Run on the host (openpyxl
-installed) — writes next to the blank templates so it's easy to grab:
-  py scripts/make_sample_history.py
+Run on the host (openpyxl installed): py scripts/make_sample_history.py
 """
 
 from __future__ import annotations
@@ -12,8 +9,20 @@ from __future__ import annotations
 import os
 
 from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
+from openpyxl.worksheet.datavalidation import DataValidation
 
-HEADERS = ["지표", "평가연도", "구분", "산출값", "통과여부"]
+HEADERS = ["지표", "평가연도", "구분", "산출값", "통과여부", "신청트랙", "판정"]
+WIDTHS = [18, 10, 9, 10, 10, 12, 15]
+CHOICES = {
+    "A": "등록금부담률,한국법령이수율,중도탈락률,공인언어능력,불법체류율",
+    "C": "신입,재학",
+    "E": "통과,미달",
+    "F": "신규 인증,모니터링,실태조사",
+    "G": "충족,미충족,정상,비자심사 강화",
+}
+# 평가연도 -> 신청트랙, 판정
+YEARS = {2022: ("실태조사", "정상"), 2023: ("실태조사", "정상"), 2024: ("실태조사", "정상"), 2025: ("신규 인증", "충족")}
 
 # (지표, 평가연도, 구분, 산출값, 통과여부) — past years only (2022–2025).
 ROWS = [
@@ -53,17 +62,31 @@ def _out_dir() -> str:
     return os.path.join(root, "frontend", "public", "templates")
 
 
+def _write(path: str, rows: list[tuple]) -> None:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "지난 연도 결과"
+    ws.append(HEADERS)
+    for cell, width in zip(ws[1], WIDTHS):
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="E8EEFC")
+        ws.column_dimensions[cell.column_letter].width = width
+    ws.freeze_panes = "A2"
+    for column, choices in CHOICES.items():
+        rule = DataValidation(type="list", formula1=f'"{choices}"', allow_blank=True)
+        rule.add(f"{column}2:{column}200")
+        ws.add_data_validation(rule)
+    for r in rows:
+        ws.append(list(r))
+    wb.save(path)
+
+
 def main() -> None:
     out = _out_dir()
     os.makedirs(out, exist_ok=True)
-    wb = Workbook()
-    ws = wb.active
-    ws.append(HEADERS)
-    for r in ROWS:
-        ws.append(list(r))
-    path = os.path.join(out, "sample-indicator-history.xlsx")
-    wb.save(path)
-    print(f"wrote sample-indicator-history.xlsx ({len(ROWS)} rows) -> {out}")
+    _write(os.path.join(out, "indicator-history.xlsx"), [])
+    _write(os.path.join(out, "sample-indicator-history.xlsx"), [(*r, *YEARS[r[1]]) for r in ROWS])
+    print(f"wrote indicator-history.xlsx and sample-indicator-history.xlsx ({len(ROWS)} rows) -> {out}")
 
 
 if __name__ == "__main__":

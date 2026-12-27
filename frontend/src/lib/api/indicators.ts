@@ -1,4 +1,6 @@
+import type { PillTone } from "@/components/common/pill";
 import { axiosInstance } from "@/lib/api/client";
+import type { Track } from "@/lib/api/ieqas";
 
 /**
  * Certification summary — the 5개 지표 종합 verdict. Reads stored indicator_results
@@ -94,16 +96,37 @@ export async function getIndicatorHistoryYears(): Promise<HistYearRow[]> {
     .then((r) => r.data);
 }
 
-export type HistoryImportResult = {
-  imported: number;
-  errors: { row: number; message: string }[];
+/** One year of 연도별 종합 판정 이력 (WO-Y11). */
+export type VerdictYear = {
+  year: number;
+  track: Track | null;
+  verdict: string | null;
+  tone: PillTone;
+  /** "3 / 4", or null where the track does not count 핵심 지표 */
+  core: string | null;
+  /** results = from before SettleOn, only the results were typed */
+  state: "current" | "draft" | "input" | "results";
+  closed: boolean;
+  values: { label: string; value: number; passed: boolean | null }[];
 };
 
-export async function importIndicatorHistory(file: File): Promise<HistoryImportResult> {
+export async function getVerdictHistory(): Promise<VerdictYear[]> {
+  return axiosInstance.get<VerdictYear[]>("/indicators/history/verdicts").then((r) => r.data);
+}
+
+export type PastResultsImport = {
+  imported: number;
+  errors: { file: string; row: number; message: string }[];
+  /** per year in the files: how many of the 5 지표 it has now */
+  years: { year: number; entered: number; of: number; missing: string[] }[];
+};
+
+/** 지난 연도 결과 입력 (WO-R8). */
+export async function importPastResults(files: File[]): Promise<PastResultsImport> {
   const fd = new FormData();
-  fd.append("file", file);
+  files.forEach((f) => fd.append("file", f));
   return axiosInstance
-    .post<HistoryImportResult>("/indicators/history/import", fd, {
+    .post<PastResultsImport>("/indicators/history/import", fd, {
       headers: { "Content-Type": "multipart/form-data" },
     })
     .then((r) => r.data);

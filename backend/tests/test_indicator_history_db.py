@@ -42,7 +42,7 @@ def test_history_and_trends_use_the_v23_result(run_db) -> None:
         assert now["title"].endswith(calc.verdict.label)
         assert f"중도탈락 {calc.verdict.items[0].after}%" in now["sub"]
         assert "언어 신입" in now["sub"] and "언어 재학" in now["sub"]
-        assert years[1]["title"].startswith("정량지표 ")  # the imported year keeps the old summary
+        assert (years[1]["badge_label"], years[1]["sub"]) == ("결과만 입력됨", "중도탈락률 3.2% 충족")  # as typed (WO-Y11)
 
     run_db(body)
 

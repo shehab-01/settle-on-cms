@@ -3,7 +3,6 @@ import { YearEditable } from "@/components/common/year-editable";
 import { TenantConfigForm } from "@/components/settings/tenant-config-form";
 import { DomesticForm } from "@/components/settings/domestic-form";
 import { DeptMapForm } from "@/components/settings/dept-map-form";
-import { IndicatorHistoryImport } from "@/components/settings/indicator-history-import";
 import { DangerZone } from "@/components/settings/danger-zone";
 import { YearManagement } from "@/components/settings/year-management";
 
@@ -22,7 +21,6 @@ export default function Page() {
         <DomesticForm />
         <DeptMapForm />
       </YearEditable>
-      <IndicatorHistoryImport />
       <DangerZone />
     </>
   );

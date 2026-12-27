@@ -20,6 +20,7 @@ import {
   verdictSummary,
 } from "@/components/ieqas/format";
 import { LoadState, schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
+import { VerdictHistory } from "@/components/ieqas/verdict-history";
 import {
   getDisclosureCompare,
   getMissing,
@@ -33,7 +34,7 @@ import {
 } from "@/lib/api/ieqas";
 import { updateTenantConfig } from "@/lib/api/tenant";
 import { cn } from "@/lib/utils";
-import { useDraftYear } from "@/stores/year-store";
+import { useDraftYear, useOtherYear } from "@/stores/year-store";
 
 const TRACKS: Track[] = ["new", "monitoring", "survey"];
 
@@ -50,6 +51,8 @@ const ROW_LABEL: Partial<Record<IndicatorKey, string>> = {
 export default function Page() {
   const [config, reloadConfig] = useSchool();
   const draft = useDraftYear();
+  const other = useOtherYear();
+  const past = other !== null && draft === null; // only the track it applied for: the others were never calculated then
   const [track, setTrack] = React.useState<Track | null>(null);
   const [verdicts, setVerdicts] = React.useState<Partial<Record<Track, Verdict>>>({});
   const [error, setError] = React.useState<string | null>(null);
@@ -100,7 +103,7 @@ export default function Page() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
-          {TRACKS.map((t) => (
+          {TRACKS.filter((t) => !past || t === own).map((t) => (
             <button
               key={t}
               type="button"
@@ -116,11 +119,17 @@ export default function Page() {
           ))}
         </div>
         <span className="text-[11.5px] font-medium text-slate-500">
-          신청 트랙은{" "}
-          <Link href="/dashboard/settings" className="font-semibold text-blue hover:underline">
-            대학 기준 설정
-          </Link>
-          에서 정하며, 다른 트랙은 미리보기입니다.
+          {past ? (
+            "지난 연도는 그해 신청한 트랙만 보여 줍니다."
+          ) : (
+            <>
+              신청 트랙은{" "}
+              <Link href="/dashboard/settings" className="font-semibold text-blue hover:underline">
+                대학 기준 설정
+              </Link>
+              에서 정하며, 다른 트랙은 미리보기입니다.
+            </>
+          )}
         </span>
       </div>
 
@@ -129,6 +138,8 @@ export default function Page() {
           <DraftPanel year={draft} />
         </SectionCard>
       )}
+
+      <VerdictHistory ready={(own && verdicts[own]) || error} />
 
       <LoadState error={error} loading={!verdict && !error} />
 

@@ -25,7 +25,7 @@ export default function Page() {
 
       {years !== null && years.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center text-xs text-slate-400">
-          연도별 결과가 없습니다. 지표 이력을 가져오거나 데이터를 업로드하면 표시됩니다.
+          연도별 결과가 없습니다. 지난 연도 결과를 입력하거나 자료를 업로드하면 표시됩니다.
         </div>
       )}
 

@@ -55,7 +55,7 @@ ACTION_KR = {
     "IEQAS_TEMPLATE_CHECK": "서식 자동값 대조",
     "COUNSEL_CREATE": "상담 이력 등록",
     "EVIDENCE_UPDATE": "증빙자료 상태 변경",
-    "HISTORY_IMPORT": "지표 이력 가져오기",
+    "HISTORY_IMPORT": "지난 연도 결과 입력",
     "STUDENT_CREATE": "학생 등록",
     "STUDENT_UPDATE": "학생 정보 수정",
     "STUDENT_RECORD_UPDATE": "학생 자료 입력/수정",
