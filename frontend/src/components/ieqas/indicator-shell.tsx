@@ -81,15 +81,15 @@ export function MissingNotice({ detail }: { detail: IndicatorDetail }) {
   const missing = detail.after.detail.missing ?? detail.before.detail.missing;
   const open = [detail.before, detail.after].some((s) => s.status === "missing_input");
   if (!open) return null;
-  const fields = missing ? Object.entries(missing.by_field) : [];
+  const fields = (missing?.fields ?? []).map((f) => `${f.label} ${f.count}건`).join(", ");
   const message = detail.after.warnings.find((w) => w.includes("업로드 필요") || w.includes("입력 필요"));
   return (
     <Notice tone="warn" className="mb-4 mt-0">
       <b>확정 불가.</b>{" "}
       {missing ? (
         <>
-          미입력 {missing.count}건 ({fields.map(([f, n]) => `${f} ${n}건`).join(", ")})이 남아 판정을 확정하지
-          않았습니다. 값을 채우면 다시 계산됩니다.
+          미입력 {missing.count}건{fields && ` (${fields})`}이 남아 판정을 확정하지 않았습니다. 값을 채우면 다시
+          계산됩니다.
         </>
       ) : (
         <>{message ?? "필요한 자료가 입력되지 않았습니다."}</>

@@ -19,9 +19,18 @@ export type RosterColumn<R> = {
   align?: "left" | "right";
   /** SettleOn's own column (반영 여부, 사유): shown, but left out of the downloaded form file */
   screenOnly?: boolean;
+  /** a remark most rows do not have (비고, 사유): left empty rather than shown as "—" */
+  remark?: boolean;
   /** the form's own explanation of the column, opened from the header (WO-V7) */
   help?: HelpKey;
 };
+
+/** A blank cell shows as "—" (WO-H1), so a value that was never entered is visible; the downloaded file keeps it blank. */
+function shown<R>(column: RosterColumn<R>, row: R, index: number): React.ReactNode {
+  const value = column.render(row, index);
+  const blank = value === "" || value === null || value === undefined;
+  return blank && !column.remark && !column.screenOnly ? "—" : value;
+}
 
 /**
  * 세부현황 명단: the form's columns, row by row, with "명단 내려받기" (CSV for pasting into the form).
@@ -117,7 +126,7 @@ export function RosterTable<R>({
                         !muted?.(r) && "text-slate-700",
                       )}
                     >
-                      {c.render(r, i)}
+                      {shown(c, r, i)}
                     </td>
                   ))}
                 </tr>

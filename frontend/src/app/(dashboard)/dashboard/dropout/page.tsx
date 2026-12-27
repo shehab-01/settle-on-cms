@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { Pill } from "@/components/common/pill";
 import { TenantLink as Link } from "@/components/common/tenant-link";
+import { Section } from "@/components/common/section";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
 import { COUNCIL_TEXT, fmtInt, fmtRatio, formCodes, isCouncilCode, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
@@ -26,7 +27,7 @@ function cells(stage: Stage, prefix = "") {
 /** 중도탈락률 (WO-07, wireframe screen 8): the C-1 form — 정보공시, 소명값, 소명자 명단, 적용 기준. */
 export default function Page() {
   const [config] = useSchool();
-  const { detail, setDetail, error } = useIndicator<DropoutClaimRow>("dropout");
+  const { detail, setDetail, error, reload } = useIndicator<DropoutClaimRow>("dropout");
 
   return (
     <>
@@ -39,43 +40,61 @@ export default function Page() {
       <LoadState error={error} loading={!detail && !error} />
       {detail && (
         <div className="flex flex-col gap-4">
-          <MissingNotice detail={detail} />
-          <FormStage
-            indicator="dropout"
-            stage={detail.before}
-            title="□ 정보공시"
-            badge="공시 4-바-2 학위과정"
-            cells={cells(detail.before)}
-            onSaved={(d) => setDetail(d as IndicatorDetail<DropoutClaimRow>)}
-            note={
-              <>
-                산식: (25.3.1~26.2.28 중도탈락 학생 수) ÷ (25.4.1 외국인 재적학생 수). 공시 4-바-2 학위과정 값입니다.
-                공시값은{" "}
-                <Link href="/dashboard/upload" className="font-semibold text-blue hover:underline">
-                  공시 파일 가져오기
-                </Link>
-                로 입력합니다.
-              </>
-            }
-          />
-          <FormStage
-            indicator="dropout"
-            stage={detail.after}
-            title="□ 소명값 (정보공시와 불일치 시 작성)"
-            help="dropout.same"
-            badge="★소명자 반영 후"
-            cells={cells(detail.after, "소명 ")}
-            noReview
-            note="정보공시와 최종 제출값이 같으면 작성하지 않습니다. 소명자 명단에서 인정된 학생만큼 탈락 학생수에서 뺍니다."
-          />
-          <Roster detail={detail} />
-          <SettleOnChecks checks={checks(detail)} />
-          <Basis detail={detail} />
+          <Section data={detail} onRetry={reload}>
+            {() => <MissingNotice detail={detail} />}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator="dropout"
+                stage={detail.before}
+                title="□ 정보공시"
+                badge="공시 4-바-2 학위과정"
+                cells={cells(detail.before)}
+                onSaved={(d) => setDetail(d as IndicatorDetail<DropoutClaimRow>)}
+                note={
+                  <>
+                    산식: (25.3.1~26.2.28 중도탈락 학생 수) ÷ (25.4.1 외국인 재적학생 수). 공시 4-바-2 학위과정 값입니다.
+                    공시값은{" "}
+                    <Link href="/dashboard/upload" className="font-semibold text-blue hover:underline">
+                      공시 파일 가져오기
+                    </Link>
+                    로 입력합니다.
+                  </>
+                }
+              />
+            )}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator="dropout"
+                stage={detail.after}
+                title="□ 소명값 (정보공시와 불일치 시 작성)"
+                help="dropout.same"
+                badge="★소명자 반영 후"
+                cells={cells(detail.after, "소명 ")}
+                noReview
+                note="정보공시와 최종 제출값이 같으면 작성하지 않습니다. 소명자 명단에서 인정된 학생만큼 탈락 학생수에서 뺍니다."
+              />
+            )}
+          </Section>
+          <Section title={ROSTER_TITLE} data={detail} onRetry={reload}>
+            {() => <Roster detail={detail} />}
+          </Section>
+          <Section title="SettleOn 확인" data={detail} onRetry={reload}>
+            {() => <SettleOnChecks checks={checks(detail)} />}
+          </Section>
+          <Section title="적용 기준" data={detail} onRetry={reload}>
+            {() => <Basis detail={detail} />}
+          </Section>
         </div>
       )}
     </>
   );
 }
+
+const ROSTER_TITLE = "■ 소명자 (전체가 아니라 소명자만 기재)";
 
 function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
   const year = useYear();
@@ -88,7 +107,7 @@ function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
     { label: "학과", help: "dropout.dept", render: (r) => who(r.student_no)?.department ?? "" },
     { label: "학번", help: "dropout.no", render: (r) => r.student_no },
     { label: "소명내용", help: "dropout.code", render: (r) => CLAIM_CODE[r.code] ?? String(r.code), input: true },
-    { label: "기타사유", help: "dropout.reason", render: (r) => r.other_reason ?? "", input: true },
+    { label: "기타사유", help: "dropout.reason", render: (r) => r.other_reason ?? "", input: true, remark: true },
     {
       label: "반영",
       screenOnly: true,
@@ -99,7 +118,7 @@ function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
   const rows = detail.rows ?? [];
   return (
     <RosterTable
-      title="■ 소명자 (전체가 아니라 소명자만 기재)"
+      title={ROSTER_TITLE}
       columns={columns}
       rows={rows}
       filename="중도탈락_소명자.csv"

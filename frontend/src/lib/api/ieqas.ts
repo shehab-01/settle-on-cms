@@ -51,7 +51,7 @@ export type Stage = {
   cells: Record<string, number | string>;
   warnings: string[];
   detail: Record<string, unknown> & {
-    missing?: { count: number; by_field: Record<string, number>; items: MissingItem[] };
+    missing?: { count: number; fields: { source: string; field: string; label: string; count: number }[]; items: MissingItem[] };
     provisional?: boolean;
     claims?: { total: number; counted: number; no_evidence: number; pending: number };
   };

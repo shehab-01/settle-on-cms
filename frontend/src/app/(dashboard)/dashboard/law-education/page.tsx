@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { Pill } from "@/components/common/pill";
+import { Section } from "@/components/common/section";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
 import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
@@ -57,34 +58,50 @@ export default function Page() {
       <LoadState error={error} loading={!detail && !error} />
       {detail && (
         <div className="flex flex-col gap-4">
-          <MissingNotice detail={detail} />
-          <FormStage
-            indicator="law_edu"
-            stage={detail.before}
-            title="1. 한국법령 이해교육 이수율 (단위 %)"
-            badge="★소명자 반영 전"
-            cells={[]}
-            table={<ProgramTable detail={detail} stage={detail.before} />}
-            onSaved={(d) => setDetail(d as Detail)}
-            note="산식 ②/①×100%, 소수점 2자리. 프로그램명·실시일자는 운영계획서와 결과보고서와 같아야 합니다."
-          />
-          <FormStage
-            indicator="law_edu"
-            stage={detail.after}
-            title="2. 한국법령 이해교육 이수율 소명 값 (단위 %)"
-            badge="★소명자 반영 후"
-            cells={[]}
-            table={<ProgramTable detail={detail} stage={detail.after} />}
-            onSaved={(d) => setDetail(d as Detail)}
-            note="소명 값은 소명 전 값에서 소명자를 빼거나 더한 값입니다."
-          />
-          <Roster detail={detail} />
-          <SettleOnChecks
-            checks={checks(detail)}
-            basis={`판정 기준: ${detail.after.threshold ?? ""}, 연 1회 이상, 1시간 이상`}
-            result={judgmentLook(detail.after.judgment, detail.after.status)}
-            resultText={detail.after.ratio ? `${detail.after.ratio}%` : undefined}
-          />
+          <Section data={detail} onRetry={reload}>
+            {() => <MissingNotice detail={detail} />}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator="law_edu"
+                stage={detail.before}
+                title="1. 한국법령 이해교육 이수율 (단위 %)"
+                badge="★소명자 반영 전"
+                cells={[]}
+                table={<ProgramTable detail={detail} stage={detail.before} />}
+                onSaved={(d) => setDetail(d as Detail)}
+                note="산식 ②/①×100%, 소수점 2자리. 프로그램명·실시일자는 운영계획서와 결과보고서와 같아야 합니다."
+              />
+            )}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator="law_edu"
+                stage={detail.after}
+                title="2. 한국법령 이해교육 이수율 소명 값 (단위 %)"
+                badge="★소명자 반영 후"
+                cells={[]}
+                table={<ProgramTable detail={detail} stage={detail.after} />}
+                onSaved={(d) => setDetail(d as Detail)}
+                note="소명 값은 소명 전 값에서 소명자를 빼거나 더한 값입니다."
+              />
+            )}
+          </Section>
+          <Section title={ROSTER_TITLE} data={detail} onRetry={reload}>
+            {() => <Roster detail={detail} />}
+          </Section>
+          <Section title="SettleOn 확인" data={detail} onRetry={reload}>
+            {() => (
+              <SettleOnChecks
+                checks={checks(detail)}
+                basis={`판정 기준: ${detail.after.threshold ?? ""}, 연 1회 이상, 1시간 이상`}
+                result={judgmentLook(detail.after.judgment, detail.after.status)}
+                resultText={detail.after.ratio ? `${detail.after.ratio}%` : undefined}
+              />
+            )}
+          </Section>
         </div>
       )}
     </>
@@ -204,6 +221,8 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
   );
 }
 
+const ROSTER_TITLE = "3. 지표 관련 세부현황";
+
 function termOf(day: string | undefined): string {
   if (!day) return "";
   const [y, m] = day.split("-").map(Number);
@@ -236,7 +255,7 @@ function Roster({ detail }: { detail: Detail }) {
       },
       input: true,
     },
-    { label: "비고(소명자)", help: "law.note", render: claimNote, input: true },
+    { label: "비고(소명자)", help: "law.note", render: claimNote, input: true, remark: true },
     {
       label: "반영",
       screenOnly: true,
@@ -255,7 +274,7 @@ function Roster({ detail }: { detail: Detail }) {
   ];
   return (
     <RosterTable
-      title="3. 지표 관련 세부현황"
+      title={ROSTER_TITLE}
       columns={columns}
       rows={detail.attendance ?? []}
       filename="법령교육_세부현황.csv"

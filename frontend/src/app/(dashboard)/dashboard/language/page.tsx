@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { Pill } from "@/components/common/pill";
+import { Section } from "@/components/common/section";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage, type FormCell } from "@/components/ieqas/form-stage";
 import { COUNCIL_TEXT, fmtInt, formCodes, isCouncilCode, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
@@ -142,7 +143,7 @@ function Language() {
 
 function LangTab({ tab, config }: { tab: Tab; config: TenantConfig | null }) {
   const key = tab === "new" ? "lang_new" : "lang_enrolled";
-  const { detail, setDetail, error } = useIndicator<LangRow>(key);
+  const { detail, setDetail, error, reload } = useIndicator<LangRow>(key);
   const [disclosure, setDisclosure] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -160,48 +161,68 @@ function LangTab({ tab, config }: { tab: Tab; config: TenantConfig | null }) {
       <LoadState error={error} loading={!detail && !error} />
       {detail && (
         <div className="flex flex-col gap-4">
-          <MissingNotice detail={detail} />
-          <FormStage
-            indicator={key}
-            stage={detail.before}
-            title={`1. ${name} (단위 %)`}
-            help={helpKey(`${tab}.formula_before`)}
-            badge={tab === "new" ? "★소명자 반영 전" : "★소명자 반영 전 = 정보공시 기재"}
-            cells={cells(tab, detail.before, config)}
-            onSaved={saved}
-            note={
-              tab === "new"
-                ? "신입: TOPIK 3급 이상(전문대·예체능 2급) · 영어트랙 · 신입 유학생 수. 학위과정(대학원)은 4년제 대학의 대학원과정입니다. 대학원대학은 반드시 학위과정 칸에 입력합니다."
-                : "재학: TOPIK 4급 이상(전문대·예체능 3급) · 영어트랙 · 영어권 · 재학 유학생 수. 학위과정(대학원)은 4년제 대학의 대학원과정입니다. 대학원대학은 반드시 학위과정 칸에 입력합니다."
-            }
-          />
-          <FormStage
-            indicator={key}
-            stage={detail.after}
-            title={`2. ${name} 소명 값 (단위 %)`}
-            help={helpKey(`${tab}.formula_after`)}
-            badge="★소명자 반영 후"
-            cells={cells(tab, detail.after, config)}
-            onSaved={saved}
-            note={`'기타' 칸에는 소명 ${tab === "new" ? "①~⑧·⑩" : "①~⑨"} 소명자를 반영합니다. 소명 값은 소명 전 값에서 빼거나 더한 값입니다.`}
-          />
-          <EnglishScoreTable rows={detail.english_scores} />
-          <Roster tab={tab} detail={detail} />
-          <SettleOnChecks
-            checks={checks(tab, detail, disclosure)}
-            basis={`판정 기준: ${detail.after.threshold ?? ""}`}
-            result={judgmentLook(detail.after.judgment, detail.after.status)}
-            resultText={
-              detail.after.ratio
-                ? `${detail.after.ratio}%${detail.after.judgment !== detail.before.judgment ? ", 소명 후" : ""}`
-                : undefined
-            }
-          />
+          <Section data={detail} onRetry={reload}>
+            {() => <MissingNotice detail={detail} />}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator={key}
+                stage={detail.before}
+                title={`1. ${name} (단위 %)`}
+                help={helpKey(`${tab}.formula_before`)}
+                badge={tab === "new" ? "★소명자 반영 전" : "★소명자 반영 전 = 정보공시 기재"}
+                cells={cells(tab, detail.before, config)}
+                onSaved={saved}
+                note={
+                  tab === "new"
+                    ? "신입: TOPIK 3급 이상(전문대·예체능 2급) · 영어트랙 · 신입 유학생 수. 학위과정(대학원)은 4년제 대학의 대학원과정입니다. 대학원대학은 반드시 학위과정 칸에 입력합니다."
+                    : "재학: TOPIK 4급 이상(전문대·예체능 3급) · 영어트랙 · 영어권 · 재학 유학생 수. 학위과정(대학원)은 4년제 대학의 대학원과정입니다. 대학원대학은 반드시 학위과정 칸에 입력합니다."
+                }
+              />
+            )}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator={key}
+                stage={detail.after}
+                title={`2. ${name} 소명 값 (단위 %)`}
+                help={helpKey(`${tab}.formula_after`)}
+                badge="★소명자 반영 후"
+                cells={cells(tab, detail.after, config)}
+                onSaved={saved}
+                note={`'기타' 칸에는 소명 ${tab === "new" ? "①~⑧·⑩" : "①~⑨"} 소명자를 반영합니다. 소명 값은 소명 전 값에서 빼거나 더한 값입니다.`}
+              />
+            )}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => <EnglishScoreTable rows={detail.english_scores} />}
+          </Section>
+          <Section title={ROSTER_TITLE} data={detail} onRetry={reload}>
+            {() => <Roster tab={tab} detail={detail} />}
+          </Section>
+          <Section title="SettleOn 확인" data={detail} onRetry={reload}>
+            {() => (
+              <SettleOnChecks
+                checks={checks(tab, detail, disclosure)}
+                basis={`판정 기준: ${detail.after.threshold ?? ""}`}
+                result={judgmentLook(detail.after.judgment, detail.after.status)}
+                resultText={
+                  detail.after.ratio
+                    ? `${detail.after.ratio}%${detail.after.judgment !== detail.before.judgment ? ", 소명 후" : ""}`
+                    : undefined
+                }
+              />
+            )}
+          </Section>
         </div>
       )}
     </>
   );
 }
+
+const ROSTER_TITLE = "3. 지표 관련 세부현황 — 학생 기본정보 · 언어능력";
 
 function basisTerm(detail: IndicatorDetail<LangRow>): string {
   const day = detail.before.detail.basis_date;
@@ -230,8 +251,8 @@ function Roster({ tab, detail }: { tab: Tab; detail: IndicatorDetail<LangRow> })
     { label: "입학유형", help: helpKey(`${tab}.track`), render: (r) => ENTRY_TRACK[who(r.student_no)?.entry_track ?? ""] ?? who(r.student_no)?.entry_track ?? "" },
     { label: "성적취득일자", help: helpKey(`${tab}.date`), render: (r) => r.test_date ?? "", input: true },
     { label: "언어능력시험", help: helpKey(`${tab}.test`), render: (r) => r.test ?? "", input: true },
-    { label: "비고(소명자)", render: claim, input: true },
-    ...(tab === "new" ? [{ label: "기타 소명사유", help: helpKey("new.reason"), render: (r: LangRow) => r.claim_reason ?? "", input: true }] : []),
+    { label: "비고(소명자)", render: claim, input: true, remark: true },
+    ...(tab === "new" ? [{ label: "기타 소명사유", help: helpKey("new.reason"), render: (r: LangRow) => r.claim_reason ?? "", input: true, remark: true }] : []),
     {
       label: "반영",
       screenOnly: true,
@@ -250,7 +271,7 @@ function Roster({ tab, detail }: { tab: Tab; detail: IndicatorDetail<LangRow> })
   ];
   return (
     <RosterTable
-      title="3. 지표 관련 세부현황 — 학생 기본정보 · 언어능력"
+      title={ROSTER_TITLE}
       columns={columns}
       rows={detail.rows ?? []}
       filename={tab === "new" ? "언어능력_신입_세부현황.csv" : "언어능력_재학_세부현황.csv"}

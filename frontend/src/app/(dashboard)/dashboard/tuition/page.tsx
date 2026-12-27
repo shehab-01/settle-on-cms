@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { Pill } from "@/components/common/pill";
+import { Section } from "@/components/common/section";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
 import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
@@ -28,6 +29,9 @@ const CELLS: [key: string, label: string, input?: boolean][] = [
   ["f", "5) 내국인 등록금 납입총액", true],
   ["g", "6) 내국인 장학금 수혜총액", true],
 ];
+
+/** Wireframe K: what still works while a lower part of this page is out. */
+const STILL_SHOWN = "다른 지표와 위의 부담률은 그대로 볼 수 있습니다.";
 
 function cells(stage: Stage) {
   return CELLS.map(([key, label, input]) => ({ label, value: fmtInt(stage.cells[key]), input, help: helpKey(`tuition.cell.${key}`) }));
@@ -67,39 +71,57 @@ export default function Page() {
       <LoadState error={error} loading={!detail && !error} />
       {detail && (
         <div className="flex flex-col gap-4">
-          <MissingNotice detail={detail} />
-          <FormStage
-            indicator="tuition"
-            stage={detail.before}
-            title="1. 외국인 유학생 등록금 부담률 (단위 %)"
-            help="tuition.formula"
-            badge="★소명자 반영 전"
-            cells={cells(detail.before)}
-            onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
-            note="산식 [{(②-③)/①}/{(⑤-⑥)/④}]×100, 소수점 2자리. ①~③은 명단에서 자동 집계, ④~⑥은 대학이 입력합니다 (대학 기준 설정의 내국인 집계). 해당 값은 보고서와 같아야 합니다."
-          />
-          <FormStage
-            indicator="tuition"
-            stage={detail.after}
-            title="2. 외국인 유학생 등록금 부담률 소명 값 (단위 %) (선택)"
-            help="tuition.claim_value"
-            badge="★소명자 반영 후"
-            cells={cells(detail.after)}
-            onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
-            note="소명 값은 소명 전 값에서 소명자를 빼거나 더한 값입니다. 소명자는 명단 비고에 표시합니다."
-          />
-          <Roster detail={detail} />
-          <SettleOnChecks
-            checks={checks(detail, year)}
-            basis={`판정 기준: ${config?.is_capital ? "수도권" : "비수도권"} ${detail.after.threshold ?? ""}`}
-            result={judgmentLook(detail.after.judgment, detail.after.status)}
-            resultText={detail.after.ratio ? `${detail.after.ratio}%` : undefined}
-          />
+          <Section data={detail} onRetry={reload}>
+            {() => <MissingNotice detail={detail} />}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator="tuition"
+                stage={detail.before}
+                title="1. 외국인 유학생 등록금 부담률 (단위 %)"
+                help="tuition.formula"
+                badge="★소명자 반영 전"
+                cells={cells(detail.before)}
+                onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
+                note="산식 [{(②-③)/①}/{(⑤-⑥)/④}]×100, 소수점 2자리. ①~③은 명단에서 자동 집계, ④~⑥은 대학이 입력합니다 (대학 기준 설정의 내국인 집계). 해당 값은 보고서와 같아야 합니다."
+              />
+            )}
+          </Section>
+          <Section data={detail} onRetry={reload}>
+            {() => (
+              <FormStage
+                indicator="tuition"
+                stage={detail.after}
+                title="2. 외국인 유학생 등록금 부담률 소명 값 (단위 %) (선택)"
+                help="tuition.claim_value"
+                badge="★소명자 반영 후"
+                cells={cells(detail.after)}
+                onSaved={(d) => setDetail(d as IndicatorDetail<TuitionRow>)}
+                note="소명 값은 소명 전 값에서 소명자를 빼거나 더한 값입니다. 소명자는 명단 비고에 표시합니다."
+              />
+            )}
+          </Section>
+          <Section title={ROSTER_TITLE} note={STILL_SHOWN} data={detail} onRetry={reload}>
+            {() => <Roster detail={detail} />}
+          </Section>
+          <Section title="SettleOn 확인" note={STILL_SHOWN} data={detail} onRetry={reload}>
+            {() => (
+              <SettleOnChecks
+                checks={checks(detail, year)}
+                basis={`판정 기준: ${config?.is_capital ? "수도권" : "비수도권"} ${detail.after.threshold ?? ""}`}
+                result={judgmentLook(detail.after.judgment, detail.after.status)}
+                resultText={detail.after.ratio ? `${detail.after.ratio}%` : undefined}
+              />
+            )}
+          </Section>
         </div>
       )}
     </>
   );
 }
+
+const ROSTER_TITLE = "3. 지표 관련 세부현황 — 외국인 유학생 등록금 부담률 현황";
 
 function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
   const year = useYear();
@@ -120,7 +142,7 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
       input: true,
     },
     { label: "8) 장학금입금일자", help: "tuition.scholarship_date", render: (r) => r.scholarship_paid_date ?? "", input: true },
-    { label: "9) 비고(소명자)", help: "tuition.note", render: claimNote, input: true },
+    { label: "9) 비고(소명자)", help: "tuition.note", render: claimNote, input: true, remark: true },
     {
       label: "반영",
       screenOnly: true,
@@ -143,7 +165,7 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
   ];
   return (
     <RosterTable
-      title="3. 지표 관련 세부현황 — 외국인 유학생 등록금 부담률 현황"
+      title={ROSTER_TITLE}
       columns={columns}
       rows={rows}
       filename="등록금_세부현황.csv"
