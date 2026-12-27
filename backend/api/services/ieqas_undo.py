@@ -24,6 +24,7 @@ from decimal import Decimal
 from sqlalchemy import delete, insert, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from api.services.ieqas_recalc import recalculate_quietly
 from api.services.tenant_reset import _plain as plain
@@ -108,6 +109,11 @@ def _typed(table, row: dict) -> dict:
     return out
 
 
+def typed_value(table, column: str, value):
+    """One JSON value back as the column's type."""
+    return _typed(table, {column: value})[column]
+
+
 async def _insert(session: AsyncSession, table, rows: list[dict]) -> None:
     if rows:  # one statement with many parameter sets: a VALUES list of thousands of rows takes seconds to build
         await session.execute(insert(table), [_typed(table, r) for r in rows])
@@ -169,13 +175,20 @@ class Keeper:
     async def before(self, in_file: set[str] | None = None) -> None:
         """``in_file``: the 학번 of a form (1) file; the others are dropped with their records."""
         self.doc["before"] = await capture(self.session, self.tenant, self.form, nos=self.nos)
+        self.doc["typed"] = await _rows(self.session, SupplementInput.__table__, self._typed_here())
         if self.form == "1":
             old = {r["student_no"] for r in self.doc["before"]["students"]}
             self.doc["linked"] = await linked(self.session, self.tenant, sorted(old - in_file))
             self.doc["claims"] = await _claims_of(self.session, self.tenant, sorted(in_file - old))
 
+    def _typed_here(self) -> list:
+        t = SupplementInput.__table__
+        return [*_scope(t, self.tenant), t.c.source == self.form, t.c.field != CLAIM_FIELD, t.c.hidden.is_(False)]
+
     async def after(self) -> int:
-        """Also puts back what an earlier undo hid; returns how many."""
+        """Also puts back what an earlier undo hid; returns how many. The file's rows replaced the ones 보완 입력 was typed
+        on, so those records go (an undo brings them back with the rows)."""
+        await self.session.execute(delete(SupplementInput).where(*self._typed_here()))
         doc = await capture(self.session, self.tenant, self.form, nos=self.nos)
         if self.form in FORM_TABLES and FORM_TABLES[self.form][1] is None:
             doc.pop(FORM_TABLES[self.form][0])  # never edited: the rows now are the file's
@@ -249,9 +262,11 @@ async def revive(session: AsyncSession, tenant: Tenant, form: str) -> int:
             continue
         column = _column(form, t.field)
         if getattr(row, column) is None:
-            setattr(row, column, _typed(model.__table__, {column: t.value})[column])
-            n += 1
-        t.hidden = False
+            setattr(row, column, typed_value(model.__table__, column, t.value))
+            t.hidden, n = False, n + 1
+            flag_modified(t, "updated_at")  # keeps the moment it was typed, which 보완 입력 shows
+        else:
+            await session.delete(t)
     await session.flush()
     return n
 
@@ -491,6 +506,7 @@ async def undo(session: AsyncSession, tenant: Tenant, batch_id: uuid.UUID, user=
     for obj in list(session):  # rows written past the ORM: read them again
         if obj.__tablename__ in written:
             session.expire(obj)
+    await _typed_back(session, tenant, p)
     await _hide(session, tenant, p, user)
     if p.undo.form == "1":
         await revive_claims(session, tenant)  # of a student who is back
@@ -505,6 +521,18 @@ async def undo(session: AsyncSession, tenant: Tenant, batch_id: uuid.UUID, user=
                                                     "students_back", "kept", "hidden")}))
     await session.flush()
     return {**body, "ieqas": await recalculate_quietly(session, tenant.id)}
+
+
+async def _typed_back(session: AsyncSession, tenant: Tenant, p: Plan) -> None:
+    """The 보완 입력 records the file had replaced, unless the same cell was typed again since."""
+    kept = p.doc.get("typed") or []
+    if not kept:
+        return
+    t = SupplementInput.__table__
+    cell = ("field", "student_no", "semester", "program_id")
+    now = set((await session.execute(select(*(t.c[c] for c in cell)).where(
+        *_scope(t, tenant), t.c.source == p.undo.form))).tuples())
+    await _insert(session, t, [r for r in kept if tuple(r[c] for c in cell) not in now])
 
 
 async def _put_students(session: AsyncSession, tenant: Tenant, rows: list[dict]) -> None:
@@ -529,6 +557,7 @@ async def _hide(session: AsyncSession, tenant: Tenant, p: Plan, user) -> None:
         for t in await session.scalars(select(SupplementInput).where(
                 SupplementInput.id.in_([t.id for t in p.hide_inputs]))):
             t.hidden = True
+            flag_modified(t, "updated_at")
     if p.hide_row_claims:
         form = p.undo.form
         where = SupplementInput.semester if form == "6" else SupplementInput.program_id

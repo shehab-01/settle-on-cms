@@ -1,7 +1,7 @@
 """점검, 마감 and 마감 해제 of a 평가연도 (WO-R2, U7, Y3, Y4; year management stage 4).
 
 :func:`check` counts what still has to be settled. ``required`` items must be 0 (소명 사유 미입력, 소명 증빙 없음, 공시
-불일치 without a 사유); ``warning`` items (no 공시값, 확정 불가 지표) only have to be seen and ticked (the CEO's answer 7).
+불일치 without a 사유); ``warning`` items (no 공시값, 확정 불가 지표, 수료일 없음) only have to be seen and ticked (the CEO's answer 7).
 진행 중 승격 (WO-Y9, ``api/services/draft.py``) uses the same check, and also needs the 공시값 and the year before closed;
 the final report (WO-21~) will use it too.
 
@@ -26,6 +26,7 @@ from sqlalchemy.orm import aliased
 from api.services import ieqas_inputs, tenant_reset, years
 from api.services.ieqas_recalc import compute, load_dept_map, load_ruleset, recalculate
 from api.services.years import SCHOOL_PROFILE, YearError
+from ieqas.calc.language import completion_unknown
 from ieqas.calc.verdict import LABELS
 from ieqas.domain import Indicator, ResultStatus
 from ieqas.pipeline import Calculation
@@ -83,6 +84,7 @@ async def items_for(session: AsyncSession, tenant: Tenant, calc: Calculation) ->
     # a 초안 is promoted only after the 공시자료 have been compared (WO-Y9); a 마감 without them is possible
     no_value = Item("disclosure_missing", REQUIRED if years.on_draft(session) else WARNING, "공시값 없음", "건", DISCLOSURES)
     open_ = Item("undetermined", WARNING, "확정 불가 지표", "개", "/dashboard/supplement")
+    completed = Item("completion_date", WARNING, "수료일 없음", "건", f"{CLAIMS}?indicator={Indicator.LANG_NEW}")
     for key, outcome in calc.outcomes.items():
         if outcome is None:  # the track has no such indicator
             continue
@@ -90,6 +92,8 @@ async def items_for(session: AsyncSession, tenant: Tenant, calc: Calculation) ->
         rows = {Indicator.TUITION: "rows", Indicator.LAW_EDU: "attendance"}.get(key)
         if rows:
             reason.add(label, sum(1 for r in getattr(outcome, rows) if r.is_claim and r.claim_reason is None), link)
+        if key == Indicator.LANG_NEW:
+            completed.add(label, completion_unknown(outcome.rows))
         evidence.add(label, (outcome.after.detail.get("claims") or {}).get("no_evidence", 0), link)
         if outcome.after.judgment is None and outcome.after.status != ResultStatus.EXCLUDED:
             open_.add(label, 1)
@@ -97,7 +101,7 @@ async def items_for(session: AsyncSession, tenant: Tenant, calc: Calculation) ->
         label = LABELS.get(key, key)
         mismatch.add(label, int(entry["status"] == "mismatch" and not entry.get("reason")))
         no_value.add(label, int(entry["status"] == "missing"))
-    return [reason, evidence, mismatch, no_value, open_]
+    return [reason, evidence, mismatch, no_value, open_, completed]
 
 
 async def check(session: AsyncSession, tenant_id, year: int) -> dict:

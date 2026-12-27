@@ -14,7 +14,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from ieqas.settings import UPLOAD_ROW_LIMIT
-from ieqas.uploads.forms import FORMS, FormSpec, for_year
+from ieqas.uploads.forms import FORMS, FormSpec, for_year, template_header
 from ieqas.uploads.reader import UploadError
 
 
@@ -45,7 +45,7 @@ def spec_workbook(spec: FormSpec, row_limit: int = UPLOAD_ROW_LIMIT, year: int |
     header_fill = PatternFill("solid", fgColor="DDE7F3")
     columns = [c for c in spec.columns if c.in_template]
     for i, column in enumerate(columns, start=2):
-        cell = ws.cell(row=3, column=i, value=column.header + (" *" if column.required else ""))
+        cell = ws.cell(row=3, column=i, value=template_header(column))
         cell.font, cell.fill = Font(bold=True), header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         if column.help:
@@ -64,7 +64,7 @@ def spec_workbook(spec: FormSpec, row_limit: int = UPLOAD_ROW_LIMIT, year: int |
     guide = wb.create_sheet("작성요령")
     guide.append(["열", "필수", "설명", "선택값"])
     for column in columns:
-        guide.append([column.header, "필수" if column.required else "", column.help, ", ".join(column.choices)])
+        guide.append([column.header, "필수" if column.required else column.note, column.help, ", ".join(column.choices)])
     guide.column_dimensions["A"].width, guide.column_dimensions["C"].width = 18, 60
     buf = io.BytesIO()
     wb.save(buf)

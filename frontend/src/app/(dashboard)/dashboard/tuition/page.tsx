@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { Pill } from "@/components/common/pill";
 import { Section } from "@/components/common/section";
+import { ExclusionReasons } from "@/components/ieqas/exclusion-reasons";
 import { SettleOnChecks } from "@/components/ieqas/checks";
 import { FormStage } from "@/components/ieqas/form-stage";
 import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
@@ -160,7 +161,13 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
     {
       label: "사유 · 경고",
       screenOnly: true,
-      render: (r) => [...r.reasons, ...r.warnings].join(" · "),
+      render: (r) => (
+        <ExclusionReasons
+          reasons={r.reasons}
+          warnings={r.warnings}
+          excluded={!r.included_before && !r.included_after && r.missing.length === 0}
+        />
+      ),
     },
   ];
   return (

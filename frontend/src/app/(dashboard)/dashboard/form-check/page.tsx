@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/ieqas-checks";
 import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
-import { draftMarked, useClosedYear } from "@/stores/year-store";
+import { draftMarked, useClosedYear, useYear } from "@/stores/year-store";
 
 const STATUS: Record<CellCheckStatus, { text: string; tone: PillTone }> = {
   match: { text: "일치", tone: "green" },
@@ -452,9 +452,13 @@ function TemplateCheckCard() {
   );
 }
 
+/** The first 평가연도 whose 02 서식 the 재단 gave us (개정 8, answer 8) */
+const FORMS_FROM = 2026;
+
 /** 서식 검증 (WO-10, X-05): the school's own 02 workbook against SettleOn, cell by cell; 서식 자동값 대조 (WO-16). */
 export default function FormCheckPage() {
   const [config] = useSchool();
+  const year = useYear();
   const [report, setReport] = React.useState<FormCheck | null>(null);
 
   return (
@@ -464,9 +468,15 @@ export default function FormCheckPage() {
         학교가 직접 작성한 재단 양식(02 서식)과 SettleOn 계산값이 같은지 확인합니다. 업로드 자료를 올리는 화면이 아니라 계산이
         맞는지 검증하는 화면입니다.
       </div>
-      <Upload onDone={setReport} />
+      {year < FORMS_FROM ? (
+        <Notice tone="warn">
+          {year}년 서식 검증은 준비 중입니다 ({FORMS_FROM} 서식만 지원합니다)
+        </Notice>
+      ) : (
+        <Upload onDone={setReport} />
+      )}
       {report && <Result key={`${report.file_name}-${report.rows.length}-${report.counts.diff}`} report={report} />}
-      <TemplateCheckCard />
+      {year >= FORMS_FROM && <TemplateCheckCard />}
     </>
   );
 }

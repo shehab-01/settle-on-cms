@@ -16,7 +16,7 @@ export default function Page() {
         steps={[
           { label: "파일선택" },
           { label: "형식검증" },
-          { label: "헤더매핑" },
+          { label: "열 연결 확인" },
           { label: "행별검증" },
           { label: "미리보기" },
           { label: "확정업로드", tone: "blue" },

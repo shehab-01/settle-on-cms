@@ -4,6 +4,7 @@ GET  /uploads/forms               — the official v2.3 forms (1)(2)(4)–(9): c
 GET  /uploads/{template}/template — blank official form (xlsx) with a guide sheet.
 POST /uploads/{template}/validate — preview: counts, per-row results and errors, insert/update/delete,
                                     집계 대조, plus the column-mapping payload for the UI.
+POST /uploads/{template}/mapping  — 열 연결 저장: files with the same headers are connected this way from now on (WO-H8).
 POST /uploads/{template}/errors   — the file's error rows as xlsx, with the messages (오류 행 내려받기).
 POST /uploads/{template}/commit   — confirm: replaces the form's data (form 1: in place by 학번), batch + audit,
                                     v2.3 recalculation.
@@ -18,7 +19,7 @@ Official forms also take ``options`` (JSON, {"amount_basis": "billed"|"paid"} fo
 ``aggregate`` (JSON, the school's own 집계셀 values) and ``aggregate_reason``.
 
 Both validate and commit accept an optional `mapping` form field: a JSON object
-{field: column index | null} that overrides header-alias matching (null = unmap).
+{field: column index | null} that overrides matching by name (null = not connected).
 Without it, a saved per-tenant mapping profile matching the file's header
 fingerprint is auto-applied. commit additionally accepts `save_mapping` (+
 `mapping_name`) to persist the effective mapping for reuse. See
@@ -30,7 +31,7 @@ import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,6 +67,7 @@ _TYPE_LABEL = {
 }
 
 HISTORY_ROWS = 50
+MAX_COLUMNS = 16384  # Excel's
 DEFAULT_UPLOADER = "국제처 담당자"
 
 
@@ -194,6 +196,28 @@ def _parse_mapping(raw: str | None) -> dict[str, int | None] | None:
     return out
 
 
+class MappingBody(BaseModel):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")  # of the file's headers, as 검증 returned it
+    mapping: dict[str, int | None]
+
+
+@router.post("/{template}/mapping")
+async def save_mapping_of(template: str, body: MappingBody, session: AsyncSession = Depends(get_db),
+                          tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
+    form = official.official_form(template)
+    spec = None if form is not None else _require_spec(template)
+    known = {c.key for c in form.spec.columns} if form is not None else {c.field for c in spec.columns}
+    if set(body.mapping) - known or any(i is not None and not 0 <= i < MAX_COLUMNS for i in body.mapping.values()):
+        raise HTTPException(status_code=422, detail="열 연결이 이 양식과 맞지 않습니다")
+    if form is not None:
+        await official.save_profile(session, await _tenant(session, tenant_id), form, body.fingerprint, body.mapping)
+    else:
+        await save_mapping_profile(session, tenant_id=tenant_id, spec=spec, fingerprint=body.fingerprint,
+                                   mapping=body.mapping)
+    await session.commit()
+    return {"saved": True}
+
+
 @router.post("/{template}/validate")
 async def validate_upload(
     template: str,
@@ -219,7 +243,10 @@ async def validate_upload(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    notes = await official.visa_notes(session, await _tenant(session, tenant_id), data, file.filename or "upload.xlsx",
+                                      mapping is not None or result.profile_applied) if spec.code == "VISA" else {}
     return {
+        **notes,
         "template": spec.code,
         "total": result.total,
         "valid": result.valid,

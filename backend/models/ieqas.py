@@ -436,6 +436,8 @@ class SupplementInput(Base, YearScoped, TimestampMixin):
     semester: Mapped[str | None] = mapped_column(String(10))
     program_id: Mapped[str | None] = mapped_column(String(20))
     value: Mapped[object] = mapped_column(JSONB, nullable=False)  # as stored in the form row
+    # what the row held before the first entry; "선택"으로 되돌리기 puts it back (WO-H4, migration 0041)
+    original: Mapped[object | None] = mapped_column(JSONB(none_as_null=True))
     # Its row went away with an undo (WO-U5). field "claim" holds the 소명 of such a row: {"reason", "memo"}.
     hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     updated_by: Mapped[uuid.UUID | None] = mapped_column(

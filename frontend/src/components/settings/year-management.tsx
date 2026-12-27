@@ -89,7 +89,7 @@ function NewYear() {
         <p className="text-[11.5px] font-medium leading-relaxed text-slate-500">
           {draft
             ? `${draft.year} 초안이 있습니다. 초안에서 점검을 통과하면 진행 중으로 올릴 수 있습니다.`
-            : "재학생 명단만 가져오고 나머지는 비웁니다. 이 연도를 마감하지 않아도 초안(확인용)으로 먼저 만들 수 있습니다."}
+            : "재학생과 휴학생의 명단만 가져오고 나머지는 비웁니다. 이 연도를 마감하지 않아도 초안(확인용)으로 먼저 만들 수 있습니다."}
         </p>
         {draft ? (
           <Button size="sm" variant="outline" className="mt-3" onClick={() => openYear(draft.year)}>

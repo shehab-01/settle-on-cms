@@ -1,0 +1,33 @@
+# 동의어 목록 (WO-H9): other names schools use for the columns of the upload forms, beside the names in forms.py.
+# A file column whose name equals one of them is connected by itself; a name that only contains one is recommended.
+# Add a name here and deploy; no code changes. Spaces, * and line breaks in a name do not matter.
+#
+#   form number → column key (as in forms.py) → names
+"1":
+  student_no: ["student_id(학번)", student_id, studentid]
+  enrollment_status: [재학상태]
+  program_level: [학위과정]
+  name_en: ["성명(영문)"]
+"2":
+  student_no: ["student_id(학번)", student_id, studentid]
+  test: [자격증명]       # 호남대형 공인언어능력
+  grade: [급수]
+  score: [취득점수]
+"4":
+  student_no: ["student_id(학번)", student_id, studentid]
+"5":
+  student_no: ["student_id(학번)", student_id, studentid]
+  confirmed_on: [불법체류확인일]
+"6":
+  student_no: ["student_id(학번)", student_id, studentid]
+"7":
+  student_no: ["student_id(학번)", student_id, studentid]
+  program_id: ["회차(03시트)", 회차]
+  edu_date: [이수일자]
+"8":
+  student_no: ["student_id(학번)", student_id, studentid]
+  dropped_on: [탈락일자]
+  drop_reason: [탈락사유]
+"9":
+  program_id: [회차]
+  instructor: [강사/기관]

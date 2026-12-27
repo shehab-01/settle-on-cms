@@ -26,7 +26,7 @@ EXAMPLE_MARKERS = {"예시", "예)", "example"}
 FALLBACK_COLUMNS = {("6", "billed_amount"): "legacy_paid"}
 HEADER_JOIN = " › "  # group title › column title of a two-line header
 PART_FROM, PART_TO = "From", "To"
-PREVIEW_ROWS = 5  # rows of the file the 열 매핑 screen shows
+PREVIEW_ROWS = 5  # rows of the file the 열 연결 screen shows
 CELL_TEXT_MAX = 40
 _ZERO_PADDED = re.compile(r"0{2,}")  # a cell format such as 000000000: the number is shown with leading zeros
 
@@ -134,6 +134,8 @@ def read_tables(content: bytes, file_name: str) -> list[tuple[str, list[list]]]:
 
 
 def map_headers(cells: list, spec: FormSpec) -> tuple[dict[str, int], list[str]]:
+    """Columns whose name equals an item's name or synonym (WO-H9). A name that only contains one is not connected:
+    ``ieqas.uploads.connect`` recommends it and the user decides."""
     mapping: dict[str, int] = {}
     ignored = []
     aliases = [(c.key, normalize_header(a)) for c in spec.columns for a in (c.aliases or (c.header,))]
@@ -141,18 +143,11 @@ def map_headers(cells: list, spec: FormSpec) -> tuple[dict[str, int], list[str]]
         h = normalize_header(cell)
         if not h:
             continue
-        group = ""
-        if isinstance(cell, str) and HEADER_JOIN in cell:  # the group title alone does not say what the column holds
-            group = normalize_header(cell.split(HEADER_JOIN)[0])
+        if isinstance(cell, str) and HEADER_JOIN in cell:
             h = normalize_header(cell.replace(HEADER_JOIN, " "))
         exact = [k for k, a in aliases if a == h and k not in mapping]
         if exact:
             mapping[exact[0]] = idx
-            continue
-        prefix = sorted(((len(a), k) for k, a in aliases
-                         if len(a) >= max(2, len(group) + 1) and h.startswith(a) and k not in mapping), reverse=True)
-        if prefix:
-            mapping[prefix[0][1]] = idx
         else:
             ignored.append(str(cell).strip())
     return mapping, ignored
@@ -227,7 +222,7 @@ class Located:
         return list(self.names if self.names is not None else self.table[self.header_idx])
 
     def describe(self) -> dict:
-        """What the 열 매핑 screen shows (WO-M1): each column's name with one value, and the file's first rows."""
+        """What the 열 연결 screen shows (WO-M1): each column's name with one value, and the file's first rows."""
         return describe_columns(self.headers, self.table[self.header_idx + 1:], self.header_idx + 2)
 
 
@@ -258,9 +253,13 @@ def describe_columns(headers: list, body: list, first_row_no: int) -> dict:
 
 
 def locate(content: bytes, file_name: str, spec: FormSpec) -> Located:
+    return locate_in(read_tables(content, file_name), spec)
+
+
+def locate_in(tables: list[tuple[str, list[list]]], spec: FormSpec) -> Located:
     """Pick the sheet and header row that best match the form (most required columns, then most columns)."""
     candidates = []
-    for sheet, table in read_tables(content, file_name):
+    for sheet, table in tables:
         found = _find_header(table, spec)
         if found is not None:
             candidates.append((len(_required(spec, found[1])), -len(found[1]), sheet, table, found))

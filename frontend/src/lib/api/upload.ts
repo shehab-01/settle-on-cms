@@ -8,6 +8,7 @@ import type { AxiosRequestConfig } from "axios";
  *   forms    → GET  /uploads/forms             (official v2.3 forms: columns, wide columns)
  *   template → GET  /uploads/{slug}/template   (blank official form, xlsx)
  *   validate → POST /uploads/{slug}/validate  (preview: counts, row results, 집계 대조, mapping)
+ *   mapping  → POST /uploads/{slug}/mapping   (열 연결 저장: used for files with the same headers)
  *   errors   → POST /uploads/{slug}/errors    (오류 행 내려받기, xlsx)
  *   commit   → POST /uploads/{slug}/commit    (replace the form's data + v2.3 recalc)
  *   history  → GET  /uploads/history
@@ -50,6 +51,8 @@ export type OfficialFormColumn = {
   header: string;
   required: boolean;
   help: string;
+  /** when a column without * is required (WO-H11) */
+  note: string;
   choices: string[];
 };
 
@@ -61,6 +64,8 @@ export type OfficialForm = {
   columns: OfficialFormColumn[];
   wide_columns: { key: string; header: string; of: string }[];
   amount_basis: boolean;
+  /** forms to upload before this one, by number (WO-H13) */
+  after: string[];
 };
 
 export async function getOfficialForms(): Promise<OfficialForm[]> {
@@ -80,10 +85,17 @@ export type MappingField = {
   required: boolean;
   kind: string;
   matched: number | null;
+  /** WO-H9: missing | doubt | shared | recommended are what "확인 필요 N" counts */
+  state: "ok" | "none" | "missing" | "doubt" | "shared" | "recommended";
+  message: string;
+  /** the file column to recommend */
+  suggest: number | null;
 };
 
 /** Column-mapping context returned by /validate — feeds the mapping editor. */
 export type MappingBlock = {
+  /** 확인 필요 N */
+  checks: number;
   header_row: number;
   fingerprint: string;
   profile_applied: boolean;
@@ -164,6 +176,10 @@ export type ValidateResult = {
   can_confirm?: boolean;
   blockers?: string[];
   replace?: ReplaceNotice | null;
+  /** WO-H10: the form this file looks like, when it is not the chosen one */
+  other_form?: { slug: UploadSlug; name: string; matched: number; columns: number; chosen: string; chosen_matched: number } | null;
+  /** WO-H13: forms to upload before this one */
+  first?: { form: string; slug: UploadSlug; message: string; detail: string; blocks: boolean }[];
 };
 
 /** What 확정 replaces (WO-U1) and the warnings that need the checkbox (WO-U1, U2). */
@@ -174,7 +190,7 @@ export type ReplaceNotice = {
   summary: string;
   warnings: string[];
   needs_ack: boolean;
-  /** shown before 확정, no checkbox: 납부방식 미확인 N건 */
+  /** shown before 확정, no checkbox: 납부방식 미입력 N건 */
   notices?: string[];
   same_as: { datetime: string; uploader: string } | null;
   /** wireframe 14: 현재 적용 중 / 새 파일 */
@@ -251,7 +267,6 @@ function multipartConfig(): AxiosRequestConfig {
 
 /** What validate, commit and the error-row download send besides the file. */
 export type UploadRequest = {
-  mapping?: ColumnMapping | null;
   options?: UploadOptions;
   /** 집계 대조: the school's own values by item key (empty = not entered) */
   aggregate?: Record<string, number | null>;
@@ -261,9 +276,6 @@ export type UploadRequest = {
 function fileForm(file: File, req: UploadRequest = {}): FormData {
   const fd = new FormData();
   fd.append("file", file);
-  if (req.mapping && Object.keys(req.mapping).length > 0) {
-    fd.append("mapping", JSON.stringify(req.mapping));
-  }
   if (req.options && Object.keys(req.options).length > 0) {
     fd.append("options", JSON.stringify(req.options));
   }
@@ -288,9 +300,12 @@ export async function validateUpload(
   return res.data;
 }
 
+/** "저장하고 적용" (WO-H8): from now on a file with these headers is connected this way. */
+export async function saveColumnMapping(slug: string, fingerprint: string, mapping: ColumnMapping): Promise<void> {
+  await axiosInstance.post(`/uploads/${slug}/mapping`, { fingerprint, mapping });
+}
+
 export type CommitOptions = UploadRequest & {
-  saveMapping?: boolean;
-  mappingName?: string;
   /** the 검증 warnings were seen (the server refuses a warned upload without it) */
   acknowledged?: boolean;
 };
@@ -301,10 +316,6 @@ export async function commitUpload(
   options: CommitOptions = {},
 ): Promise<CommitResult> {
   const fd = fileForm(file, options);
-  if (options.saveMapping) {
-    fd.append("save_mapping", "true");
-    if (options.mappingName) fd.append("mapping_name", options.mappingName);
-  }
   if (options.acknowledged) fd.append("acknowledged", "true");
   const res = await axiosInstance.post<CommitResult>(
     `/uploads/${slug}/commit`,

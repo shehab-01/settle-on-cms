@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { SectionCard } from "@/components/common/section-card";
 import { UploadPanel } from "@/components/upload/upload-panel";
+import { DISCLOSURE_FORM, FirstBadges, FormHelp, requiredText, VISA_FORM, type FormInfo } from "@/components/upload/form-help";
 import { UploadHistoryTable } from "@/components/upload/upload-history-table";
 import {
   UPLOAD_SLUGS,
@@ -14,31 +15,30 @@ import {
 import { withYear } from "@/components/ieqas/format";
 import { useYear } from "@/stores/year-store";
 
-/** Form (3) keeps the old visa upload and its static template in /public/templates. */
 const VISA_TEMPLATE = {
-  title: "(3) 체류만료일·비자",
-  desc: "학번·이름·비자유형·체류만료일 (학생관리용)",
   href: "/templates/visa.xlsx",
   download: "체류만료일비자_양식.xlsx",
 };
 
-type TemplateRow =
-  | { kind: "official"; slug: string; title: string; desc: string; fileName: string }
-  | { kind: "static"; title: string; desc: string; href: string; download: string };
+type TemplateRow = { form: FormInfo; desc: string } & (
+  | { kind: "official"; slug: string; fileName: string }
+  | { kind: "static"; href: string; download: string }
+  | { kind: "none" }
+);
 
 function rows(forms: OfficialForm[]): TemplateRow[] {
   const bySlug = new Map(forms.map((f) => [f.slug as string, f]));
   return UPLOAD_SLUGS.flatMap((slug): TemplateRow[] => {
-    if (slug === "visa") return [{ kind: "static", ...VISA_TEMPLATE }];
+    if (slug === "visa") return [{ kind: "static", form: VISA_FORM, desc: VISA_FORM.description, ...VISA_TEMPLATE }];
     const f = bySlug.get(slug);
     if (!f) return [];
-    const required = f.columns.filter((c) => c.required).map((c) => c.header);
+    const required = requiredText(f);
     return [
       {
         kind: "official",
         slug,
-        title: `(${f.code}) ${f.title}`,
-        desc: `${f.description}${required.length ? ` · 필수: ${required.join("·")}` : ""}`,
+        form: f,
+        desc: `${f.description}${required ? ` · 필수: ${required}` : ""}`,
         fileName: `양식${f.code}_${f.title.replaceAll(/[\\/:*?"<>|·]/g, "")}.xlsx`,
       },
     ];
@@ -54,15 +54,19 @@ export function UploadArea() {
   const year = useYear();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const [templates, setTemplates] = React.useState<TemplateRow[] | null>(null);
+  const [forms, setForms] = React.useState<FormInfo[]>([VISA_FORM, DISCLOSURE_FORM]);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [downloading, setDownloading] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     getOfficialForms()
-      .then((forms) => setTemplates(rows(forms)))
+      .then((found) => {
+        setForms([...found, VISA_FORM, DISCLOSURE_FORM]);
+        setTemplates([...rows(found), { kind: "none", form: DISCLOSURE_FORM, desc: DISCLOSURE_FORM.description }]);
+      })
       .catch((e) => {
         setLoadError(e instanceof Error ? e.message : "양식 목록을 불러오지 못했습니다.");
-        setTemplates(rows([]));
+        setTemplates([...rows([]), { kind: "none", form: DISCLOSURE_FORM, desc: DISCLOSURE_FORM.description }]);
       });
   }, []);
 
@@ -99,11 +103,15 @@ export function UploadArea() {
             )}
             {templates?.map((t) => (
               <div
-                key={t.title}
+                key={t.form.code}
                 className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-[14px] py-3"
               >
                 <div className="min-w-0">
-                  <div className="text-[12.5px] font-bold text-slate-800">{t.title}</div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-bold text-slate-800">
+                    ({t.form.code}) {t.form.title}
+                    <FormHelp form={t.form} forms={forms} />
+                    <FirstBadges form={t.form} />
+                  </div>
                   <div className="mt-0.5 text-[10.5px] font-medium leading-[1.5] text-slate-400">{t.desc}</div>
                 </div>
                 {t.kind === "official" ? (
@@ -114,6 +122,8 @@ export function UploadArea() {
                   >
                     {downloading === t.slug ? "받는 중…" : "다운로드"}
                   </button>
+                ) : t.kind === "none" ? (
+                  <span className="shrink-0 text-[10.5px] font-semibold text-slate-400">양식 없음 (대학알리미 파일)</span>
                 ) : (
                   <a href={t.href} download={t.download} className={buttonClass}>
                     다운로드
@@ -121,21 +131,10 @@ export function UploadArea() {
                 )}
               </div>
             ))}
-            {templates !== null && (
-              <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-[14px] py-3">
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-bold text-slate-800">(10) 대학알리미 공시값</div>
-                  <div className="mt-0.5 text-[10.5px] font-medium leading-[1.5] text-slate-400">
-                    대학알리미에 낸 4-바-1·4-바-2 파일을 그대로 올립니다. 올리면 명단 값과 자동 대조합니다
-                  </div>
-                </div>
-                <span className="shrink-0 text-[10.5px] font-semibold text-slate-400">양식 없음 (대학알리미 파일)</span>
-              </div>
-            )}
           </div>
         </SectionCard>
 
-        <UploadPanel onCommitted={() => setRefreshKey((k) => k + 1)} />
+        <UploadPanel forms={forms} onCommitted={() => setRefreshKey((k) => k + 1)} />
       </div>
 
       <div className="mt-4">

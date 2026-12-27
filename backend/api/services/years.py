@@ -231,7 +231,7 @@ async def choose(session: AsyncSession, tenant_id, year: int) -> None:
 async def overview(session: AsyncSession, tenant_id) -> dict:
     """The years of the 평가연도 selector, newest first: the current one, the others the school has, and past years it
     could start (their 판정 기준 are stored). ``state``: current | draft | input | not_started; ``closed``: read-only.
-    ``next``: the year 새 연도 시작 would make a 초안 of, and how many 재학생 it would take; None once it is there."""
+    ``next``: the year 새 연도 시작 would make a 초안 of, and how many 재적생 it would take; None once it is there."""
     t = Tenant.__table__.c
     current, course, track = (await session.execute(
         select(t.eval_year, t.course_type, t.track).where(t.id == tenant_id))).one()
@@ -253,9 +253,9 @@ async def overview(session: AsyncSession, tenant_id) -> dict:
 
 
 def enrolled(tenant_id, year: int) -> list:
-    """The 재학생 of a year (휴학 is not 재학), for statements on the ``students`` table."""
+    """The 재적생 of a year, 재학 and 휴학 (개정 8, answer 4), for statements on the ``students`` table."""
     s = Student.__table__.c
-    return [s.tenant_id == tenant_id, s.eval_year == year, s.academic_status == "ENROLLED"]
+    return [s.tenant_id == tenant_id, s.eval_year == year, s.academic_status.in_(("ENROLLED", "LEAVE"))]
 
 
 async def next_year(session: AsyncSession, tenant_id) -> int | None:

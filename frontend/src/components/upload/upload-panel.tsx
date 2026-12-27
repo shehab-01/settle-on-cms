@@ -14,15 +14,19 @@ import { Notice } from "@/components/common/notice";
 import { SectionCard } from "@/components/common/section-card";
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { FormField } from "@/components/common/form-field";
+import { HelpPopup } from "@/components/common/help-popup";
 import { DisclosureUpload } from "@/components/upload/disclosure-upload";
-import { MappingEditor } from "@/components/upload/mapping-editor";
+import { FormHelp, type FormInfo } from "@/components/upload/form-help";
+import { CONNECT_HELP, MappingEditor } from "@/components/upload/mapping-editor";
 import { DISCLOSURE_PARAM, DISCLOSURE_TYPE, UPLOAD_TYPES } from "@/data/upload";
 import {
   commitUpload,
   downloadErrorRows,
+  saveColumnMapping,
   validateUpload,
   isOfficialSlug,
   slugForIndex,
+  UPLOAD_SLUGS,
   INDICATOR_KR,
   type AggregateBlock,
   type AmountBasis,
@@ -34,6 +38,7 @@ import {
   type ReplaceNotice,
   type TermsBlock,
   type UploadRequest,
+  type UploadSlug,
 } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
 import { draftMarked, useClosedYear, useOtherYear } from "@/stores/year-store";
@@ -45,39 +50,42 @@ const MAX_ERRORS_SHOWN = 10;
  * 파일 업로드 (wireframe v2 화면 11): choose the form, pick a file, 검증 (row results, 집계 대조, mapping),
  * then 확정. Official forms replace the form's data on confirm; the visa upload keeps the old merge.
  */
-export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
+export function UploadPanel({ forms, onCommitted }: { forms: FormInfo[]; onCommitted?: () => void }) {
   const params = useSearchParams();
   const [type, setType] = React.useState(params.get("type") === DISCLOSURE_PARAM ? DISCLOSURE_TYPE : UPLOAD_TYPES[0]);
+  const chosenForm = forms.find((f) => type.startsWith(`(${f.code})`));
   const typeSelect = (disabled: boolean) => (
     <FormField label="업로드 유형" className="mb-3">
-      <Select value={type} onValueChange={changeType} disabled={disabled}>
-        <SelectTrigger className="w-full text-xs">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {[...UPLOAD_TYPES, DISCLOSURE_TYPE].map((t) => (
-            <SelectItem key={t} value={t} className="text-xs">
-              {t}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <div className="flex items-center gap-2">
+        <Select value={type} onValueChange={changeType} disabled={disabled}>
+          <SelectTrigger className="w-full min-w-0 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[...UPLOAD_TYPES, DISCLOSURE_TYPE].map((t) => (
+              <SelectItem key={t} value={t} className="text-xs">
+                {t}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {chosenForm && <FormHelp form={chosenForm} forms={forms} />}
+      </div>
     </FormField>
   );
   const [file, setFile] = React.useState<File | null>(null);
   const [dragging, setDragging] = React.useState(false);
 
-  const [busy, setBusy] = React.useState<"validate" | "commit" | "errors" | null>(null);
+  const [busy, setBusy] = React.useState<"validate" | "commit" | "errors" | "mapping" | null>(null);
   const [preview, setPreview] = React.useState<ValidateResult | null>(null);
   // the 검증 result whose warnings were checked (WO-U1/U2): a new 검증 needs a new check
   const [ackedFor, setAckedFor] = React.useState<ValidateResult | null>(null);
   const [committed, setCommitted] = React.useState<CommitResult | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
-  // column-mapping editor state — customMapping is what gets sent to the API
   const [mappingOpen, setMappingOpen] = React.useState(false);
-  const [customMapping, setCustomMapping] = React.useState<ColumnMapping | null>(null);
-  const [saveMapping, setSaveMapping] = React.useState(false);
+  const [filter, setFilter] = React.useState<Filter>("all"); // the rows shown under the summary cards
+  const rowsRef = React.useRef<HTMLDivElement>(null);
 
   // official forms: U-18 (tuition) and 집계 대조 (tuition, 법령교육 이수)
   const [amountBasis, setAmountBasis] = React.useState<AmountBasis>("billed");
@@ -99,8 +107,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     setCommitted(null);
     setError(null);
     setMappingOpen(false);
-    setCustomMapping(null);
-    setSaveMapping(false);
+    setFilter("all");
     setAmountConfirmed(null);
     setTerms(null);
     setAggregate({});
@@ -112,6 +119,15 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     reset();
   }
 
+  const openForm = (next: UploadSlug) => changeType(UPLOAD_TYPES[UPLOAD_SLUGS.indexOf(next)]);
+
+  /** "양식 바꾸기" (WO-H10): the one case where the file is kept, and checked again as the form it looks like. */
+  function switchForm(next: UploadSlug) {
+    setType(UPLOAD_TYPES[UPLOAD_SLUGS.indexOf(next)]);
+    reset();
+    return runValidate({ form: next, confirmed: null, chosen: null });
+  }
+
   /** A file chosen for one form never carries over to another: picking a new 업로드 유형 starts empty. */
   function changeType(next: string) {
     setType(next);
@@ -119,16 +135,15 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  function request(mapping: ColumnMapping | null, confirmed = amountConfirmed, chosen = terms): UploadRequest {
+  function request(form: UploadSlug = slug, confirmed = amountConfirmed, chosen = terms): UploadRequest {
     const entered = Object.fromEntries(
       Object.entries(aggregate)
         .filter(([, v]) => v.trim() !== "")
         .map(([k, v]) => [k, Number(v.replaceAll(",", ""))]),
     );
     return {
-      mapping,
       options:
-        slug === "tuition"
+        form === "tuition"
           ? {
               amount_basis: amountBasis,
               amount_confirmed: confirmed ?? undefined,
@@ -136,22 +151,27 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
               term_to: chosen?.to,
             }
           : undefined,
-      aggregate: entered,
+      aggregate: form === slug ? entered : {},
       aggregateReason,
     };
   }
 
-  async function runValidate(mapping: ColumnMapping | null, confirmed = amountConfirmed, chosen = terms) {
+  async function runValidate({
+    form = slug,
+    confirmed = amountConfirmed,
+    chosen = terms,
+  }: { form?: UploadSlug; confirmed?: string | null; chosen?: Terms | null } = {}) {
     if (!file) return;
     setBusy("validate");
     setError(null);
     setCommitted(null);
     try {
-      const result = await validateUpload(slug, file, request(mapping, confirmed, chosen));
+      const result = await validateUpload(form, file, request(form, confirmed, chosen));
       setPreview(result);
-      // a required column the aliases couldn't find -> open the mapping editor
+      setFilter("all");
+      // a required item without a column: ask for it, unless the file looks like another form's
       const missingColumn = result.errors.some((e) => e.row === 0);
-      if (missingColumn) setMappingOpen(true);
+      if (missingColumn && !result.other_form) setMappingOpen(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "검증 중 오류가 발생했습니다.");
     } finally {
@@ -159,10 +179,26 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     }
   }
 
-  function applyMapping(mapping: ColumnMapping) {
-    setCustomMapping(mapping);
+  /** "저장하고 적용" (WO-H8): saved for every file with these headers, then this file is checked with it. */
+  async function applyMapping(mapping: ColumnMapping) {
+    if (!preview) return;
+    setBusy("mapping");
+    setError(null);
+    try {
+      await saveColumnMapping(slug, preview.mapping.fingerprint, mapping);
+    } catch (e) {
+      setMappingOpen(false);
+      setError(e instanceof Error ? e.message : "열 연결을 저장하지 못했습니다.");
+      setBusy(null);
+      return;
+    }
     setMappingOpen(false);
-    return runValidate(mapping);
+    await runValidate();
+  }
+
+  function showErrorRows() {
+    setFilter("오류");
+    setTimeout(() => rowsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
   }
 
   async function onDownloadErrors() {
@@ -170,7 +206,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     setBusy("errors");
     try {
       const base = file.name.replace(/\.[^.]+$/, "");
-      await downloadErrorRows(slug, file, request(customMapping), draftMarked(`오류행_${base}.xlsx`));
+      await downloadErrorRows(slug, file, request(), draftMarked(`오류행_${base}.xlsx`));
     } catch (e) {
       setError(e instanceof Error ? e.message : "오류 행을 내려받지 못했습니다.");
     } finally {
@@ -184,8 +220,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
     setError(null);
     try {
       const result = await commitUpload(slug, file, {
-        ...request(customMapping),
-        saveMapping: saveMapping && customMapping !== null,
+        ...request(),
         acknowledged: needsAck && ackedFor === preview,
       });
       setCommitted(result);
@@ -203,6 +238,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
   // replacement only once its checkbox is ticked (WO-U1/U2; the server refuses it otherwise)
   const replace = official ? preview?.replace ?? null : null;
   const needsAck = !!replace?.needs_ack;
+  const errorRows = preview?.rows ? preview.error : 0;
   const confirmBlocked =
     official && (!preview || preview.can_confirm === false || (needsAck && ackedFor !== preview));
 
@@ -345,7 +381,13 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
           <>
             <b>이 양식은 이전 데이터를 대체합니다.</b> 확정하면 이 양식의 기존 자료가 지워지고 파일 내용으로
             바뀝니다{slug === "student-info" ? " (파일에 없는 학생은 삭제)" : ""}. 공식 양식을 쓰면 열이 자동으로
-            연결되고, 다른 형식의 파일은 헤더매핑에서 열을 지정하면 같은 형식을 다시 올릴 때 자동 적용됩니다.
+            연결되고, 다른 형식의 파일은 &ldquo;열 연결 확인·수정&rdquo;에서 열을 고르면 같은 머리글의 파일에 자동 적용됩니다.
+            {chosenForm?.columns?.some((c) => c.note) && (
+              <>
+                {" "}
+                <b>{chosenForm.columns.map((c) => c.note).filter(Boolean).join(" · ")}</b>입니다.
+              </>
+            )}
           </>
         ) : (
           <>
@@ -361,7 +403,47 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
         </div>
       )}
 
-      {preview && (official && preview.rows ? <RowCheckCard result={preview} /> : <PreviewCard result={preview} />)}
+      {preview && (
+        <SummaryBar
+          result={preview}
+          official={official}
+          filter={filter}
+          busy={busy !== null}
+          onFilter={setFilter}
+          onConnect={() => setMappingOpen(true)}
+        />
+      )}
+
+      {preview?.other_form && (
+        <Ask
+          text={`이 파일은 "${preview.other_form.name}" 양식 같습니다.`}
+          detail={`머리글 ${preview.other_form.columns}개 중 ${preview.other_form.matched}개가 일치합니다. 지금 고른 "${preview.other_form.chosen}" 양식과는 ${preview.other_form.chosen_matched}개만 일치합니다.`}
+          button="양식 바꾸기"
+          busy={busy !== null}
+          onClick={() => switchForm(preview.other_form!.slug)}
+        />
+      )}
+      {!preview?.other_form &&
+        (preview?.first ?? []).map((f) => (
+          <Ask
+            key={f.form}
+            text={f.message}
+            detail={f.detail}
+            button={`(${f.form}) 업로드로 가기`}
+            busy={busy !== null}
+            onClick={() => openForm(f.slug)}
+          />
+        ))}
+
+      {preview && (
+        <div ref={rowsRef}>
+          {official && preview.rows ? (
+            <RowCheckCard result={preview} filter={filter} />
+          ) : (
+            <PreviewCard result={preview} />
+          )}
+        </div>
+      )}
 
       {preview?.aggregate && (
         <AggregateCard
@@ -371,7 +453,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
           busy={busy !== null}
           onChange={(key, v) => setAggregate((a) => ({ ...a, [key]: v }))}
           onReasonChange={setAggregateReason}
-          onRecheck={() => runValidate(customMapping)}
+          onRecheck={() => runValidate()}
         />
       )}
 
@@ -381,7 +463,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
           busy={busy !== null}
           onChange={(next) => {
             setTerms(next);
-            runValidate(customMapping, amountConfirmed, next);
+            runValidate({ chosen: next });
           }}
         />
       )}
@@ -394,7 +476,7 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
           onConfirm={(on) => {
             const header = on ? preview.amount_check!.header : null;
             setAmountConfirmed(header);
-            runValidate(customMapping, header);
+            runValidate({ confirmed: header });
           }}
         />
       )}
@@ -404,48 +486,37 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
           {preview.blockers!.map((b) => (
             <div key={b}>{b}</div>
           ))}
-          {preview.error > 0 && (
-            <button
-              onClick={onDownloadErrors}
-              disabled={busy !== null}
-              className="mt-2 rounded-md border border-red-300 bg-white px-[10px] py-[4px] text-[10.5px] font-bold text-red-600 transition hover:bg-red-100 disabled:opacity-50"
-            >
-              {busy === "errors" ? "내려받는 중…" : "오류 행 내려받기"}
-            </button>
+          {errorRows > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                onClick={showErrorRows}
+                className="shrink-0 rounded-md border border-red-300 bg-white px-[10px] py-[4px] text-[10.5px] font-bold text-red-600 transition hover:bg-red-100"
+              >
+                오류 행 보기
+              </button>
+              <button
+                onClick={onDownloadErrors}
+                disabled={busy !== null}
+                className="shrink-0 rounded-md border border-red-300 bg-white px-[10px] py-[4px] text-[10.5px] font-bold text-red-600 transition hover:bg-red-100 disabled:opacity-50"
+              >
+                {busy === "errors" ? "내려받는 중…" : "오류 행 내려받기"}
+              </button>
+              <span className="min-w-[200px] flex-1 text-[11px] font-bold leading-[1.5]">
+                {slug === "student-info"
+                  ? "고친 행만 올리면 나머지 학생이 삭제됩니다. 전체 파일을 고쳐서 올려 주세요."
+                  : "고친 행만 올리면 나머지 행이 지워집니다. 전체 파일을 고쳐서 올려 주세요."}
+              </span>
+            </div>
           )}
-        </div>
-      )}
-
-      {preview && !mappingOpen && (
-        <div className="mt-2 flex items-center justify-between">
-          {preview.mapping?.profile_applied ? (
-            <span className="rounded bg-blue-lt px-2 py-1 text-[10.5px] font-bold text-blue">
-              저장된 열 매핑이 자동 적용되었습니다
-            </span>
-          ) : customMapping ? (
-            <span className="rounded bg-blue-lt px-2 py-1 text-[10.5px] font-bold text-blue">
-              사용자 지정 열 매핑 적용 중
-            </span>
-          ) : (
-            <span />
-          )}
-          <button
-            onClick={() => setMappingOpen(true)}
-            className="text-[10.5px] font-bold text-slate-500 underline underline-offset-2 transition hover:text-blue"
-          >
-            열 매핑 편집
-          </button>
         </div>
       )}
 
       {preview && mappingOpen && (
         <MappingEditor
           key={preview.mapping?.fingerprint}
+          form={chosenForm ? `양식 (${chosenForm.code}) ${chosenForm.title}` : ""}
           block={preview.mapping}
           busy={busy !== null}
-          autoSave={official}
-          saveMapping={saveMapping}
-          onSaveMappingChange={setSaveMapping}
           onApply={applyMapping}
           onClose={() => setMappingOpen(false)}
         />
@@ -465,17 +536,30 @@ export function UploadPanel({ onCommitted }: { onCommitted?: () => void }) {
         {official && file && !preview && !committed && (
           <span className="mr-auto text-[10.5px] font-semibold text-slate-400">파일 검증 후 확정할 수 있습니다</span>
         )}
+        {preview && confirmBlocked && (
+          <span className="mr-auto min-w-0 text-[11px] font-bold leading-[1.5] text-red">
+            {preview.can_confirm === false ? (preview.blockers?.[0] ?? "확정할 수 없습니다") : "위 확인란에 체크하면 확정할 수 있습니다"}
+            {errorRows > 0 && (
+              <>
+                {" · "}
+                <button type="button" onClick={showErrorRows} className="underline underline-offset-2 hover:opacity-80">
+                  오류 행 보기
+                </button>
+              </>
+            )}
+          </span>
+        )}
         <button
-          onClick={() => runValidate(customMapping)}
+          onClick={() => runValidate()}
           disabled={!file || busy !== null}
-          className="rounded-lg bg-slate-100 px-[14px] py-[6px] text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-slate-100 px-[14px] py-[6px] text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy === "validate" ? "검증 중…" : "파일 검증"}
         </button>
         <button
           onClick={onCommit}
           disabled={!file || busy !== null || confirmBlocked}
-          className="rounded-lg bg-blue px-[14px] py-[6px] text-[11.5px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-blue px-[14px] py-[6px] text-[11.5px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy === "commit" ? "업로드 중…" : "업로드 확정"}
         </button>
@@ -525,19 +609,119 @@ function Stat({
   );
 }
 
-/** The visa upload (old merge path): counts and the first errors. */
+/** One thing to do before going on, with its button (WO-H10, H13). */
+function Ask({
+  text,
+  detail,
+  button,
+  busy,
+  onClick,
+}: {
+  text: string;
+  detail: string;
+  button: string;
+  busy: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange/40 bg-orange-lt px-[13px] py-[10px] text-[12px] leading-[1.6] text-orange">
+      <div className="min-w-[200px] flex-1">
+        <div className="font-bold">{text}</div>
+        <div className="text-[11px] font-medium text-slate-600">{detail}</div>
+      </div>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={busy}
+        className="shrink-0 rounded-lg bg-orange px-3 py-[6px] text-[11.5px] font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+      >
+        {button}
+      </button>
+    </div>
+  );
+}
+
+/** The counts of the 검증 (each filters the rows) and "열 연결 확인·수정"; stays at the top while the rows scroll
+ * (WO-H8, H12). */
+function SummaryBar({
+  result,
+  official,
+  filter,
+  busy,
+  onFilter,
+  onConnect,
+}: {
+  result: ValidateResult;
+  official: boolean;
+  filter: Filter;
+  busy: boolean;
+  onFilter: (f: Filter) => void;
+  onConnect: () => void;
+}) {
+  const checks = result.mapping.checks;
+  const toggle = (f: Filter) => onFilter(filter === f ? "all" : f);
+  const stats: [Exclude<Filter, "all" | "정상" | "소명자">, number, "red" | "amber" | "orange" | "slate"][] = [
+    ["오류", result.error, "red"],
+    ["경고", result.warning ?? 0, "amber"],
+    ["미입력", result.missing ?? 0, "orange"],
+    ["집계 제외", result.excluded ?? 0, "slate"],
+  ];
+  return (
+    <div className="sticky -top-1 z-20 mt-3 rounded-lg border border-slate-200 bg-white p-2.5 shadow-[0_4px_10px_rgba(16,24,40,.08)]">
+      {official && result.rows ? (
+        <div className="grid grid-cols-5 gap-2">
+          <Stat label="전체" value={result.total} active={filter === "all"} onClick={() => onFilter("all")} />
+          {stats.map(([label, value, tone]) => (
+            <Stat
+              key={label}
+              label={label}
+              value={value}
+              tone={value ? tone : "slate"}
+              active={filter === label}
+              onClick={() => toggle(label)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          <Stat label="총 행수" value={result.total} />
+          <Stat label="성공" value={result.valid} tone="green" />
+          <Stat label="오류" value={result.error} tone={result.error ? "red" : undefined} />
+        </div>
+      )}
+      <div className="mt-2 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onConnect}
+          disabled={busy}
+          className={cn(
+            "flex flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-[9px] text-[13px] font-bold transition disabled:opacity-50",
+            checks > 0
+              ? "border-orange bg-orange text-white hover:opacity-90"
+              : "border-blue-md bg-blue-lt text-blue hover:border-blue",
+          )}
+        >
+          열 연결 확인·수정
+          {checks > 0 && <span className="rounded bg-white px-1.5 py-[1px] text-[11.5px] text-orange">확인 필요 {checks}</span>}
+        </button>
+        <HelpPopup title="열 연결 확인·수정" summary={CONNECT_HELP} />
+      </div>
+      {result.mapping.profile_applied && (
+        <div className="mt-1.5 text-[10.5px] font-semibold text-blue">저장된 열 연결이 자동 적용되었습니다</div>
+      )}
+    </div>
+  );
+}
+
+/** The visa upload (old merge path): what it changes and the first errors. */
 function PreviewCard({ result }: { result: ValidateResult }) {
+  const label = (field: string) => result.mapping.fields.find((f) => f.field === field)?.label ?? field;
   const shown = result.errors.slice(0, MAX_ERRORS_SHOWN);
   const more = result.error - shown.length;
   return (
     <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
-      <div className="mb-2 text-[11px] font-bold text-slate-500">검증 결과</div>
-      <div className="grid grid-cols-3 gap-2">
-        <Stat label="총 행수" value={result.total} />
-        <Stat label="성공" value={result.valid} tone="green" />
-        <Stat label="오류" value={result.error} tone={result.error ? "red" : undefined} />
-      </div>
-      <div className="mt-2 text-[10.5px] font-semibold text-slate-400">
+      <div className="mb-1 text-[11px] font-bold text-slate-500">검증 결과</div>
+      <div className="text-[10.5px] font-semibold text-slate-400">
         신규 {result.preview.insert}건 · 수정 {result.preview.update}건
       </div>
       {shown.length > 0 && (
@@ -547,7 +731,8 @@ function PreviewCard({ result }: { result: ValidateResult }) {
               key={i}
               className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[10.5px] font-medium text-red-600"
             >
-              행 {e.row} · {e.field} · {e.message}
+              {e.row > 0 && `행 ${e.row} · `}
+              {label(e.field)} · {e.message}
             </div>
           ))}
           {more > 0 && (
@@ -767,55 +952,25 @@ function Comparison({ notice }: { notice: ReplaceNotice }) {
   );
 }
 
-/** 행별 검증 (official forms): counts, notices and the row table with each row's result and reasons. */
-function RowCheckCard({ result }: { result: ValidateResult }) {
-  const [filter, setFilter] = React.useState<Filter>("all");
+/** 행별 검증 (official forms): notices and the row table with each row's result and reasons. */
+function RowCheckCard({ result, filter }: { result: ValidateResult; filter: Filter }) {
   const rows = result.rows ?? [];
   const shown = filter === "all" ? rows : rows.filter((r) => r.result === filter);
   const columns = result.columns ?? [];
   const p = result.preview;
-  const toggle = (f: Filter) => setFilter((cur) => (cur === f ? "all" : f));
 
   return (
     <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
       <div className="mb-2 flex items-baseline justify-between">
-        <span className="text-[11px] font-bold text-slate-500">행별 검증 · {result.title}</span>
+        <span className="text-[11px] font-bold text-slate-500">
+          행별 검증 · {result.title}
+          {filter !== "all" && ` · ${filter} 행만 표시`}
+        </span>
         <span className="text-[10.5px] font-semibold text-slate-400">
           {p.update ? `신규 ${p.insert} · 수정 ${p.update}` : `반영 ${p.insert}건`}
           {p.delete ? ` · ${result.form === "1" ? "삭제" : "교체"} ${p.delete}건` : ""}
         </span>
       </div>
-      <div className="grid grid-cols-5 gap-2">
-        <Stat label="전체" value={result.total} active={filter === "all"} onClick={() => setFilter("all")} />
-        <Stat
-          label="오류"
-          value={result.error}
-          tone={result.error ? "red" : "slate"}
-          active={filter === "오류"}
-          onClick={() => toggle("오류")}
-        />
-        <Stat
-          label="경고"
-          value={result.warning ?? 0}
-          tone={result.warning ? "amber" : "slate"}
-          active={filter === "경고"}
-          onClick={() => toggle("경고")}
-        />
-        <Stat
-          label="미입력"
-          value={result.missing ?? 0}
-          tone={result.missing ? "orange" : "slate"}
-          active={filter === "미입력"}
-          onClick={() => toggle("미입력")}
-        />
-        <Stat
-          label="집계 제외"
-          value={result.excluded ?? 0}
-          active={filter === "집계 제외"}
-          onClick={() => toggle("집계 제외")}
-        />
-      </div>
-
       {(result.notices?.length ?? 0) > 0 && (
         <div className="mt-2 flex flex-col gap-1">
           {result.notices!.map((n) => (
@@ -853,7 +1008,7 @@ function RowCheckCard({ result }: { result: ValidateResult }) {
       )}
       {rows.length < result.total && (
         <div className="mt-1 text-[10px] font-semibold text-slate-400">
-          앞 {rows.length}행만 표시합니다. 오류 행은 &lsquo;오류 행 내려받기&rsquo;로 모두 확인하세요.
+          앞쪽 행과 오류 행만 표시합니다. 오류 행은 &lsquo;오류 행 내려받기&rsquo;로 모두 확인하세요.
         </div>
       )}
     </div>

@@ -13,11 +13,13 @@ import { LoadState } from "@/components/ieqas/indicator-shell";
 import {
   getMissingAll,
   postSupplement,
+  revertSupplement,
   SupplementRefused,
   type MissingAll,
   type HiddenInput,
   type MissingRow,
   type MissingSource,
+  type SavedInput,
   type SupplementItem,
 } from "@/lib/api/ieqas-inputs";
 import { cn } from "@/lib/utils";
@@ -62,6 +64,17 @@ const FIELD_INPUT: Record<string, FieldInput> = {
 };
 
 const ROW_LIMIT = 300;
+
+/** WO-H5: what holds an indicator back, apart from what may stay blank */
+const leftText = (d: MissingAll) => `확정을 막는 항목 ${d.count}건 · 선택 입력 ${d.optional.length}건 남음`;
+
+const target = ({ source, field, student_no, semester, program_id }: MissingRow | SavedInput) => ({
+  source,
+  field,
+  student_no,
+  semester,
+  program_id,
+});
 
 function shownValue(v: HiddenInput["value"]): string {
   return typeof v === "boolean" ? (v ? "Y" : "N") : v === null ? "—" : String(v);
@@ -175,9 +188,91 @@ function BulkFill({
         onClick={() => onFill(field, value)}
         className="rounded-lg border border-slate-200 px-3 py-[5px] text-[11.5px] font-bold text-slate-600 hover:border-blue-md disabled:opacity-50"
       >
-        빈 칸에 채우기
+        선택하지 않은 칸에만 채우기
       </button>
+      <span className="text-[10.5px] font-medium text-slate-400">이미 고른 칸은 바꾸지 않습니다</span>
     </div>
+  );
+}
+
+/** 저장한 항목 (WO-H4), folded: look at what was saved, change it, or put it back to "선택". */
+function SavedItems({
+  items,
+  locked,
+  onChange,
+}: {
+  items: SavedInput[];
+  locked: boolean;
+  onChange: (item: SavedInput, value: string | null) => Promise<void>;
+}) {
+  const [edited, setEdited] = React.useState<Record<string, string>>({});
+  const [all, setAll] = React.useState(false);
+  const button =
+    "rounded-lg border border-slate-200 px-2.5 py-[5px] text-[11px] font-bold text-slate-600 hover:border-blue-md disabled:opacity-40";
+  const drop = (id: string) => setEdited((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== id)));
+  return (
+    <details className="mt-4 rounded-xl border border-slate-200 bg-white px-5 py-3.5">
+      <summary className="cursor-pointer text-[13px] font-bold text-slate-800">저장한 항목 {items.length}건</summary>
+      <div className="mt-1 text-[11.5px] font-medium leading-[1.6] text-slate-500">
+        값을 바꾸고 저장하거나 &ldquo;선택으로 되돌리기&rdquo;를 누르면 파일 값 또는 기본 규칙(납부방식 완납, 복학일은 학적변동일)으로
+        봅니다. 바꾼 내용은 감사 로그에 남습니다.
+      </div>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-max border-collapse text-[12px]">
+          <thead className="bg-slate-50 text-slate-500">
+            <tr>
+              {["학번", "이름", "학기", "항목", "저장한 값", "저장한 사람 · 시각", "고치기"].map((h) => (
+                <th key={h} className="border-b border-slate-200 px-2.5 py-1.5 text-left font-bold">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {(all ? items : items.slice(0, ROW_LIMIT)).map((s) => {
+              const value = edited[s.id] ?? s.value;
+              return (
+                <tr key={s.id} className="border-b border-slate-100">
+                  <td className="px-2.5 py-1.5 font-semibold tabular-nums text-slate-700">{s.student_no ?? s.program_id}</td>
+                  <td className="px-2.5 py-1.5">{s.name ?? "—"}</td>
+                  <td className="px-2.5 py-1.5">{s.semester ? termLabel(s.semester) : "—"}</td>
+                  <td className="px-2.5 py-1.5 font-semibold text-slate-600">{s.label}</td>
+                  <td className="px-2.5 py-1">
+                    <ValueInput
+                      field={s.field}
+                      value={value}
+                      onChange={(v) => setEdited((cur) => ({ ...cur, [s.id]: v }))}
+                      disabled={locked}
+                    />
+                  </td>
+                  <td className="px-2.5 py-1.5 text-[11.5px] text-slate-500">
+                    {s.saved_by ?? "—"} · {s.saved_at}
+                  </td>
+                  <td className="whitespace-nowrap px-2.5 py-1">
+                    <button
+                      type="button"
+                      disabled={locked || value === s.value || !value.trim()}
+                      onClick={() => onChange(s, value.trim()).then(() => drop(s.id))}
+                      className={cn(button, "mr-1.5")}
+                    >
+                      저장
+                    </button>
+                    <button type="button" disabled={locked} onClick={() => onChange(s, null).then(() => drop(s.id))} className={button}>
+                      선택으로 되돌리기
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {items.length > ROW_LIMIT && !all && (
+        <button type="button" onClick={() => setAll(true)} className="mt-2 text-[11.5px] font-bold text-blue hover:underline">
+          나머지 {items.length - ROW_LIMIT}건 더 보기
+        </button>
+      )}
+    </details>
   );
 }
 
@@ -212,31 +307,43 @@ export default function SupplementPage() {
   const visible = (data?.items ?? []).filter((r) => !filter || r.indicators.includes(filter));
   const filled = [...(data?.items ?? []), ...optional].filter((r) => (values[rowKey(r)] ?? "").trim() !== "");
 
+  function show(res: Awaited<ReturnType<typeof postSupplement>>, done: string) {
+    setData(res);
+    setMessage({
+      tone: res.ieqas?.ok === false ? "err" : "ok",
+      text:
+        res.ieqas?.ok === false
+          ? `${done} 다시 계산하지 못했습니다: ${res.ieqas.error ?? ""}`
+          : `${done} 다시 계산했습니다${res.ieqas?.label ? ` · ${res.ieqas.label}` : ""}. ${leftText(res)}.`,
+    });
+  }
+
+  /** a changed value of 저장한 항목, or "선택으로 되돌리기" (value null) */
+  async function change(item: SavedInput, value: string | null): Promise<void> {
+    setSaving(true);
+    setMessage(null);
+    try {
+      if (value === null) show(await revertSupplement(item.id), "1건을 선택으로 되돌렸습니다.");
+      else show(await postSupplement([{ ...target(item), value }]), "1건을 저장했습니다.");
+    } catch (e) {
+      const text = e instanceof SupplementRefused ? e.problems[0]?.message : e instanceof Error ? e.message : null;
+      setMessage({ tone: "err", text: text ?? "저장하지 못했습니다." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function save() {
     if (filled.length === 0) return;
     const keys = filled.map(rowKey);
-    const items: SupplementItem[] = filled.map((r) => ({
-      source: r.source,
-      field: r.field,
-      value: values[rowKey(r)].trim(),
-      student_no: r.student_no,
-      semester: r.semester,
-      program_id: r.program_id,
-    }));
+    const items: SupplementItem[] = filled.map((r) => ({ ...target(r), value: values[rowKey(r)].trim() }));
     setSaving(true);
     setMessage(null);
     setProblems({});
     try {
       const res = await postSupplement(items);
-      setData(res);
       setValues({});
-      setMessage({
-        tone: res.ieqas?.ok === false ? "err" : "ok",
-        text:
-          res.ieqas?.ok === false
-            ? `${res.updated}건을 저장했지만 다시 계산하지 못했습니다: ${res.ieqas.error ?? ""}`
-            : `${res.updated}건을 저장하고 다시 계산했습니다${res.ieqas?.label ? ` · ${res.ieqas.label}` : ""}. 남은 미입력 ${res.count}건.`,
-      });
+      show(res, `${res.updated}건을 저장했습니다.`);
     } catch (e) {
       if (e instanceof SupplementRefused) {
         const byKey: Record<string, string> = {};
@@ -253,6 +360,12 @@ export default function SupplementPage() {
     }
   }
 
+  const messageLine = message && (
+    <span className={cn("block w-full text-[11.5px] font-semibold", message.tone === "ok" ? "text-green" : "text-red")}>
+      {message.text}
+    </span>
+  );
+
   return (
     <>
       <PageHeader
@@ -260,11 +373,10 @@ export default function SupplementPage() {
         subtitle="미입력 항목을 채우면 확정 불가가 풀립니다 (재업로드하면 이 입력은 파일 값으로 바뀝니다)"
       />
       <LoadState error={error} loading={!data && !error} />
-      {data && data.count === 0 && (
+      {data && (
         <SectionCard className="mb-4">
-          <div className="py-6 text-center text-[12.5px] font-semibold text-slate-500">
-            미입력 항목이 없습니다. 모든 지표를 확정할 수 있습니다.
-          </div>
+          <div className={cn("text-[15px] font-bold", data.count > 0 ? "text-orange" : "text-slate-800")}>{leftText(data)}</div>
+          <div className="mt-1 text-[11.5px] font-medium text-slate-500">납부방식·복학일은 비워 두어도 지표는 확정됩니다.</div>
         </SectionCard>
       )}
       {data && data.hidden.length > 0 && (
@@ -444,14 +556,12 @@ export default function SupplementPage() {
             <span className="text-[11px] font-medium text-slate-500">
               채운 항목만 보냅니다. 하나라도 틀리면 아무것도 저장하지 않습니다. 변경은 감사 로그에 남습니다.
             </span>
-            {message && (
-              <span className={cn("w-full text-[11.5px] font-semibold", message.tone === "ok" ? "text-green" : "text-red")}>
-                {message.text}
-              </span>
-            )}
+            {messageLine}
           </div>
         </>
       )}
+      {data && data.count + optional.length === 0 && messageLine && <div className="mb-4 px-1">{messageLine}</div>}
+      {data && data.saved.length > 0 && <SavedItems items={data.saved} locked={locked} onChange={change} />}
     </>
   );
 }

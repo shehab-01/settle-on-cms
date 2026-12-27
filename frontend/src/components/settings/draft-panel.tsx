@@ -45,13 +45,13 @@ export function DraftPanel({ year }: { year: number }) {
         올리면 &ldquo;초안&rdquo; 표시가 사라지고 {year}년이 학교의 현재 평가연도가 됩니다. 입력한 값과 소명은 그대로 이어집니다.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => setAsking("delete")}>
+        <Button size="sm" variant="outline" onClick={() => setAsking("delete")} disabled={!canManage}>
           초안 삭제
         </Button>
         <Button size="sm" onClick={() => setAsking("promote")} disabled={!canManage || !checking.passed}>
           진행 중으로 올리기{checking.found && !checking.found.ready ? " (조건 미충족)" : ""}
         </Button>
-        {!canManage && <span className="text-[11.5px] font-semibold text-slate-400">올리기는 관리자만 할 수 있습니다.</span>}
+        {!canManage && <span className="text-[11.5px] font-semibold text-slate-400">초안 삭제와 올리기는 관리자만 할 수 있습니다.</span>}
       </div>
 
       {asking === "promote" && (

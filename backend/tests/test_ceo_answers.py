@@ -85,3 +85,12 @@ def test_a_claim_outside_the_period_does_not_use_the_cap() -> None:
 def test_the_term_start_stands_in_for_a_blank_admission_date() -> None:
     start, end = completion_window(fresh("a", None), ctx().rules)
     assert (start.year, end.year) == (2024, 2026) and (start.month, start.day) == (end.month, end.day)
+
+
+def test_the_day_of_admission_is_a_setting() -> None:
+    """개정 8, answer 3: accepted until 재단 answers; then only the rule changes."""
+    c = ctx()
+    off = replace(c, rules=replace(c.rules, _cache={}, rules=[
+        replace(r, value_text="N") if r.indicator == "LANG_CAP_COMPLETION_SAME_DAY" else r for r in c.rules.rules]))
+    s = fresh("a", date(2026, 3, 2))
+    assert completion_window(s, c.rules)[1] == date(2026, 3, 2) and completion_window(s, off.rules)[1] == date(2026, 3, 1)

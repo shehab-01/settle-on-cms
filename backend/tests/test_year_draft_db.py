@@ -47,17 +47,19 @@ async def states(client) -> dict:
     return {y["year"]: y["state"] for y in (await client.get("/tenant/years")).json()["years"]}
 
 
-def test_a_new_year_starts_as_a_draft_with_the_enrolled_students_only(run_db) -> None:
+def test_a_new_year_starts_as_a_draft_with_the_students_on_the_register_only(run_db) -> None:
     async def body(session):
         tenant = await full_school(session)
-        no = await session.scalar(select(Student.student_no).where(
-            Student.tenant_id == tenant.id, Student.academic_status == "ENROLLED").limit(1))
-        await session.execute(update(Student).where(Student.tenant_id == tenant.id, Student.student_no == no)
-                              .values(academic_status="LEAVE"))
+        nos = list(await session.scalars(select(Student.student_no).where(
+            Student.tenant_id == tenant.id, Student.academic_status == "ENROLLED").order_by(Student.student_no).limit(5)))
+        gone = dict(zip(nos, ("LEAVE", "GRADUATED", "COMPLETED", "WITHDRAWN", "EXPELLED"), strict=True))
+        for no, status in gone.items():
+            await session.execute(update(Student).where(Student.tenant_id == tenant.id, Student.student_no == no)
+                                  .values(academic_status=status))
         before = await stored(session, tenant)
         now = {s.student_no: s for s in await session.scalars(select(Student).where(Student.tenant_id == tenant.id))}
-        enrolled = {n for n, s in now.items() if s.academic_status == "ENROLLED"}
-        assert no not in enrolled and enrolled
+        enrolled = {n for n, s in now.items() if s.academic_status in ("ENROLLED", "LEAVE")}
+        assert enrolled & set(nos) == {nos[0]} and len(enrolled) > 1  # 휴학 comes too (개정 8, answer 4)
         async with client_of(session, tenant) as client:
             assert (await client.get("/tenant/years")).json()["next"] == {"year": 2027, "students": len(enrolled)}
             for bad, code in (({**START, "year": 2028}, 409), ({**START, "track": "x"}, 422),
@@ -80,7 +82,7 @@ def test_a_new_year_starts_as_a_draft_with_the_enrolled_students_only(run_db) ->
         assert await stored(session, tenant) == before
         data = await rows_of(session, tenant, 2027)
         assert [name for name, rows in data.items() if rows] == ["students"]
-        same = ("name", "nationality", "admission_term", "admission_kind", "department", "entry_track", "field_group")
+        same = ("academic_status", "name", "nationality", "admission_term", "admission_kind", "department", "entry_track", "field_group")
         for s in await session.scalars(select(Student).where(Student.tenant_id == tenant.id, Student.eval_year == 2027)
                                        .execution_options(all_years=True)):
             assert [getattr(s, f) for f in same] == [getattr(now[s.student_no], f) for f in same]

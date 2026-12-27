@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 type Option = "option1" | "option2";
 
 /** Start a past year (WO-Y3), or with ``students`` the next one as a 초안 (WO-Y6): its track, and for a new year also its
- * 기준일. ``students`` = the 재학생 the 초안 takes over. */
+ * 기준일. ``students`` = the 재학생 and 휴학생 the 초안 takes over. */
 export function StartYear({ year, students, onClose }: { year: number; students?: number; onClose: () => void }) {
   const draft = students !== undefined;
   const [track, setTrack] = React.useState<Track | null>(null);
@@ -50,8 +50,8 @@ export function StartYear({ year, students, onClose }: { year: number; students?
         <div className="space-y-3 text-[12px] leading-[1.7] text-slate-700">
           {draft ? (
             <p>
-              {year - 1}년 <b>재학생 {students.toLocaleString("ko-KR")}명의 명단</b>만 가져옵니다(휴학·졸업·자퇴 제외). 등록금, 언어, 법령, 소명은
-              비어 있습니다. 판정 기준은 {year - 1}년 기준을 복사해 시작합니다. {year - 1}년 자료와 결과는 바뀌지 않습니다.
+              {year - 1}년 <b>재학생·휴학생 {students.toLocaleString("ko-KR")}명의 명단</b>만 가져옵니다(졸업·수료·자퇴·제적 제외). 학적상태는
+              그대로 가져오니 양식 (1)을 올려 최신 상태로 바꾸세요. 등록금, 언어, 법령, 소명은 비어 있습니다. 판정 기준은 {year - 1}년 기준을 복사해 시작합니다. {year - 1}년 자료와 결과는 바뀌지 않습니다.
             </p>
           ) : (
             <p>

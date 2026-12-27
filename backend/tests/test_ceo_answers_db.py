@@ -60,7 +60,7 @@ def test_unknown_payment_method_is_warned_listed_and_fillable(run_db) -> None:
         a = await analyze(session, tenant, "tuition", book(HEADERS, [
             tuition("A1"), tuition("B1", None, refunded="Y")]))  # B1 is not counted, so it is not asked about
         assert a.replace["payment_unknown"] == 1
-        assert [n[:11] for n in a.replace["notices"]] == ["납부방식 미확인 1건"]
+        assert [n[:11] for n in a.replace["notices"]] == ["납부방식 미입력 1건"]
         assert not a.replace["needs_ack"]  # shown only: no checkbox
 
         assert await value(session, tenant, "payment_method") is None
@@ -96,7 +96,7 @@ def test_reupload_says_how_many_typed_values_it_replaces(run_db) -> None:
         async def warned(*rows):
             a = await analyze(session, tenant, "tuition", book(HEADERS, list(rows)))
             text = [w for w in a.replace["warnings"] if w.startswith("보완 입력값")]
-            assert text == ([f"보완 입력값 {a.replace['supplements']}건이 파일 값으로 바뀝니다"]
+            assert text == ([f"보완 입력값 {a.replace['supplements']}건이 지워집니다"]
                             if a.replace["supplements"] else [])
             assert a.replace["needs_ack"] or not text
             return a.replace["supplements"]

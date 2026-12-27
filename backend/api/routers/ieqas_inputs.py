@@ -14,12 +14,15 @@ GET  /ieqas/disclosures/compare            — 공시 대조: SettleOn 소명 �
 GET  /ieqas/school-names                   — this school's names in 공시 files
 PUT  /ieqas/school-names                   — replace them (school admin)
 GET  /ieqas/missing                        — 미입력 items holding indicators at 확정 불가 (WO-18)
-POST /ieqas/supplement                     — 보완 입력: fill items in (all or nothing)
+POST /ieqas/supplement                     — 보완 입력: fill items in or change saved ones (all or nothing)
+DELETE /ieqas/supplement/{id}              — 저장한 항목 → "선택": the row's own value again (WO-H4)
 
 Every change is audited and recalculates the school's v2.3 result (the response carries ``ieqas``).
 """
 
 from __future__ import annotations
+
+import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, ValidationError
@@ -322,3 +325,15 @@ async def post_supplement(body: SupplementBody, session: AsyncSession = Depends(
         raise HTTPException(422, {"message": str(exc), "problems": exc.problems}) from exc
     ieqas = await recalculate_quietly(session, tenant.id)
     return {"updated": updated, "ieqas": ieqas, **await supplement.missing(session, tenant)}
+
+
+@router.delete("/supplement/{record_id}")
+async def delete_supplement(record_id: uuid.UUID, session: AsyncSession = Depends(get_db),
+                            tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
+    tenant = await _tenant(session, tenant_id)
+    try:
+        await supplement.revert(session, tenant, record_id, user)
+    except supplement.SupplementError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    ieqas = await recalculate_quietly(session, tenant.id)
+    return {"updated": 1, "ieqas": ieqas, **await supplement.missing(session, tenant)}

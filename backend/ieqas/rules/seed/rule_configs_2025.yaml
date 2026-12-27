@@ -16,6 +16,7 @@ remove:
   - {indicator: CLAIM_NOTICE, variant: lang}
   # 3. 어학연수 자체평가: the 2-year period came with 2026. 4. 실태조사 keeps its 5% (LANG_CAP), without the period.
   - {indicator: LANG_CAP_COMPLETION_MONTHS}
+  - {indicator: LANG_CAP_COMPLETION_SAME_DAY}
   # 7. 증빙 형식: 2025 has no limit.
   - {indicator: CLAIM_NOTICE, variant: evidence}
 rules:
@@ -23,5 +24,10 @@ rules:
   - {mapping_key: "LANG.EN.TOEFL_IBT", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: old_scale, comparator: gte, value: 59, unit: 점, source: "2026 편람 신구대조표 (2025: 59점 이상)"}
   # 3. 신규·모니터링 do not use the 자체평가 소명 (⑤) in 2025: 0 = not accepted.
   - {mapping_key: "LANG.CAP.신규·모니터링", indicator: LANG_CAP, tracks: [new, monitoring], school_types: ["*"], comparator: lte, value: 0, unit: "%p", source: "2026 편람 신구대조표 (2025: 2026년 평가부터 추가 인정 예정)"}
-  # 5. 불법체류율: no alternative rate in 2025.
-  - {indicator: ILLEGAL_STAY_ALT, tracks: [monitoring], school_types: ["*"], value_text: "N", source: "2026 편람 신구대조표 (2025: 단서 없음)"}
+  # 5. 불법체류율: in 2025 the alternative rate (3%·4%) was for 신규, not for 모니터링 (개정 8 replaces the 차이표 row).
+  - {indicator: ILLEGAL_STAY_ALT, tracks: [new], school_types: ["*"], value_text: "Y", source: "2025 편람; 작업지시서 v2.4 개정 8 (2025 기준 정정)"}
+  - {indicator: ILLEGAL_STAY_ALT, tracks: [monitoring], school_types: ["*"], value_text: "N", source: "2025 편람; 작업지시서 v2.4 개정 8 (2025 기준 정정)"}
+  # 신입 언어능력 (개정 8, answer 1). 모니터링 is being asked (F-7): the current 40% until then, and the screens say so.
+  - {mapping_key: "LANG_NEW.{track_ko}.rate", indicator: LANG_NEW, tracks: [new], school_types: ["*"], comparator: gte, value: 30, unit: "%", outcome: pass, source: "2025 편람; 작업지시서 v2.4 개정 8 (2025 기준 정정)"}
+  - {mapping_key: "LANG_NEW.{track_ko}.rate", indicator: LANG_NEW, tracks: [monitoring], school_types: ["*"], comparator: gte, value: 40, unit: "%", outcome: pass, source: "작업지시서 v2.4 개정 8 (재단 확인 중 F-7)", status: "2025 기준 확인 중"}
+  - {mapping_key: "LANG_NEW.실태조사.rate", indicator: LANG_NEW, tracks: [survey], school_types: ["*"], comparator: lt, value: 10, unit: "%", outcome: poor, source: "2025 편람; 작업지시서 v2.4 개정 8 (2025 기준 정정)"}

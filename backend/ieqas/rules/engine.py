@@ -13,6 +13,7 @@ from uuid import UUID
 from ieqas.core.decimal_utils import format_decimal
 from ieqas.domain import WILDCARD
 
+UNSETTLED = "기준 확인 중"  # a status ending so is shown with the value (WO-R5: "2025 기준 확인 중")
 COMPARATOR_TEXT = {"gte": "이상", "gt": "초과", "lte": "이하", "lt": "미만", "eq": ""}
 
 
@@ -95,6 +96,8 @@ class Rule:
         text = f"{shown}{unit} {COMPARATOR_TEXT.get(self.comparator or '', '')}".strip()
         if self.outcome == "poor":
             text += " 부실"
+        if (self.status or "").endswith(UNSETTLED):  # said wherever the value is shown
+            text += f" ({self.status})"
         return text
 
     @property

@@ -5,14 +5,14 @@ upload_batches row + audit, and triggers the relevant indicator recalc.
 
 Column mapping (docs/upload-mapping.md): headers are matched to template fields
 via the alias table in upload_schemas.py; an explicit {field: column-index}
-mapping can override that, and per-tenant mappings are saved in
+mapping can override that (null = not connected), and per-tenant mappings are saved in
 upload_mapping_profiles keyed by the header fingerprint and auto-applied.
 """
 
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from io import BytesIO
 
 from openpyxl import load_workbook
@@ -36,6 +36,8 @@ from api.services.ieqas_recalc import recalculate_quietly
 from api.services.ieqas_undo import Keeper
 from api.timefmt import kst_text, now_utc
 from api.config import tenant_eval_year
+from ieqas.uploads.connect import review, to_check
+from ieqas.uploads.forms import VISA_SPEC
 from ieqas.uploads.reader import describe_columns
 from models.foundation import AuditLog, Tenant
 from models.operations import UploadBatch, UploadMappingProfile
@@ -174,6 +176,7 @@ def _mapping_info(
 ) -> dict:
     """The payload the mapping UI needs: every file column (with sample values)
     and every template field (with its current match)."""
+    links = review(VISA_SPEC, headers, [list(r) for r in data_rows], field_to_idx) if spec.code == "VISA" else {}
     fields = [
         {
             "field": c.field,
@@ -181,10 +184,12 @@ def _mapping_info(
             "required": c.required,
             "kind": c.kind,
             "matched": field_to_idx.get(c.field),
+            **(asdict(links[c.field]) if c.field in links else {}),
         }
         for c in spec.columns
     ]
     return {
+        "checks": to_check(links),
         "header_row": header_row + 1,  # 1-based, as shown in Excel
         "fingerprint": fingerprint,
         "profile_applied": profile_applied,
@@ -211,7 +216,7 @@ async def save_mapping_profile(
     tenant_id,
     spec: TemplateSpec,
     fingerprint: str,
-    mapping: dict[str, int],
+    mapping: dict[str, int | None],
     name: str | None = None,
 ) -> None:
     """Upsert the effective mapping for this tenant + template + header shape."""
@@ -272,7 +277,7 @@ async def analyze(
     if mapping is None and use_profile:
         profile = await find_mapping_profile(session, tenant_id, spec, fingerprint)
         if profile is not None:
-            mapping = {k: int(v) for k, v in profile.mapping.items()}
+            mapping = {k: v if v is None else int(v) for k, v in profile.mapping.items()}
             profile_applied = True
 
     field_to_idx, missing = _map_columns(spec, headers, mapping)
@@ -288,7 +293,7 @@ async def analyze(
         return Analysis(
             total=len(data_rows),
             valid_records=[],
-            errors=[RowError(0, m, f"required column '{m}' is missing") for m in missing],
+            errors=[RowError(0, m, f"필수 항목에 연결된 열이 없습니다") for m in missing],
             insert=0,
             update=0,
             mapping_info=_info(),
@@ -311,7 +316,7 @@ async def analyze(
             raw = raw_row[idx] if idx is not None and idx < len(raw_row) else None
             if raw is None or str(raw).strip() == "":
                 if col.required:
-                    row_errors.append(RowError(sheet_row, col.field, "required value is empty"))
+                    row_errors.append(RowError(sheet_row, col.field, "필수 값이 비어 있습니다"))
                 continue
             value, err = coercers[col.field](raw)
             if err:
@@ -319,7 +324,7 @@ async def analyze(
             elif value is not None:
                 record[col.field] = value
         if not record.get(spec.key) and not any(e.field == spec.key for e in row_errors):
-            row_errors.append(RowError(sheet_row, spec.key, "required value is empty"))
+            row_errors.append(RowError(sheet_row, spec.key, "필수 값이 비어 있습니다"))
         if row_errors:
             errors.extend(row_errors)
         else:
@@ -333,7 +338,7 @@ async def analyze(
         for sheet_row, rec in candidates:
             if rec[spec.key] not in existing_students:
                 errors.append(
-                    RowError(sheet_row, spec.key, f"student {rec[spec.key]} not found — upload student info first")
+                    RowError(sheet_row, spec.key, f"학생 명단(양식 1)에 없는 학번입니다: {rec[spec.key]}")
                 )
             else:
                 kept.append((sheet_row, rec))

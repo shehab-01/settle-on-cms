@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from ieqas.calc.common import (
@@ -572,11 +572,13 @@ def completion_code(indicator: str, rules: RuleSet) -> int | None:
 
 
 def completion_window(student: StudentIn, rules: RuleSet) -> tuple[date, date] | None:
-    """When the 어학연수 must have been completed: up to two years before 입학일, 입학일 included."""
+    """When the 어학연수 must have been completed: up to two years before 입학일, 입학일 included unless the rule says not."""
     admitted = student.admission_date or term_start(student.admission_term)
     if admitted is None:
         return None
-    return months_before(admitted, int(rules.number("LANG_CAP_COMPLETION_MONTHS"))), admitted
+    same_day = not rules.has("LANG_CAP_COMPLETION_SAME_DAY") or rules.text("LANG_CAP_COMPLETION_SAME_DAY") == "Y"
+    return (months_before(admitted, int(rules.number("LANG_CAP_COMPLETION_MONTHS"))),
+            admitted if same_day else admitted - timedelta(days=1))
 
 
 def _completion(row: LangStudentRow, claim: LangClaimIn, student: StudentIn, rules: RuleSet) -> None:
@@ -592,13 +594,18 @@ def _completion(row: LangStudentRow, claim: LangClaimIn, student: StudentIn, rul
         row.completion_check = CHECK_MET
         return
     row.completion_check = CHECK_NOT_MET
-    why = "입학일 이후 수료" if claim.completed_on > end else "입학일 직전 2년보다 이전 수료"
+    why = "입학일 당일 또는 이후 수료" if claim.completed_on > end else "입학일 직전 2년보다 이전 수료"
     row.notes.append(f"어학연수 수료일 {claim.completed_on.isoformat()}: {why}라서 인정하지 않습니다 "
                      f"(인정 기간 {start.isoformat()} ~ {end.isoformat()})")
 
 
+def completion_unknown(rows: list[LangStudentRow]) -> int:
+    """Counted 자체평가 소명 without a 수료일."""
+    return sum(1 for r in rows if r.completion_check == CHECK_UNKNOWN and r.claim_status == CLAIM_COUNTED)
+
+
 def _completion_warnings(rows: list[LangStudentRow]) -> list[str]:
-    unknown = sum(1 for r in rows if r.completion_check == CHECK_UNKNOWN and r.claim_status == CLAIM_COUNTED)
+    unknown = completion_unknown(rows)
     out = sum(1 for r in rows if r.claim_status == CLAIM_COMPLETION_OUT)
     return ([f"어학연수 수료일이 없는 소명 {unknown}명: 확인 필요 (소명 입력에서 수료일을 적으세요)"] if unknown else []) + (
         [f"어학연수 수료일이 인정 기간 밖인 소명 {out}명은 반영하지 않았습니다"] if out else [])

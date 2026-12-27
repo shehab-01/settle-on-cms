@@ -10,6 +10,9 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import yaml
 
 from ieqas.domain import CLAIM_CODES, EnrollmentStatus, TestFamily
 from ieqas.uploads import values as V
@@ -25,6 +28,7 @@ class Column:
     example: object = None
     choices: tuple[str, ...] = ()  # data validation list in the downloadable template
     help: str = ""
+    note: str = ""  # when the column is required although it has no * (WO-H11): in the blank form's header and the card
     # Wide layout (X-02): the second semester's copy of column ``wide_of`` on the same row (호남대: From·To 학기).
     wide_of: str | None = None
     in_template: bool = True  # False: read when present (old or wide files) but left out of the blank form
@@ -159,7 +163,8 @@ FORMS: dict[str, FormSpec] = {
             Column("admission_date", "입학일", ("입학일", "입학일자"), V.to_date, example="2026-03-02"),
             Column("enrollment_status", "학적상태", ("학적상태", "학적"), V.to_status, True, "재학",
                    ("재학", "휴학", "자퇴", "제적", "졸업", "수료")),
-            Column("status_changed_on", "학적변동일", ("학적변동일", "학적변동일자", "변동일"), V.to_date),
+            Column("status_changed_on", "학적변동일", ("학적변동일", "학적변동일자", "변동일"), V.to_date,
+                   note="학적상태가 재학이 아니면 학적변동일 필수"),
             Column("english_country", "영어권", ("영어권", "영어권여부", "영어공용어국가"), lambda v: V.to_bool(v, False),
                    example="N", choices=YN, help="영어를 공용어로 쓰는 국가의 학생이면 Y"),
         ),
@@ -314,4 +319,32 @@ def _with_wide(spec: FormSpec) -> FormSpec:
     return replace(spec, columns=tuple(columns))
 
 
-FORMS = {code: _with_wide(spec) for code, spec in FORMS.items()}
+SYNONYMS: dict[str, dict[str, list[str]]] = yaml.safe_load(
+    (Path(__file__).parent / "synonyms.yaml").read_text(encoding="utf-8"))
+
+
+def with_names(spec: FormSpec) -> FormSpec:
+    """Every name that connects a column: the synonyms (WO-H9), and the header the blank form has with its note."""
+    names = SYNONYMS.get(spec.code, {})
+    if unknown := names.keys() - {c.key for c in spec.columns}:
+        raise ValueError(f"synonyms.yaml: form {spec.code} has no column {', '.join(sorted(unknown))}")
+    return replace(spec, columns=tuple(
+        replace(c, aliases=(c.aliases or (c.header,)) + tuple(names.get(c.key, ())) + (
+            (template_header(c),) if c.note else ())) for c in spec.columns))
+
+
+def template_header(column: Column) -> str:
+    """The column's name in the blank form: * when required, the condition when it is required only sometimes."""
+    return column.header + (" *" if column.required else "") + (f" ({column.note})" if column.note else "")
+
+
+FORMS = {code: with_names(_with_wide(spec)) for code, spec in FORMS.items()}
+
+# Form (3) is read by the CMS's own upload (api/services/upload.py). It is here to look at a file's columns (WO-H9) and
+# to tell a file of another form (WO-H10).
+VISA_SPEC = FormSpec("3", "체류만료일·비자", (
+    Column("student_no", "학번", FORMS["2"].column("student_no").aliases, required=True),
+    Column("visa_type", "비자유형", ("비자유형", "비자", "visa")),
+    Column("expiry_date", "체류만료일", ("체류만료일", "만료일", "expirydate", "expiry"), V.to_date, required=True),
+    Column("issue_date", "발급일", ("발급일", "issuedate"), V.to_date),
+))

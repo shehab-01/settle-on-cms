@@ -20,6 +20,7 @@ from tests.test_ieqas_recalc_db import rich_data
 DIFFERENT_IN_2025 = {  # 차이표 1~3, 5 and the two notices (2, 7)
     ("LANG_EN_SCORE", "TOEFL_IBT"), ("LANG_EN_SCALE_MAX", "TOEFL_IBT"), ("CLAIM_NOTICE", "lang"),
     ("CLAIM_NOTICE", "evidence"), ("LANG_CAP", ""), ("LANG_CAP_COMPLETION_MONTHS", ""), ("ILLEGAL_STAY_ALT", ""),
+    ("LANG_CAP_COMPLETION_SAME_DAY", ""), ("LANG_NEW", ""),  # 개정 8
 }
 DATED = {"DROPOUT_PERIOD", "ILLEGAL_STAY_ESTIMATE", "LANG_ENR_BASIS_DATE", "LANG_NEW_TERMS", "LAW_PERIOD",
          "TUITION_BASIS_DATE", "TUITION_PAY_WINDOW_START", "TUITION_SEMESTERS"}
@@ -58,6 +59,16 @@ def test_2025_differs_from_2026_only_where_the_table_says() -> None:
     assert survey.number("LANG_CAP") == 5  # 차이표 4: the same
 
 
+@pytest.mark.parametrize(("track", "text", "alt"), [
+    ("new", "30% 이상", "Y"), ("monitoring", "40% 이상 (2025 기준 확인 중)", "N"), ("survey", "10% 미만 부실", None)])
+def test_2025_new_student_rate_and_alternative_rate(track, text, alt) -> None:
+    """개정 8 (answer 1): 신규 30, 실태조사 10, 모니터링 unsettled, which is said with the value; 3%·4% 단서 for 신규 only."""
+    rules = seed_ruleset(track=track, school_type="univ4", year=2025)
+    assert rules.get("LANG_NEW").threshold_text == text
+    assert (rules.text("ILLEGAL_STAY_ALT") if alt else rules.find("ILLEGAL_STAY_ALT")) == alt
+    assert "확인 중" not in seed_ruleset(track=track, school_type="univ4", year=2026).get("LANG_NEW").threshold_text
+
+
 def test_dates_move_with_the_year_and_nothing_else() -> None:
     a, b = load_seed_rules(2026), load_seed_rules(2027)
     assert len(a) == len(b) and {r.year for r in b} == {2027}
@@ -76,12 +87,14 @@ def test_dates_move_with_the_year_and_nothing_else() -> None:
 @pytest.mark.parametrize("year", seed_years())
 @pytest.mark.parametrize("track", ["new", "monitoring", "survey"])
 def test_the_same_school_a_year_apart_gets_the_same_values(year, track) -> None:
-    """The sample has none of the 차이표 cases, so every indicator must come out the same."""
+    """The sample has none of the 차이표 cases, so every indicator must come out the same (신입 언어 has another rate
+    in 2025, which the sample passes too)."""
     settings = {k: v for k, v in sample.SETTINGS.items() if k in {f.name for f in dataclasses.fields(CalcContext)}}
 
     def values(y):
         out = calculate(moved(rich_data(), y - 2026), ctx(y, track, **settings))
-        return out.verdict.verdict, {(str(k), s): (v.numerator, v.denominator, v.ratio, v.judgment, v.threshold)
+        return out.verdict.verdict, {(str(k), s): (v.numerator, v.denominator, v.ratio, v.judgment,
+                                      None if k == "lang_new" else v.threshold)
                                      for k, o in out.outcomes.items() if o is not None for s, v in (("b", o.before), ("a", o.after))}
 
     assert values(year) == values(2026)

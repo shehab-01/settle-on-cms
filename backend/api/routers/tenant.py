@@ -228,7 +228,7 @@ async def start_year(body: StartYear, session: AsyncSession = Depends(get_db),
     try:
         if body.year > (await years.overview(session, tenant_id))["current"]:
             after["students"] = await draft.start(session, tenant_id, body.year, body.track, basis)
-            summary = f"새 연도 초안 시작: {body.year} (재학생 {after['students']}명)"
+            summary = f"새 연도 초안 시작: {body.year} (재학·휴학 {after['students']}명)"
         else:
             await years.start(session, tenant_id, body.year, body.track)
             summary = f"지난 연도 입력 시작: {body.year}"
@@ -326,7 +326,7 @@ async def promote_year(year: int, body: CloseYear, session: AsyncSession = Depen
 
 @router.delete("/years/{year}")
 async def delete_draft(year: int, session: AsyncSession = Depends(get_db),
-                       tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
+                       tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_tenant_admin)) -> dict:
     try:
         deleted, backup = await draft.delete(session, tenant_id, year, user)
     except years.YearError as exc:

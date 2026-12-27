@@ -13,32 +13,33 @@ function columnLetter(index: number): string {
   return out;
 }
 
+/** WO-H8 (3): beside the button, and at the top of the screen it opens */
+export const CONNECT_HELP =
+  "엑셀의 어느 열이 세틀온의 어느 항목인지 연결하는 화면입니다. 세틀온 항목마다 파일 열을 하나씩 고릅니다. 자동으로 연결된 것이 틀릴 수 있으니 필수(*) 항목은 꼭 확인하세요. 저장하면 같은 머리글의 파일은 다음에 자동으로 연결됩니다.";
+
 /** "E · 학번 · 202200001" (WO-M1: the column's name and one value). */
 function optionLabel(c: MappingColumn): string {
   return `${columnLetter(c.index)} · ${c.header} · ${c.samples[0] ?? "(비어 있음)"}`;
 }
 
 /**
- * Column-mapping editor (WO-M1): shown when a required column can't be matched by the header aliases, or on demand
- * via "열 매핑 편집". The form's fields are on the left, the file's first rows stay beside them with Excel's column
- * letters, and the column of the chosen field is highlighted. Applying re-runs validation with this mapping.
+ * 열 연결 확인·수정 (WO-M1, H8, H9): shown when a required item has no column, or on demand. The form's items are on the
+ * left, the file's first rows stay beside them with Excel's column letters, and the column of the chosen item is
+ * highlighted. Each item says what looks wrong with its column or recommends one. "저장하고 적용" keeps the connection
+ * for files with the same headers and checks the file again.
  * Tuition files with two semesters per row (From/To) map the To-학기 fields too.
  */
 export function MappingEditor({
+  form,
   block,
   busy,
-  autoSave,
-  saveMapping,
-  onSaveMappingChange,
   onApply,
   onClose,
 }: {
+  /** the form's name, for the title */
+  form: string;
   block: MappingBlock;
   busy: boolean;
-  /** official forms save a mapping fixed by hand on confirm (X-01, TC-21) */
-  autoSave: boolean;
-  saveMapping: boolean;
-  onSaveMappingChange: (v: boolean) => void;
   onApply: (mapping: ColumnMapping) => void;
   onClose: () => void;
 }) {
@@ -56,13 +57,31 @@ export function MappingEditor({
     f.required && !isMapped(f.field) && !(f.field === "semester" && termsChosen);
   const missingRequired = block.fields.filter(isMissing);
 
+  const column = (index: number) => block.columns.find((c) => c.index === index);
+
+  /** What to say under an item: the server's look at the saved choice, and what changed since. */
+  function noteOf(f: MappingField): { text: string; suggest: number | null } | null {
+    const value = draft[f.field] ?? null;
+    const others = value === null ? [] : block.fields.filter((o) => o.field !== f.field && draft[o.field] === value);
+    if (others.length > 0) {
+      return { text: `연결이 맞는지 확인하세요. 같은 열이 ${others.map((o) => o.label).join(", ")} 항목에도 연결되어 있습니다`, suggest: null };
+    }
+    const suggest = f.suggest !== value ? f.suggest : null;
+    if (isMissing(f)) return { text: "필수 항목인데 연결된 열이 없습니다", suggest };
+    if (value !== f.matched) return null;
+    if (f.state === "doubt") return { text: f.message, suggest };
+    return suggest !== null && value === null ? { text: "", suggest } : null;
+  }
+
   function fieldRow(f: MappingField) {
     const value = draft[f.field];
+    const note = noteOf(f);
+    const suggested = note && note.suggest !== null ? column(note.suggest) : undefined;
     return (
-      <label
+      <div
         key={f.field}
         className={cn(
-          "grid grid-cols-[1fr_1.7fr] items-center gap-2 rounded-md px-1.5 py-[3px]",
+          "grid grid-cols-[1fr_auto_1.7fr] items-center gap-x-2 rounded-md px-1.5 py-[3px]",
           active === f.field && "bg-blue-lt",
         )}
       >
@@ -70,7 +89,9 @@ export function MappingEditor({
           {f.label}
           {f.required && <span className="ml-0.5 text-red">*</span>}
         </span>
+        <span className="text-[11px] text-slate-400">→</span>
         <select
+          aria-label={f.label}
           value={value === null || value === undefined ? "" : String(value)}
           onFocus={() => setActive(f.field)}
           onChange={(e) => {
@@ -79,17 +100,35 @@ export function MappingEditor({
           }}
           className={cn(
             "w-full min-w-0 truncate rounded-md border bg-white px-2 py-[5px] text-[11px] font-medium text-slate-700 outline-none transition focus:border-blue",
-            isMissing(f) ? "border-red-300 bg-red-50" : "border-slate-200",
+            isMissing(f) ? "border-red-300 bg-red-50" : note?.text ? "border-orange bg-orange-lt" : "border-slate-200",
           )}
         >
-          <option value="">— 매핑 안 함 —</option>
+          <option value="">— 연결 안 함 —</option>
           {block.columns.map((c) => (
             <option key={c.index} value={String(c.index)}>
               {optionLabel(c)}
             </option>
           ))}
         </select>
-      </label>
+        {note && (
+          <div className="col-start-3 mt-0.5 text-[10.5px] font-semibold leading-[1.5] text-orange">
+            {note.text}
+            {suggested && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActive(f.field);
+                  setDraft((d) => ({ ...d, [f.field]: suggested.index }));
+                }}
+                className={cn("rounded border border-blue-md bg-white px-1.5 text-blue hover:bg-blue-lt", note.text && "ml-1.5")}
+              >
+                추천: {columnLetter(suggested.index)} · {suggested.header}
+                {suggested.samples[0] && ` (${suggested.samples[0]})`}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     );
   }
 
@@ -97,15 +136,20 @@ export function MappingEditor({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="z-[95] flex max-h-[88vh] flex-col gap-3 sm:max-w-[1120px]">
         <DialogHeader>
-          <DialogTitle className="text-[14px] font-bold">열 매핑 편집</DialogTitle>
-          <DialogDescription className="text-[11px] leading-[1.6]">
-            파일의 열을 각 항목에 연결하세요. {block.header_row}행까지 머리글로 인식되었습니다. 항목을 고르면 파일
-            미리보기에서 그 열이 강조됩니다.
-          </DialogDescription>
+          <DialogTitle className="text-[15px] font-bold">열 연결 확인·수정 · {form}</DialogTitle>
+          <DialogDescription className="text-[12.5px] font-medium leading-[1.7] text-slate-700">{CONNECT_HELP}</DialogDescription>
+          <div className="text-[11px] font-medium text-slate-500">
+            {block.header_row}행까지 머리글로 인식되었습니다. 항목을 고르면 파일 미리보기에서 그 열이 강조됩니다.
+          </div>
         </DialogHeader>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:overflow-hidden">
           <div className="min-h-0 md:overflow-y-auto md:pr-1">
+            <div className="mb-1 grid grid-cols-[1fr_auto_1.7fr] gap-x-2 px-1.5 text-[11px] font-bold text-slate-500">
+              <span>세틀온 항목</span>
+              <span>→</span>
+              <span>파일 열</span>
+            </div>
             <div className="flex flex-col gap-[2px]">{mainFields.map(fieldRow)}</div>
             {wideFields.length > 0 && (
               <div className="mt-3 border-t border-slate-100 pt-2">
@@ -124,26 +168,14 @@ export function MappingEditor({
 
         {missingRequired.length > 0 && (
           <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[10.5px] font-semibold text-red-600">
-            필수 항목이 매핑되지 않았습니다: {missingRequired.map((f) => f.label).join(", ")}
+            필수 항목이 연결되지 않았습니다: {missingRequired.map((f) => f.label).join(", ")}
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {autoSave ? (
-            <span className="text-[10.5px] font-semibold text-slate-500">
-              확정하면 이 매핑이 저장되어 같은 형식의 파일에 자동 적용됩니다
-            </span>
-          ) : (
-            <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
-              <input
-                type="checkbox"
-                checked={saveMapping}
-                onChange={(e) => onSaveMappingChange(e.target.checked)}
-                className="h-3 w-3"
-              />
-              이 매핑 저장 (같은 형식 재업로드 시 자동 적용)
-            </label>
-          )}
+          <span className="text-[10.5px] font-semibold text-slate-500">
+            저장하면 같은 머리글의 파일은 다음에 자동으로 연결됩니다
+          </span>
           <div className="flex gap-2">
             <button
               onClick={onClose}
@@ -157,7 +189,7 @@ export function MappingEditor({
               disabled={busy || missingRequired.length > 0}
               className="rounded-lg bg-blue px-3 py-[5px] text-[11px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              매핑 적용 후 재검증
+              {busy ? "저장하는 중…" : "저장하고 적용"}
             </button>
           </div>
         </div>
@@ -186,7 +218,7 @@ function FilePreview({ block, draft, active }: { block: MappingBlock; draft: Col
         <span>파일 미리보기 (처음 {block.preview_rows.length}행)</span>
         {activeField && (
           <span className="text-blue">
-            {activeField.label}: {activeIndex === null ? "매핑 안 함" : `${columnLetter(activeIndex)}열`}
+            {activeField.label}: {activeIndex === null ? "연결 안 함" : `${columnLetter(activeIndex)}열`}
           </span>
         )}
       </div>

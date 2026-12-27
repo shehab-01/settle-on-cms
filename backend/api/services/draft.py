@@ -1,7 +1,7 @@
 """새 평가연도 초안 (WO-Y6–Y10; year management stage 5).
 
 The next 평가연도 begins as a 초안(확인용), also while the current one is still open: :func:`start` makes it with the
-재학생 명단 only. It is worked on like any other year (``years.choose``), its files say 초안, and nothing of it reaches the
+명단 of 재학생 and 휴학생 only. It is worked on like any other year (``years.choose``), its files say 초안, and nothing of it reaches the
 current year. :func:`promote` makes it the current 평가연도 once the 점검 passes and the year before it is closed.
 :func:`delete` removes it after a backup. A school has one 초안 at a time (``uq_tenant_year_draft``).
 """
@@ -21,8 +21,8 @@ from models import RuleConfig, Student, Tenant, TenantBackup, TenantYear
 
 
 async def start(session: AsyncSession, tenant_id, year: int, track: str, basis: dict, user=None) -> int:
-    """새 연도 시작: the 초안 with the track and 기준일 options just chosen and the 재학생 of the current year; no fees,
-    scores, 법령교육 or 소명. Returns the number of students taken over."""
+    """새 연도 시작: the 초안 with the track and 기준일 options just chosen and the 재학생 and 휴학생 of the current
+    year, 학적상태 as it was; no fees, scores, 법령교육 or 소명. Returns the number of students taken over."""
     await years.leave(session, tenant_id)
     rows = list(await session.scalars(select(TenantYear).where(TenantYear.tenant_id == tenant_id)))
     if made := next((r.eval_year for r in rows if r.state == DRAFT), None):

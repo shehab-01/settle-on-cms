@@ -245,12 +245,28 @@ export type MissingRow = {
   indicator_labels: string[];
 };
 
+/** 저장한 항목 (WO-H4): a value typed here that the form's row still holds, as the form writes it */
+export type SavedInput = {
+  id: string;
+  source: MissingSource;
+  field: string;
+  label: string;
+  student_no: string | null;
+  name: string | null;
+  semester: string | null;
+  program_id: string | null;
+  value: string;
+  saved_by: string | null;
+  saved_at: string;
+};
+
 export type MissingAll = {
   count: number;
   by_indicator: Record<string, number>;
   items: MissingRow[];
   /** blank items that hold nothing back: 납부방식 (read as 완납), 복학일 of an early payment (read as 학적변동일) */
   optional: MissingRow[];
+  saved: SavedInput[];
   /** "대상 아님": typed values whose row went away when an upload was undone (kept, not used) */
   hidden: HiddenInput[];
   /** source form → field → label, for the fields 보완 입력 can fill */
@@ -279,6 +295,11 @@ export class SupplementRefused extends Error {
 
 export async function getMissingAll(): Promise<MissingAll> {
   return (await axiosInstance.get<MissingAll>("/ieqas/missing")).data;
+}
+
+/** "선택으로 되돌리기" (WO-H4): the row's own value counts again. */
+export async function revertSupplement(id: string): Promise<MissingAll & { updated: number; ieqas: IeqasRecalc }> {
+  return (await axiosInstance.delete(`/ieqas/supplement/${id}`)).data;
 }
 
 export async function postSupplement(items: SupplementItem[]): Promise<MissingAll & { updated: number; ieqas: IeqasRecalc }> {
