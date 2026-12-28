@@ -659,6 +659,7 @@ function SummaryBar({
   onConnect: () => void;
 }) {
   const checks = result.mapping.checks;
+  const required = result.mapping.fields.filter((f) => f.required && f.state && f.state !== "ok" && f.state !== "none").length;
   const toggle = (f: Filter) => onFilter(filter === f ? "all" : f);
   const stats: [Exclude<Filter, "all" | "정상" | "소명자">, number, "red" | "amber" | "orange" | "slate"][] = [
     ["오류", result.error, "red"],
@@ -702,7 +703,11 @@ function SummaryBar({
           )}
         >
           열 연결 확인·수정
-          {checks > 0 && <span className="rounded bg-white px-1.5 py-[1px] text-[11.5px] text-orange">확인 필요 {checks}</span>}
+          {checks > 0 && (
+            <span className="rounded bg-white px-1.5 py-[1px] text-[11.5px] text-orange">
+              확인 필요 {checks} (필수 {required} · 선택 {checks - required})
+            </span>
+          )}
         </button>
         <HelpPopup title="열 연결 확인·수정" summary={CONNECT_HELP} />
       </div>

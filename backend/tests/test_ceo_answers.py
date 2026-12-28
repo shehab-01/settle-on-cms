@@ -1,5 +1,4 @@
-"""The CEO's answers of 2026-12-24 in the pure core (decision #135): 납부방식 미확인 and 복학일 as items that hold nothing
-back, the 불법체류율 alternate per track, and the 어학연수 수료일 of 신입 소명 ⑤."""
+"""The CEO's answers of 2026-12-24 in the pure core (decision #135): 복학일 as an item that holds nothing back, the 불법체류율 alternate per track, and the 어학연수 수료일 of 신입 소명 ⑤."""
 
 from __future__ import annotations
 
@@ -22,11 +21,26 @@ def row(rec, **student_kw):
     return classify_records([rec], roster(student("a", **student_kw)), ctx())[0]
 
 
-def test_blank_payment_method_counts_as_paid_in_full_and_is_listed() -> None:
+def test_blank_payment_method_counts_as_paid_in_full_but_is_missing() -> None:
+    """Revision 9 (2026-12-28): the value is the same, the judgment waits."""
     blank, full = row(pay(None)), row(pay())
-    assert blank.included_before and blank.optional == ["payment_method"] and not blank.missing
-    assert replace(blank, optional=[]) == full and full.optional == []
-    assert row(pay(None, refunded=True)).optional == []  # out anyway
+    assert blank.included_before and blank.missing == ["payment_method"] and not blank.optional
+    assert replace(blank, missing=[]) == full and full.missing == []
+    assert row(pay(None, refunded=True)).missing == []  # out anyway
+
+
+@pytest.mark.parametrize(("confirmed", "settled", "counted", "missing"), [
+    (True, True, 1_000_000, []),
+    (None, True, 0, ["scholarship_confirmed"]),
+    (True, None, 0, ["scholarship_settled"]),
+    (None, None, 0, ["scholarship_confirmed", "scholarship_settled"]),
+    (False, True, 0, []),
+])
+def test_a_scholarship_counts_only_when_both_marks_are_there(confirmed, settled, counted, missing) -> None:
+    r = row(pay(scholarship_amount=1_000_000, scholarship_type="교내", scholarship_paid_date=date(2025, 9, 1),
+                scholarship_confirmed=confirmed, scholarship_settled=settled))
+    assert r.included_before and (r.counted_scholarship, r.missing) == (counted, missing)
+    assert any("잠정" in w for w in r.warnings) == bool(missing)
 
 
 def test_return_date_is_asked_only_for_an_early_payment() -> None:

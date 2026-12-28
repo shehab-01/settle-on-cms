@@ -6,7 +6,7 @@ from datetime import date
 
 from ieqas.uploads.connect import better_form, review, to_check
 from ieqas.uploads.forms import FORMS, VISA_SPEC, template_header
-from ieqas.uploads.reader import locate_in, map_headers
+from ieqas.uploads.reader import locate_in, map_headers, missing_required
 
 LANGUAGE = ["학번", "성명", "자격증명", "급수", "취득점수", "취득일"]
 ROWS = [["S1", "가", "TOPIK", "3급", 130, date(2025, 5, 1)], ["S2", "나", "IELTS", None, 5.5, date(2025, 6, 1)]]
@@ -63,3 +63,11 @@ def test_a_column_of_no_is_a_good_yes_no_column() -> None:
     headers = ["학번", "학기", "등록금 고지액", "환불여부"]
     links = review(FORMS["6"], headers, [["S1", "2025-2", 1, "N"], ["S2", "2025-2", 1, "N"]], map_headers(headers, FORMS["6"])[0])
     assert links["refunded"].state == "ok" and to_check(links) == 0
+
+
+def test_the_student_list_of_the_honam_file_connects_by_name() -> None:
+    """The CEO's test file of 2026-12-28: only 입학유형 is left to choose by hand."""
+    headers = ["학과(부)", "학번", "성명", "입학구분", "학적구분", "변동일", "이중언어트랙", "과정구분", "입학학기"]
+    mapping, _ = map_headers(headers, FORMS["1"])
+    assert (mapping["department"], mapping["enrollment_status"], mapping["status_changed_on"]) == (0, 4, 5)
+    assert missing_required(FORMS["1"], mapping) == ["입학유형"]

@@ -129,8 +129,8 @@ def test_form6_unknown_student_blocks_and_error_rows_download(run_db) -> None:
         content = book(["학번", "학기", "등록금 고지액", "납부일자"], [["S1", "2025년도 2학기", 4000000, "2025-08-25"],
                                                             ["S9", "2025년도 2학기", 4000000, "2025-08-25"]])
         a = await analyze(session, tenant, "tuition", content)
-        assert [r.result for r in a.rows] == ["미입력", "오류"]  # no 환불여부 column (WO-18)
-        assert a.rows[0].missing == ["refunded"]
+        assert [r.result for r in a.rows] == ["미입력", "오류"]  # no 납부방식, 환불여부 column (WO-18)
+        assert sorted(a.rows[0].missing) == ["payment_method", "refunded"]
         assert "양식 1)에 없는 학번: S9" in a.rows[1].parsed.errors[0]
         body_ = up.analysis_body(a)
         assert (body_["total"], body_["valid"], body_["error"], body_["can_confirm"]) == (2, 1, 1, False)
@@ -158,8 +158,8 @@ def test_form6_replaces_and_stores_semester_rows(run_db) -> None:
         a = await analyze(session, tenant, "tuition", content)
         assert a.preview == {"insert": 2, "update": 0, "delete": 1}
         assert [r.result for r in a.rows] == ["미입력", "집계 제외"]
-        assert a.rows[0].missing == ["scholarship_confirmed"]  # 지급확정 column absent (WO-18)
-        assert a.rows[0].parsed.warnings == ["장학금 입금일자 누락"]  # counted, with a warning
+        assert a.rows[0].missing == ["payment_method", "scholarship_confirmed"]  # columns absent (WO-18)
+        assert a.rows[0].parsed.warnings == ["장학금 지급확정 미입력: 장학금을 집계에서 뺌 (잠정)"]  # revision 9
         assert a.rows[1].reasons == ["환불"]
         await up.commit(session, tenant, a, uploader="담당자")
         rows = (await session.scalars(select(TuitionRecord).where(TuitionRecord.tenant_id == tenant.id)
@@ -215,9 +215,9 @@ def test_tuition_aggregate_needs_a_reason(run_db) -> None:
     async def body(session):
         tenant = await make_school(session)
         await add_students(session, tenant, "S1", "S2")
-        content = book(["학번", "학기", "등록금 고지액", "납부일자", "장학금 수혜액", "장학금 구분"], [
-            ["S1", "2025년도 2학기", 4000400, "2025-08-25", 1000000, "성적우수"],
-            ["S2", "2025년도 2학기", 4000000, "2025-08-25", 500000, "교외"],
+        content = book(["학번", "학기", "등록금 고지액", "납부일자", "장학금 수혜액", "장학금 구분", "장학금 지급확정", "결산서 반영"], [
+            ["S1", "2025년도 2학기", 4000400, "2025-08-25", 1000000, "성적우수", "Y", "Y"],
+            ["S2", "2025년도 2학기", 4000000, "2025-08-25", 500000, "교외", "Y", "Y"],
         ])
         a = await analyze(session, tenant, "tuition", content, aggregate={"b": 2, "c": 8000, "d": 1500})
         items = {i["key"]: i for i in a.aggregate["items"]}
@@ -421,8 +421,8 @@ def test_api(run_db) -> None:
                 assert template.status_code == 200 and template.content[:2] == b"PK"
                 assert (await client.get("/uploads/visa/template")).status_code == 404
 
-                file = {"file": ("등록금.xlsx", book(["학번", "학기", "등록금 고지액", "납부일자", "환불여부"],
-                                                     [["S1", "2025년도 2학기", 4000000, "2025-08-25", "N"]]))}
+                file = {"file": ("등록금.xlsx", book(["학번", "학기", "등록금 고지액", "납부일자", "환불여부", "납부방식"],
+                                                     [["S1", "2025년도 2학기", 4000000, "2025-08-25", "N", "완납"]]))}
                 checked = (await client.post("/uploads/tuition/validate", files=file,
                                              data={"aggregate": '{"b": 1}'})).json()
                 assert (checked["valid"], checked["can_confirm"], checked["rows"][0]["result"]) == (1, True, "정상")

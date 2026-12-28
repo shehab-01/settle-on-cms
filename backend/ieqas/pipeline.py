@@ -118,7 +118,7 @@ def missing_list(data: TenantData, calc: Calculation, ctx: CalcContext) -> list[
 
 
 def optional_list(data: TenantData, calc: Calculation) -> list[dict]:
-    """Blank items that hold nothing back because they are read one way (납부방식 = 완납, 복학일 = 학적변동일): shown on
+    """Blank items that hold nothing back because they are read one way (복학일 = 학적변동일): shown on
     보완 입력 so the school can correct them."""
     tuition = calc.outcomes.get(Indicator.TUITION)
     out = []

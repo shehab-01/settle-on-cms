@@ -264,7 +264,7 @@ export type MissingAll = {
   count: number;
   by_indicator: Record<string, number>;
   items: MissingRow[];
-  /** blank items that hold nothing back: 납부방식 (read as 완납), 복학일 of an early payment (read as 학적변동일) */
+  /** blank items that hold nothing back: 복학일 of an early payment (read as 학적변동일) */
   optional: MissingRow[];
   saved: SavedInput[];
   /** "대상 아님": typed values whose row went away when an upload was undone (kept, not used) */

@@ -5,7 +5,8 @@
 #   form number → column key (as in forms.py) → names
 "1":
   student_no: ["student_id(학번)", student_id, studentid]
-  enrollment_status: [재학상태]
+  enrollment_status: [재학상태, 학적구분]  # 학적구분, 학과(부): 호남대형 학생명단
+  department: ["학과(부)"]
   program_level: [학위과정]
   name_en: ["성명(영문)"]
 "2":

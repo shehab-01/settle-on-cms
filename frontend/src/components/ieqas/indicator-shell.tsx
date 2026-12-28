@@ -90,6 +90,7 @@ export function MissingNotice({ detail }: { detail: IndicatorDetail }) {
         <>
           미입력 {missing.count}건{fields && ` (${fields})`}이 남아 판정을 확정하지 않았습니다. 값을 채우면 다시
           계산됩니다.
+          {!!missing.defaulted && <> 빈칸 {missing.defaulted}건이 기본값으로 처리됨.</>}
         </>
       ) : (
         <>{message ?? "필요한 자료가 입력되지 않았습니다."}</>

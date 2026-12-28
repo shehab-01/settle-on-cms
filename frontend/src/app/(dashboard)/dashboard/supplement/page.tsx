@@ -376,7 +376,7 @@ export default function SupplementPage() {
       {data && (
         <SectionCard className="mb-4">
           <div className={cn("text-[15px] font-bold", data.count > 0 ? "text-orange" : "text-slate-800")}>{leftText(data)}</div>
-          <div className="mt-1 text-[11.5px] font-medium text-slate-500">납부방식·복학일은 비워 두어도 지표는 확정됩니다.</div>
+          <div className="mt-1 text-[11.5px] font-medium text-slate-500">복학일은 비워 두어도 지표는 확정됩니다.</div>
         </SectionCard>
       )}
       {data && data.hidden.length > 0 && (
@@ -444,8 +444,8 @@ export default function SupplementPage() {
               >
                 {isOptional && (
                   <Notice tone="info" className="mb-3 mt-0">
-                    비워 두어도 지표는 확정됩니다. 납부방식이 비어 있으면 완납으로, 복학일이 비어 있으면 양식 1의 학적변동일로 봅니다. 분할·일부
-                    납부한 학생과, 기준학기보다 먼저 납부하고 복학한 학생만 입력하세요.
+                    비워 두어도 지표는 확정됩니다. 복학일이 비어 있으면 양식 1의 학적변동일로 봅니다. 기준학기보다 먼저 납부하고 복학한
+                    학생만 입력하세요.
                   </Notice>
                 )}
                 <div className="mb-3">

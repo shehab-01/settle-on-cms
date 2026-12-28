@@ -48,9 +48,9 @@ def test_each_blank_cell_is_said_and_changes_nothing(run_db) -> None:
             [*tuition("A1", "완납", refunded=None), 1_000_000, "교내", None, None], [*tuition("B1", "완납"), 1_000_000, None, None, None]]))
         assert not a.blockers
         text = " / ".join(a.replace["notices"])
-        for part in ("환불여부 미입력 1건: 비어 있어 환불 없음으로 봅니다", "장학금 구분 미입력 1건: 비어 있어 반영하지 않는 장학금으로 봅니다",
-                     "지급확정 미입력 1건: 비어 있어 지급 확정으로 봅니다", "결산서 반영 미입력 1건: 비어 있어 결산서 반영으로 봅니다",
-                     "확정 불가"):
+        for part in ("환불여부 미입력 1건: 비어 있어 환불 없음으로 봅니다", "장학금 구분 미입력 1건: 비어 있어 장학금을 집계에서 뺍니다",
+                     "지급확정 미입력 1건: 비어 있어 장학금을 집계에서 뺍니다", "결산서 반영 미입력 1건: 비어 있어 장학금을 집계에서 뺍니다",
+                     "빈칸 4건이 기본값으로 처리됨", "확정 불가"):
             assert part in text, text
         assert "납부방식" not in text and not a.replace["needs_ack"]
         await up.commit(session, tenant, a, uploader="t", acknowledged=True)
@@ -80,7 +80,7 @@ def test_saved_items_are_shown_changed_and_put_back(run_db) -> None:
 
             r = await client.delete(f"/ieqas/supplement/{saved['A1']['id']}")
             assert r.status_code == 200 and [s["student_no"] for s in r.json()["saved"]] == ["B1"]
-            assert [i["student_no"] for i in r.json()["optional"]] == ["A1"]
+            assert [i["student_no"] for i in r.json()["items"]] == ["A1"]
             assert await value(session, tenant, "payment_method") is None
             assert (await client.delete(f"/ieqas/supplement/{saved['A1']['id']}")).status_code == 404
 
@@ -102,7 +102,7 @@ def test_an_upload_takes_the_saved_items_and_its_undo_brings_them_back(run_db) -
         assert "보완 입력값 1건이 지워집니다" in a.replace["warnings"]
         out = await up.commit(session, tenant, a, uploader="t", acknowledged=True)
         after = await supplement.missing(session, tenant)
-        assert after["saved"] == [] and [i["student_no"] for i in after["optional"]] == ["A1"]  # "선택" again (T7)
+        assert after["saved"] == [] and [i["student_no"] for i in after["items"]] == ["A1"]  # "선택" again (T7)
         assert await session.scalar(select(SupplementInput.id).where(SupplementInput.tenant_id == tenant.id)) is None
 
         await ieqas_undo.undo(session, tenant, UUID(out["batch_id"]))

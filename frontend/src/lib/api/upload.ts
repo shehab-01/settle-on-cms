@@ -190,7 +190,7 @@ export type ReplaceNotice = {
   summary: string;
   warnings: string[];
   needs_ack: boolean;
-  /** shown before 확정, no checkbox: 납부방식 미입력 N건 */
+  /** shown before 확정, no checkbox: 빈칸 N건이 기본값으로 처리됨 */
   notices?: string[];
   same_as: { datetime: string; uploader: string } | null;
   /** wireframe 14: 현재 적용 중 / 새 파일 */

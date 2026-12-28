@@ -71,7 +71,7 @@ async def missing(session: AsyncSession, tenant: Tenant) -> dict:
         for key in item["indicators"]:
             counts[key] = counts.get(key, 0) + 1
     return {"count": len(items), "by_indicator": counts, "items": items,
-            "optional": optional_list(data, calc),  # hold nothing back: read as 완납 / 학적변동일 until corrected
+            "optional": optional_list(data, calc),  # hold nothing back: 복학일, read as 학적변동일 until corrected
             "saved": await saved(session, tenant),
             "hidden": [{**h, "label": FIELD_LABELS.get(h["field"], h["field"]),
                         "value": form_text(h["source"], h["field"], h["value"])}

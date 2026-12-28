@@ -59,19 +59,19 @@ def test_unknown_payment_method_is_warned_listed_and_fillable(run_db) -> None:
         tenant = await school(session)
         a = await analyze(session, tenant, "tuition", book(HEADERS, [
             tuition("A1"), tuition("B1", None, refunded="Y")]))  # B1 is not counted, so it is not asked about
-        assert a.replace["payment_unknown"] == 1
-        assert [n[:11] for n in a.replace["notices"]] == ["납부방식 미입력 1건"]
+        assert a.replace["notices"][:2] == ["빈칸 1건이 기본값으로 처리됨",
+                                            "납부방식 미입력 1건: 비어 있어 완납으로 보고 계산합니다"]
         assert not a.replace["needs_ack"]  # shown only: no checkbox
 
         assert await value(session, tenant, "payment_method") is None
         out = await supplement.missing(session, tenant)
-        assert out["count"] == 0 and [(i["student_no"], i["field"], i["label"]) for i in out["optional"]] == [
-            ("A1", "payment_method", "납부방식")]
+        assert out["optional"] == [] and [(i["student_no"], i["field"], i["label"]) for i in out["items"]] == [
+            ("A1", "payment_method", "납부방식")]  # holds the judgment back (revision 9)
         with pytest.raises(supplement.SupplementError):
             await supplement.apply(session, tenant, [fill("payment_method", "할부")])
         await supplement.apply(session, tenant, [fill("payment_method", "일부")])
         assert await value(session, tenant, "payment_method") == "일부"
-        assert (await supplement.missing(session, tenant))["optional"] == []
+        assert (await supplement.missing(session, tenant))["count"] == 0
 
     run_db(body)
 

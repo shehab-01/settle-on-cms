@@ -49,6 +49,11 @@ FIELD_LABELS = {
     "semester": "내국인 집계 (학기)",
 }
 
+# Form (6) blanks the calculation reads one way until they are filled in: 완납, 환불 없음, and not counted for the
+# three 장학금 items (revision 9). The screens say "빈칸 N건이 기본값으로 처리됨".
+READ_BY_DEFAULT = frozenset({"payment_method", "refunded", "scholarship_type", "scholarship_confirmed",
+                             "scholarship_settled"})
+
 
 @dataclass(frozen=True)
 class MissingItem:
@@ -145,6 +150,7 @@ def summary(items: list[MissingItem]) -> dict:
     counts = Counter((i.source, i.field) for i in items)
     return {
         "count": len(items),
+        "defaulted": sum(i.source == FORM_TUITION and i.field in READ_BY_DEFAULT for i in items),
         "fields": [{"source": src, "field": f, "label": FIELD_LABELS.get(f, f), "count": n}
                    for (src, f), n in sorted(counts.items())],
         "items": [i.as_dict() for i in items[:MISSING_ITEMS_KEPT]],

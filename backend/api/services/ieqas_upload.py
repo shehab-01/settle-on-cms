@@ -251,7 +251,7 @@ class RowCheck:
     billed: int = 0  # tuition: 고지액 and the scholarship the classifier counted (won)
     scholarship: int = 0
     missing: list[str] = field(default_factory=list)  # 미입력 items (WO-18): fill in after confirming
-    optional: list[str] = field(default_factory=list)  # blank items read one way, e.g. 납부방식 = 완납
+    optional: list[str] = field(default_factory=list)  # blank items that hold nothing back (복학일)
 
     @property
     def values(self) -> dict:
@@ -611,11 +611,8 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
     if r.get("claim_reasons"):
         warnings.append(f"지금 입력된 소명 사유·메모 {r['claim_reasons']}건이 지워지고 이 파일의 비고 내용으로 바뀝니다 "
                         "(증빙 파일은 유지)")
-    r["payment_unknown"] = sum(1 for row in a.rows if "payment_method" in row.optional)
     # shown only: nothing is lost by confirming, so it needs no checkbox
-    r["notices"] = [f"납부방식 미입력 {r['payment_unknown']}건: 비어 있어 완납으로 보고 계산합니다. "
-                    "분할·일부 납부는 확정 후 보완 입력에서 고치세요"] if r["payment_unknown"] else []
-    r["notices"] += _blank_notices(a)
+    r["notices"] = _blank_notices(a)
     r["supplements"] = await _replaced_supplements(session, tenant, a)
     if r["supplements"]:
         warnings.append(f"보완 입력값 {r['supplements']}건이 지워집니다")
@@ -636,16 +633,18 @@ async def _replace_notice(session: AsyncSession, tenant: Tenant, a: Analysis) ->
     r["warnings"], r["needs_ack"] = warnings, bool(warnings)
 
 
-# WO-H2: how a blank 환불여부, 장학금 구분, 지급확정 or 결산서 반영 is read now (ieqas/calc/tuition.py), until 기획 sets a rule
-BLANK_READ_AS = {"refunded": ("환불여부", "환불 없음"), "scholarship_type": ("장학금 구분", "반영하지 않는 장학금"),
-                 "scholarship_confirmed": ("지급확정", "지급 확정"), "scholarship_settled": ("결산서 반영", "결산서 반영")}
+# WO-H2, revision 9: how the calculation reads each blank (ieqas/calc/tuition.py) until it is filled in
+BLANK_READ_AS = {"payment_method": ("납부방식", "완납으로 보고 계산합니다"), "refunded": ("환불여부", "환불 없음으로 봅니다"),
+                 "scholarship_type": ("장학금 구분", "장학금을 집계에서 뺍니다"),
+                 "scholarship_confirmed": ("지급확정", "장학금을 집계에서 뺍니다"),
+                 "scholarship_settled": ("결산서 반영", "장학금을 집계에서 뺍니다")}
 
 
 def _blank_notices(a: Analysis) -> list[str]:
     counts = {key: sum(1 for r in a.rows if key in r.missing) for key in BLANK_READ_AS}
-    out = [f"{label} 미입력 {counts[key]}건: 비어 있어 {read_as}으로 봅니다"
+    out = [f"{label} 미입력 {counts[key]}건: 비어 있어 {read_as}"
            for key, (label, read_as) in BLANK_READ_AS.items() if counts[key]]
-    return [*out, "위 빈칸은 확정 후 보완 입력에서 채울 수 있습니다. 채울 때까지 등록금 부담률 판정은 \"확정 불가\"입니다"] if out else []
+    return [f"빈칸 {sum(counts.values())}건이 기본값으로 처리됨", *out, "위 빈칸은 확정 후 보완 입력에서 채울 수 있습니다. 채울 때까지 등록금 부담률 판정은 \"확정 불가\"입니다"] if out else []
 
 
 def _keyed(tenant: Tenant, a: Analysis) -> dict[tuple, dict]:

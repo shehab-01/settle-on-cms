@@ -9,12 +9,12 @@ Rows marked 소명자 are kept out of 소명 전 and added in 소명 후 (the �
 rule_configs TUITION_CLAIM_WAIVES lists (WO-V11), not data errors or the population).
 
 WO-19 (T-14~T-18): a refund (even partial), or 휴학·자퇴·제적 in the semester by the student's 학적, excludes the
-row; so does a 복학 student whose payment was made before the semester's payment window. Only scholarships not
-marked 지급 미확정 or 결산서 미반영 count. A scholarship above the 고지액 is kept as entered and warned about.
+row; so does a 복학 student whose payment was made before the semester's payment window. Only scholarships marked
+지급확정 and 결산서 반영 count (blank = not counted, revision 9). A scholarship above the 고지액 is kept as entered and warned about.
 The roster is listed by semester (25-2 → 26-1), then by row.
 
-WO-18 (X-03): a row that would count but has a required item blank (고지액, 환불여부, 장학금 구분·지급확정·
-결산서 반영, or the student's 과정구분 / 학적변동일) is 미입력, and so is a semester missing from form (10); the
+WO-18 (X-03): a row that would count but has a required item blank (고지액, 납부방식, 환불여부, 장학금 구분·
+지급확정·결산서 반영, or the student's 과정구분 / 학적변동일) is 미입력, and so is a semester missing from form (10); the
 indicator is then 확정 불가 (``ieqas.calc.missing``). 복학일 not given in form (6) is taken from form (1): a
 student now 재학 with a 학적변동일 came back (복학) on that day.
 """
@@ -176,6 +176,8 @@ def classify_records(
             status = status_on(student, end)
             if status in NOT_COMPLETED:
                 exclude(f"{NOT_COMPLETED[status]} (학적: 해당 학기 미이수)", WAIVE_LEAVE)
+        if rec.payment_method is None:
+            gaps.append("payment_method")  # counted as 완납, but 분할 would need the last payment by the basis date
         if rec.payment_method == PAYMENT_PARTIAL:
             exclude("일부 납부", WAIVE_PARTIAL)
         elif rec.paid_date is None or (cutoff is not None and rec.paid_date > cutoff):
@@ -198,11 +200,15 @@ def classify_records(
             if rec.scholarship_type is None:
                 gaps.append("scholarship_type")
             elif rec.scholarship_type in accepted:
-                gaps += [k for k in ("scholarship_confirmed", "scholarship_settled") if getattr(rec, k) is None]
+                unknown = [k for k in ("scholarship_confirmed", "scholarship_settled") if getattr(rec, k) is None]
+                gaps += unknown
             if rec.scholarship_type in accepted and rec.scholarship_confirmed is False:
                 warnings.append("지급 미확정 장학금 제외")
             elif rec.scholarship_type in accepted and rec.scholarship_settled is False:
                 warnings.append("결산서 미반영 장학금 제외")
+            elif rec.scholarship_type in accepted and unknown:
+                labels = "·".join(gaps_mod.FIELD_LABELS[k] for k in unknown)
+                warnings.append(f"{labels} 미입력: 장학금을 집계에서 뺌 (잠정)")
             elif rec.scholarship_type in accepted:
                 counted_scholarship = amount
                 if rec.scholarship_paid_date is None:
@@ -219,9 +225,8 @@ def classify_records(
 
         waived = rec.is_claim and not locked
         would_count = not hard and (not soft or waived)
-        # 납부방식 blank = 완납 (CEO, 2026-12-24). 복학일 blank = form (1)'s 학적변동일; it matters only when paid early.
-        optional = (["payment_method"] if rec.payment_method is None and would_count else []) + (
-            ["returned_on"] if ask_return else [])
+        # 복학일 blank = form (1)'s 학적변동일; it matters only when paid early.
+        optional = ["returned_on"] if ask_return else []
         hard += gap_reasons
         eligible = not hard and not soft
         countable = eligible or (waived and not hard)
