@@ -91,6 +91,7 @@ NOT_OF_A_YEAR = (
     "/visa/", "/operations/", "/evidence/", "/history/", "/home/", "/users",  # 비자, 상담·민원, 관리대장, 일정, 사용자
     "/students/{sno}/visa",
     "/ieqas/template-check",
+    "/ieqas/reports",  # a report changes nothing, and the final one is made after the 마감 (WO-29)
     "/ieqas/form-check",  # itself: 대학 검토 값 저장
     "/indicators/history/import",  # itself: the years are in the file
     "/tenant/config",  # itself: the current 평가연도 can still be changed

@@ -503,6 +503,11 @@ export default function ClaimsPage() {
               &ldquo;{NEEDS_EVIDENCE}&rdquo;로 표시된 소명도 소명 후 값에 반영됩니다. 제출 전에 증빙을 첨부하세요.
             </div>
           )}
+          {active !== "lang_new" && ( // the 보고서 has no 소명 내용 line for 신입
+            <div className="mb-2 text-[11px] font-semibold text-slate-600">
+              {kind === "row" ? "메모에" : "기타 사유에"} 적은 내용은 보고서의 소명 내용에 그대로 나옵니다. 이름·학번 같은 개인정보는 적지 마세요.
+            </div>
+          )}
           {kind === "row" && (
             <div className="mb-2 text-[11px] font-medium text-slate-500">
               {active === "tuition"

@@ -57,6 +57,8 @@ class Tenant(Base, TimestampMixin):
     )  # new | monitoring | survey
     # 시·도; 수도권 is decided by rule REGION_CAPITAL. NULL → legacy `region` (decision #50).
     sido: Mapped[str | None] = mapped_column(String(20))
+    # 본교/분교 on the cover of the 보고서 (WO-23)
+    campus: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'main'"))
     # U-12: a school running 4년제 and 전문대 together uses the 4년제 form and rules.
     integrated_with_college: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
@@ -107,6 +109,7 @@ class Tenant(Base, TimestampMixin):
             "new_student_count >= 0", name="ck_tenants_new_student_nonneg"
         ),
         CheckConstraint("track IN ('new','monitoring','survey')", name="ck_tenants_track"),
+        CheckConstraint("campus IN ('main','branch')", name="ck_tenants_campus"),
         CheckConstraint(
             "tuition_basis_option IN ('option1','option2')", name="ck_tenants_tuition_basis"
         ),

@@ -89,7 +89,7 @@ export function CheckList({
 
 const linkClass = "text-[11.5px] font-semibold text-blue hover:underline";
 
-function CheckRow({ item, extra }: { item: YearCheckItem; extra?: React.ReactNode }) {
+export function CheckRow({ item, extra }: { item: YearCheckItem; extra?: React.ReactNode }) {
   const left = item.count > 0;
   const parts = item.parts.length > 1 ? item.parts : [];
   return (

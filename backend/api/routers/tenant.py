@@ -51,6 +51,7 @@ CERT_STATUSES = {"CERTIFIED", "NOT_CERTIFIED"}
 REGIONS = {"METRO", "NON_METRO"}
 TRACKS = {"new", "monitoring", "survey"}
 BASIS_OPTIONS = {"option1", "option2"}
+CAMPUSES = {"main", "branch"}  # 본교, 분교
 TEPS_BASES = {"form_326", "table_202"}
 SIDO = (
     "서울특별시", "부산광역시", "대구광역시", "인천광역시", "광주광역시", "대전광역시", "울산광역시", "세종특별자치시",
@@ -59,12 +60,12 @@ SIDO = (
 )
 CAPITAL_SIDO = {"서울특별시", "인천광역시", "경기도"}  # only when the year has no REGION_CAPITAL rule
 V23_CHOICES = {"track": TRACKS, "tuition_basis_option": BASIS_OPTIONS, "law_basis_option": BASIS_OPTIONS,
-               "new_teps_basis": TEPS_BASES, "sido": set(SIDO)}
+               "new_teps_basis": TEPS_BASES, "sido": set(SIDO), "campus": CAMPUSES}
 V23_COUNTS = ("enrolled_foreign_count", "total_foreign_count", "new_foreign_override_degree",
               "new_foreign_override_grad", "illegal_stay_count_official")
 V23_FIELDS = (*V23_CHOICES, "law_exclude_leavers", *V23_COUNTS, "video30_rule_exists", "video30_rule_text")
 V23_CLEARABLE = (*V23_COUNTS, "video30_rule_exists", "video30_rule_text")
-SHARED = ("name", "school_type", "sido", "region")  # the school's own, the same for every year
+SHARED = ("name", "school_type", "campus", "sido", "region")  # the school's own, the same for every year
 AUDITED = ("name", "school_type", "certification_status", "region", "enrollment_count", "domestic_avg_net_tuition",
            "new_student_count", "eval_year", *V23_FIELDS)
 
@@ -84,6 +85,7 @@ class TenantConfig(BaseModel):
     student_count: int = 0  # uploaded roster size (for the "채우기" hint; not the denominator)
     # IEQAS v2.3
     track: str = "monitoring"
+    campus: str = "main"
     sido: str | None = None
     is_capital: bool = False
     tuition_basis_option: str = "option1"
@@ -110,6 +112,7 @@ class TenantConfigUpdate(BaseModel):
     new_student_count: int | None = None
     eval_year: int | None = None
     track: str | None = None
+    campus: str | None = None
     sido: str | None = None
     tuition_basis_option: str | None = None
     law_basis_option: str | None = None
@@ -364,7 +367,7 @@ async def put_config(
         if body.eval_year is not None and body.eval_year != tenant.eval_year:
             raise HTTPException(status_code=409, detail="현재 평가연도를 바꾸려면 먼저 화면의 평가연도를 현재 연도로 되돌리세요")
         if any(getattr(body, f) is not None and getattr(body, f) != before[f] for f in SHARED):
-            raise HTTPException(status_code=409, detail="학교명·학교유형·소재지는 모든 연도에 함께 쓰입니다. "
+            raise HTTPException(status_code=409, detail="학교명·학교유형·본교/분교·소재지는 모든 연도에 함께 쓰입니다. "
                                                         "화면의 평가연도를 현재 연도로 되돌린 뒤 바꾸세요")
     year = body.eval_year if body.eval_year is not None else tenant.eval_year
     if _changes(body, before) and await years.is_closed(session, tenant_id, year):

@@ -45,7 +45,7 @@ YEAR_NUMBERS = (
     "new_foreign_override_degree", "new_foreign_override_grad", "illegal_stay_count_official", "video30_rule_exists",
     "video30_rule_text",
 )
-SCHOOL_PROFILE = ("name", "school_type", "sido", "region", "course_type")  # the school's own; a closed year keeps them
+SCHOOL_PROFILE = ("name", "school_type", "campus", "sido", "region", "course_type")  # the school's own; a closed year keeps them
 DRAFT = "draft"  # tenant_years.state
 VIEW = "year_view"  # session.info key: the YearView of the year this session works on
 

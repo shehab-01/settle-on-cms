@@ -1,0 +1,451 @@
+# 모니터링 보고서 (WO-24). Made from the sample the CEO confirmed (모니터링_보고서_양식_목차_본문 1-5.docx); the sample comes first.
+#
+#   ${이름}   a rule of the 평가연도 (`rules` below), ${formula.…} the 산식 (rule REPORT_FORMULA), ${year} ${last_year}
+#   value     a number of the indicator screen; a cell without one stays empty
+#   claims    the 소명 내용 sentence of an indicator       input  a text typed on the 보고서 만들기 card
+#   repeat    first/next: one row per 교육프로그램, at least these two
+#   gap       an empty line of that height (DXA). style, line, … as in format.yaml; `lines` = 위 왼쪽 아래 오른쪽
+track: monitoring
+rules:
+  dropout_univ: {indicator: DROPOUT, schools: [univ4, grad_univ]}
+  dropout_college: {indicator: DROPOUT, schools: [college]}
+  tuition: {indicator: TUITION}
+  law: {indicator: LAW_EDU}
+  lang_new: {indicator: LANG_NEW}
+  lang_enrolled: {indicator: LANG_ENR}
+  # 표 머리글의 인정 점수
+  topik_new: {indicator: LANG_NEW_TOPIK_MIN, schools: [univ4, grad_univ], variant: general}
+  topik_new_low: {indicator: LANG_NEW_TOPIK_MIN, variant: arts}  # 전문대학 및 예체능계열
+  topik_enrolled: {indicator: LANG_ENR_TOPIK_MIN, schools: [univ4, grad_univ], variant: general}
+  topik_enrolled_low: {indicator: LANG_ENR_TOPIK_MIN, variant: arts}
+  toefl: {indicator: LANG_EN_SCORE, variant: TOEFL_PBT, number_only: true}
+  ibt: {indicator: LANG_EN_SCORE, variant: TOEFL_IBT, param: [new_scale, old_scale], number_only: true}  # the first the year has
+law:  # ${sum} = B+C, ${sub} = its letter; with three programs the letters go on: B, C, D, E=B+C+D, F=(E/A)×100
+  enrolled: "${number} (A)"
+  count: "${number} (${letter})"
+  subtotal: "${number} (${letter}=${sum})"
+  rate: "${number}\n${letter}=(${sub}/A)×100"
+toc:
+- {text: 목      차, style: toc_title, page_break: true}
+- {style: blank, left: 400, right: 400}
+- {style: blank, left: 400, right: 400}
+- {text: "1. 중도탈락률\t", style: toc}
+- {text: "2. 외국인 유학생 등록금 부담률\t", style: toc}
+- {text: "3. 한국법령 이해교육 실시\t", style: toc}
+- {text: "4. 유학생 공인 언어능력(신입/재학/공통)\t", style: toc}
+- {style: blank, left: 400, right: 400, firstLine: 200}
+- {style: blank, line: 160}
+- {style: blank, line: 160}
+- {text: "[별첨1] 엑셀자료(필수)", style: attached}
+- {text: "[별첨2] 증빙자료(필수)", style: attached}
+- {text: "[별첨3] 소명_증빙자료(선택)", style: attached}
+- {style: blank, hanging: 578, left: 578}
+- {style: blank, hanging: 578, left: 578}
+- {style: page_number, line: 160, align: both}
+body:
+- {text: "1. 중도탈락률", style: heading, page_break: true}
+- {text: "※ 인증대학기준 ", style: basis}
+- table: {grid: [545, 1477, 2181, 2403, 948, 948]}
+  rows:
+  - height: 350
+    cells:
+    - {text: C, style: th, merge: start, fill: head, lines: blue7 none blue7 blue}
+    - {text: 분야, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 세부지표, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사기준, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사대상, style: th, span: 2, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue7 none blue7 blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {text: 학부, style: th, fill: head, lines: blue}
+    - {text: 대학원, style: th, fill: head, lines: blue blue blue none}
+  - height: 911
+    cells:
+    - {merge: down, lines: blue7 none blue7 blue}
+    - {text: 성과, style: td, lines: blue blue blue7 blue}
+    - {text: 중도탈락률, style: td, lines: blue blue blue7 blue}
+    - {text: "[4년제/대학원대]${dropout_univ}\n[전문대] ${dropout_college}", style: th_light_long, line: 140, lines: blue blue blue7 blue}
+    - {text: "●", style: td, lines: blue blue blue7 blue}
+    - {text: "●", style: td, lines: blue blue blue7 none}
+- {style: blank, line: 160}
+- {text: "∙ 중도탈락률", style: item, line: 160}
+- {text: "※ 【산식】 ${formula.dropout}", style: formula, line: 160}
+- table: {grid: [2712, 3146, 2712]}
+  rows:
+  - height: 641
+    cells:
+    - {text: "①중도탈락 학생 수", style: th, fill: head, lines: blue7 none blue blue}
+    - {text: "②외국인 재적학생 수", style: th, fill: head, lines: blue7 blue blue blue}
+    - {text: "중도탈락률\n(단위 %)", style: th, fill: head, lines: blue7 blue blue none}
+  - height: 57
+    cells:
+    - {value: dropout.before.dropped, style: value, lines: blue none blue7 blue}
+    - {value: dropout.before.enrolled, style: value, lines: blue blue blue7 blue}
+    - {value: dropout.before.ratio, style: value, lines: blue blue blue7 none}
+- {style: blank, line: 160}
+- {text: "(소명 값*) (선택)", style: item, line: 160}
+- {text: "* 소명 값은 소명 전 값에서 소명한 값을 빼거나 추가한 값을 기재", style: formula, line: 160}
+- {text: "※ 【산식】 ${formula.dropout}", style: formula, line: 160}
+- table: {grid: [2655, 3146, 2712]}
+  rows:
+  - height: 638
+    cells:
+    - {text: "①중도탈락 학생 수", style: th, fill: head, lines: blue7 none blue blue}
+    - {text: "②외국인 재적학생 수", style: th, fill: head, lines: blue7 blue blue blue}
+    - {text: "중도탈락률\n(단위 %)", style: th, fill: head, lines: blue7 blue blue none}
+  - height: 57
+    cells:
+    - {value: dropout.after.dropped, style: value, lines: blue none blue7 blue}
+    - {value: dropout.after.enrolled, style: value, lines: blue blue blue7 blue}
+    - {value: dropout.after.ratio, style: value, lines: blue blue blue7 none}
+- {style: blank, line: 160}
+- {text: "  - 소명 내용 (선택) (※ 구체적으로 기술하고, 소명 증빙자료는 별도 파일로 제출)", style: item, line: 160}
+- {claims: dropout, style: claim_text}
+- {text: "2. 외국인 유학생 등록금 부담률", style: heading, line: 180, page_break: true}
+- {text: "※ 인증대학기준", style: basis, line: 180}
+- table: {grid: [437, 1494, 3306, 1576, 845, 845]}
+  rows:
+  - height: 350
+    cells:
+    - {text: A, style: th, merge: start, fill: head, lines: blue7 none blue7 blue}
+    - {text: 분야, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 세부지표, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사기준, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사대상, style: th, span: 2, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue7 none blue7 blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {text: 학부, style: th, fill: head, lines: blue}
+    - {text: 대학원, style: th, fill: head, lines: blue blue blue none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue7 none blue7 blue}
+    - {text: 전략 및 선발, style: td, lines: blue blue blue7 blue}
+    - {text: 외국인 유학생 등록금 부담률, style: td, lines: blue blue blue7 blue}
+    - {text: "${tuition}", style: td, lines: blue blue blue7 blue}
+    - {text: "●", style: td, lines: blue blue blue7 blue}
+    - {style: value, lines: blue blue blue7 none}
+- {text: "∙ 외국인 유학생 등록금 부담률", style: item}
+- {text: "※ 【산식】 ${formula.tuition}", style: formula}
+- table: {grid: [1242, 1242, 1242, 1166, 1166, 1166, 1279]}
+  rows:
+  - height: 178
+    cells:
+    - {text: "외국인 값(단위 : 천원)", style: th, tracking: -10, span: 3, fill: head, lines: blue7 none blue blue}
+    - {text: "내국인 값(단위 : 천원)", style: th, tracking: -10, span: 3, fill: head, lines: blue7 blue blue blue}
+    - {text: "외국인 \n유학생\n등록금 부담률\n(단위 %) ", style: th_long, merge: start, fill: head, lines: blue7 blue blue none}
+  - height: 1335
+    cells:
+    - {text: "①산출기준\n외국인\n유학생수\n(학위과정)", style: th_long, fill: head, lines: blue none blue blue}
+    - {text: "②외국인유학생\n등록금납입\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "③외국인유학생\n장학금수혜\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "④산출기준\n내국인\n학생수\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "⑤내국인학생\n등록금납입\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "⑥내국인학생\n장학금수혜\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {merge: down, lines: blue7 blue blue none}
+  - height: 370
+    cells:
+    - {value: tuition.before.b, style: value, lines: blue none blue7 blue}
+    - {value: tuition.before.c, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.before.d, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.before.e, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.before.f, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.before.g, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.before.ratio, style: value, lines: blue blue blue7 none}
+- {text: "(소명 값*) (선택)", style: item}
+- {text: "* 소명 값은 소명 전 값에서 소명한 값을 빼거나 추가한 값을 기재", style: formula}
+- {text: "※ 【산식】 ${formula.tuition}", style: formula}
+- table: {grid: [1166, 1223, 1279, 1110, 1223, 1223, 1279]}
+  rows:
+  - height: 203
+    cells:
+    - {text: "외국인 값(단위 : 천원)", style: th, span: 3, fill: head, lines: blue7 none blue blue}
+    - {text: "내국인 값(단위 : 천원)", style: th, span: 3, fill: head, lines: blue7 blue blue blue}
+    - {text: "외국인\n유학생\n등록금 부담률\n(단위 %) ", style: th_long, merge: start, fill: head, lines: blue7 blue blue none}
+  - height: 1361
+    cells:
+    - {text: "①산출기준\n외국인\n유학생수\n(학위과정)", style: th_long, fill: head, lines: blue none blue blue}
+    - {text: "②외국인유학생\n등록금납입\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "③외국인유학생\n장학금수혜\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "④산출기준\n내국인\n학생수\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "⑤내국인학생\n등록금납입\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {text: "⑥내국인학생\n장학금수혜\n총액\n(학위과정)", style: th_long, fill: head, lines: blue}
+    - {merge: down, lines: blue7 blue blue none}
+  - height: 57
+    cells:
+    - {value: tuition.after.b, style: value, lines: blue none blue7 blue}
+    - {value: tuition.after.c, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.after.d, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.after.e, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.after.f, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.after.g, style: value, lines: blue blue blue7 blue}
+    - {value: tuition.after.ratio, style: value, lines: blue blue blue7 none}
+- {text: "  - 소명 내용 (선택) (※ 구체적으로 기술하고, 소명 증빙자료는 별도 파일로 제출)", style: item}
+- {claims: tuition, style: claim_text}
+- {text: "3. 한국법령 이해교육 이수율", style: heading, line: 180, page_break: true}
+- {text: "※ 인증대학기준 ", style: basis, line: 180}
+- table: {grid: [545, 1477, 3086, 1441, 977, 977]}
+  rows:
+  - height: 350
+    cells:
+    - {text: B, style: th, merge: start, fill: head, lines: blue7 none blue7 blue}
+    - {text: 분야, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 세부지표, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사기준, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사대상, style: th, span: 2, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue7 none blue7 blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {text: 학부, style: th, fill: head, lines: blue}
+    - {text: 대학원, style: th, fill: head, lines: blue blue blue none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue7 none blue7 blue}
+    - {text: 유학생 지원, style: td, lines: blue blue blue7 blue}
+    - {text: 한국법령 이해교육 이수율, style: td, lines: blue blue blue7 blue}
+    - {text: "${law}", style: td, lines: blue blue blue7 blue}
+    - {text: "●", style: td, lines: blue blue blue7 blue}
+    - {text: "●", style: td, lines: blue blue blue7 none}
+- {text: "∙ 한국법령 이해교육 이수율", style: item, after: 200}
+- {text: "<표> 한국법령 이해교육 운영 현황", style: caption}
+- table: {grid: [895, 1584, 1574, 974, 1243, 2207]}
+  rows:
+  - height: 698
+    cells:
+    - {text: 구분, style: th_tight, fill: head, lines: blue7 none blue blue}
+    - {text: 교육프로그램, style: th_tight, fill: head, lines: blue7 blue blue blue}
+    - {text: 주요내용, style: th_tight, fill: head, lines: blue7 blue blue blue}
+    - {text: "재학생수\n(명)", style: th_tight, fill: head, lines: blue7 blue blue blue}
+    - {text: "참여학생수\n(명)*", style: th_tight, fill: head, lines: blue7 blue blue blue}
+    - {text: "한국법령 이해교육 이수율(%)", style: th_tight, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    repeat: first
+    cells:
+    - {text: "평가대상\n기준시점\n(선택)", style: th_light_long, merge: start, lines: blue none blue7 blue}
+    - {value: program.name, style: value_tight, lines: blue}
+    - {value: program.topic, style: value_tight, lines: blue}
+    - {value: law.enrolled, style: value_tight, merge: start, lines: blue blue blue7 blue}
+    - {value: program.count, style: value_tight, lines: blue}
+    - {value: law.rate, style: value_tight, merge: start, lines: blue blue blue7 none}
+  - height: 350
+    repeat: next
+    cells:
+    - {merge: down, lines: blue none blue7 blue}
+    - {value: program.name, style: value_tight, lines: blue}
+    - {value: program.topic, style: value_tight, lines: blue}
+    - {merge: down, lines: blue blue blue7 blue}
+    - {value: program.count, style: value_tight, lines: blue}
+    - {merge: down, lines: blue blue blue7 none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue none blue7 blue}
+    - {text: 소계, style: td_tight, span: 2, lines: blue blue blue7 blue}
+    - {merge: down, lines: blue blue blue7 blue}
+    - {value: law.subtotal, style: value_tight, lines: blue blue blue7 blue}
+    - {merge: down, lines: blue blue blue7 none}
+- {text: "* 참여학생수는 참여 교육간 중복 계수 불인정", style: remark, right: 40, after: 200}
+- {text: "  - 소명 내용 (선택) (※ 구체적으로 기술하고, 소명 증빙자료는 별도 파일로 제출)", style: item}
+- {claims: law_edu, style: claim_text}
+- {style: blank, hanging: 142, after: 40, left: 142}
+- {style: blank, line: 160}
+- {text: "4. 유학생 공인 언어능력", style: heading, line: 180, page_break: true}
+- {text: "※ 인증대학기준", style: basis, line: 180}
+- table: {grid: [545, 1250, 2117, 687, 2233, 835, 835]}
+  rows:
+  - height: 350
+    cells:
+    - {text: 구분, style: th, merge: start, fill: head, lines: blue7 none blue blue}
+    - {text: 분야, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 세부지표, style: th, span: 2, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사기준, style: th, merge: start, fill: head, lines: blue7 blue blue blue}
+    - {text: 심사대상, style: th, span: 2, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue7 none blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {span: 2, merge: down, lines: blue7 blue blue blue}
+    - {merge: down, lines: blue7 blue blue blue}
+    - {text: 학부, style: th, fill: head, lines: blue}
+    - {text: 대학원, style: th, fill: head, lines: blue blue blue none}
+  - height: 350
+    cells:
+    - {text: C, style: th, merge: start, fill: head, lines: blue none blue7 blue}
+    - {text: 유학생 관리 및 성과, style: td, merge: start, lines: blue blue blue7 blue}
+    - {text: 유학생 공인 언어능력, style: td, merge: start, lines: blue blue blue7 blue}
+    - {text: 신입, style: td, lines: blue}
+    - {text: "${lang_new}", style: td, lines: blue}
+    - {text: "●", style: td, lines: blue}
+    - {text: "●", style: td, lines: blue blue blue none}
+  - height: 350
+    cells:
+    - {merge: down, lines: blue none blue7 blue}
+    - {merge: down, lines: blue blue blue7 blue}
+    - {merge: down, lines: blue blue blue7 blue}
+    - {text: 재학, style: td, lines: blue}
+    - {text: "${lang_enrolled}", style: td, lines: blue}
+    - {text: "●", style: td, lines: blue}
+    - {text: "●", style: td, lines: blue blue blue none}
+  - height: 602
+    cells:
+    - {merge: down, lines: blue none blue7 blue}
+    - {merge: down, lines: blue blue blue7 blue}
+    - {merge: down, lines: blue blue blue7 blue}
+    - {text: 공통, style: td, lines: blue blue blue7 blue}
+    - {text: "공인 언어능력 \n졸업 요건 반영 여부", style: td, lines: blue blue blue7 blue}
+    - {text: "●", style: td, lines: blue blue blue7 blue}
+    - {text: "●", style: td, lines: blue blue blue7 none}
+- {style: blank, line: 160}
+- {text: "∙ 유학생 공인 언어능력(신입)", style: item}
+- {text: "※ 【산식】 ${formula.lang_new.before}", style: formula}
+- table: {grid: [1393, 1393, 1110, 1166, 971, 1084, 1393]}
+  rows:
+  - height: 1214
+    cells:
+    - {text: "(대학, 대학원, 대학원대학)\nTOPIK ${topik_new} 학생수\n(전문대학 및 예체능계열)\nTOPIK ${topik_new_low} 학생수", style: th_long, span: 2, fill: head, lines: blue7 none blue blue}
+    - {text: "TOEFL ${toefl} 이상 또는 IBT ${ibt} 이상 \n학생수(영어트랙)", style: th_long, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: 유학생 수, style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: "언어능력\n(신입) \n(단위 %)", style: th_long, merge: start, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {text: "①학부", style: th, fill: head, lines: blue none blue blue}
+    - {text: "②대학원", style: th, fill: head, lines: blue}
+    - {text: "③학부", style: th, fill: head, lines: blue}
+    - {text: "④대학원", style: th, fill: head, lines: blue}
+    - {text: "⑤학부", style: th, fill: head, lines: blue}
+    - {text: "⑥대학원", style: th, fill: head, lines: blue}
+    - {merge: down, lines: blue7 blue blue none}
+  - height: 293
+    cells:
+    - {value: lang_new.before.n1, style: value, lines: blue none blue7 blue}
+    - {value: lang_new.before.n2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.before.n3, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.before.n4, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.before.d1, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.before.d2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.before.ratio, style: value, lines: blue blue blue7 none}
+- {style: blank, line: 160}
+- {text: "(소명 값*) (선택)", style: item}
+- {text: "* 소명 값은 소명 전 값에서 소명한 값을 빼거나 추가한 값을 기재", style: formula}
+- {text: "※ 【산식】 ${formula.lang_new.after}", style: formula}
+- table: {grid: [940, 996, 742, 742, 725, 725, 744, 744, 744, 744, 657]}
+  rows:
+  - height: 1214
+    cells:
+    - {text: "(대학, 대학원, 대학원대학)\nTOPIK ${topik_new} 학생수\n(전문대학 및 예체능계열)\nTOPIK ${topik_new_low} 학생수", style: th_long, span: 2, fill: head, lines: blue7 none blue blue}
+    - {text: "TOEFL ${toefl} \n이상 또는 \nIBT ${ibt} 이상 \n학생수(영어트랙)", style: th_long, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: 영어권 외국인 유학생, style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: "기타*", style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: 유학생 수, style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: "언어\n능력\n(신입) \n(단위 %)", style: th_long, merge: start, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {text: "①학부", style: th, fill: head, lines: blue none blue blue}
+    - {text: "②대학원", style: th, fill: head, lines: blue}
+    - {text: "③학부", style: th, fill: head, lines: blue}
+    - {text: "④대학원", style: th, fill: head, lines: blue}
+    - {text: "⑤학부", style: th, fill: head, lines: blue}
+    - {text: "⑥대학원", style: th, fill: head, lines: blue}
+    - {text: "⑦학부", style: th, fill: head, lines: blue}
+    - {text: "⑧대학원", style: th, fill: head, lines: blue}
+    - {text: "⑨학부", style: th, fill: head, lines: blue}
+    - {text: ⑩대학원, style: th, fill: head, lines: blue}
+    - {merge: down, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {value: lang_new.after.n1, style: value, lines: blue none blue7 blue}
+    - {value: lang_new.after.n2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.n3, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.n4, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.n5, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.n6, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.n7, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.n8, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.d1, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.d2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_new.after.ratio, style: value, lines: blue blue blue7 none, scale: 90, margins: narrow}
+- {style: blank, line: 160}
+- {text: "∙ 유학생 공인 언어능력(재학)", style: item, page_break: true}
+- {text: "※ 【산식】 ${formula.lang_enrolled.before}", style: formula}
+- table: {grid: [1166, 1166, 968, 968, 866, 866, 801, 858, 827]}
+  rows:
+  - height: 1214
+    cells:
+    - {text: "(대학, 대학원, 대학원대학)\nTOPIK ${topik_enrolled} 학생수\n(전문대학 및 예체능 계열)\nTOPIK ${topik_enrolled_low} 학생수", style: th_long, span: 2, fill: head, lines: blue7 none blue blue}
+    - {text: "TOEFL ${toefl} 이상 또는 IBT ${ibt} 이상 \n학생수(영어트랙)", style: th_long, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: 영어권 외국인 유학생, style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: 유학생 수, style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: "언어능력\n(재학) \n(단위 %)", style: th_long, merge: start, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {text: "①학부", style: th, fill: head, lines: blue none blue blue}
+    - {text: "②대학원", style: th, fill: head, lines: blue}
+    - {text: "③학부", style: th, fill: head, lines: blue}
+    - {text: "④대학원", style: th, fill: head, lines: blue}
+    - {text: "⑤학부", style: th, fill: head, lines: blue}
+    - {text: "⑥대학원", style: th, fill: head, lines: blue}
+    - {text: "⑦학부", style: th, fill: head, lines: blue}
+    - {text: "⑧대학원", style: th, fill: head, lines: blue}
+    - {merge: down, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {value: lang_enrolled.before.n1, style: value, lines: blue none blue7 blue}
+    - {value: lang_enrolled.before.n2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.before.n3, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.before.n4, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.before.n5, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.before.n6, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.before.d1, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.before.d2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.before.ratio, style: value, lines: blue blue blue7 none}
+- {style: blank, line: 160}
+- {text: "(소명 값*) (선택)", style: item}
+- {text: "* 소명 값은 소명 전 값에서 소명한 값을 빼거나 추가한 값을 기재", style: formula}
+- {text: "※ 【산식】 ${formula.lang_enrolled.after}", style: formula}
+- table: {grid: [940, 940, 770, 827, 640, 753, 688, 801, 688, 858, 600]}
+  rows:
+  - height: 1214
+    cells:
+    - {text: "(대학, 대학원, 대학원대학)\nTOPIK ${topik_enrolled} 학생수\n(전문대학 및 예체능계열)\nTOPIK ${topik_enrolled_low} 학생수", style: th_long, span: 2, fill: head, lines: blue7 none blue blue}
+    - {text: "TOEFL ${toefl} 이상 \n또는 IBT ${ibt} 이상 \n학생수(영어트랙)", style: th_long, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: "영어권 \n외국인 유학생", style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: "기타*", style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: 유학생 수, style: th, span: 2, fill: head, lines: blue7 blue blue blue}
+    - {text: "언어\n능력\n(재학) \n(단위 \n%)", style: th_long, merge: start, fill: head, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {text: "①학부", style: th, fill: head, lines: blue none blue blue}
+    - {text: "②대학원", style: th, fill: head, lines: blue}
+    - {text: "③학부", style: th, fill: head, lines: blue}
+    - {text: "④대학원", style: th, fill: head, lines: blue}
+    - {text: "⑤학부", style: th, fill: head, lines: blue}
+    - {text: "⑥대학원", style: th, fill: head, lines: blue}
+    - {text: "⑦학부", style: th, fill: head, lines: blue}
+    - {text: "⑧대학원", style: th, fill: head, lines: blue}
+    - {text: "⑨학부", style: th, fill: head, lines: blue}
+    - {text: ⑩대학원, style: th, fill: head, lines: blue}
+    - {merge: down, lines: blue7 blue blue none}
+  - height: 350
+    cells:
+    - {value: lang_enrolled.after.n1, style: value, lines: blue none blue7 blue}
+    - {value: lang_enrolled.after.n2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.n3, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.n4, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.n5, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.n6, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.n7, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.n8, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.d1, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.d2, style: value, lines: blue blue blue7 blue}
+    - {value: lang_enrolled.after.ratio, style: value, lines: blue blue blue7 none, scale: 90, margins: narrow}
+- {style: blank, line: 160}
+- {text: "  - 소명 내용 (선택) (※ 구체적으로 기술하고, 소명 증빙자료는 별도 파일로 제출)", style: item}
+- {claims: lang_enrolled, style: claim_text}

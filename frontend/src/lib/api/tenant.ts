@@ -28,6 +28,8 @@ export type TenantConfig = {
   student_count: number;
   // ── IEQAS v2.3 (WO-01) ──
   track: "new" | "monitoring" | "survey";
+  /** 본교 / 분교, on the cover of the 보고서 */
+  campus: "main" | "branch";
   /** 시·도; 수도권 is derived from it (rule REGION_CAPITAL) */
   sido: string | null;
   is_capital: boolean;
@@ -157,7 +159,7 @@ export async function downloadClosing(c: YearClosing): Promise<void> {
   saveBlob(res.data, `settleon-${c.year}-closing-${c.round}.json.gz`);
 }
 
-function saveBlob(blob: Blob, name: string): void {
+export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

@@ -17,7 +17,7 @@ from api.services import closing, tenant_reset, years
 from api.services.ieqas_recalc import recalculate
 from api.services.years import DRAFT, YEAR_NUMBERS, YearError
 from ieqas.rules.loader import move_years, rule_fields, rule_from_row
-from models import RuleConfig, Student, Tenant, TenantBackup, TenantYear
+from models import ReportFile, ReportInput, RuleConfig, Student, Tenant, TenantBackup, TenantYear
 
 
 async def start(session: AsyncSession, tenant_id, year: int, track: str, basis: dict, user=None) -> int:
@@ -84,6 +84,8 @@ async def delete(session: AsyncSession, tenant_id, year: int, user=None) -> tupl
     tenant = await _on(session, tenant_id, year)
     deleted, backup = await tenant_reset.reset(session, tenant, getattr(user, "id", None), reason="draft")
     await years.leave(session, tenant_id)
-    for model, column in ((RuleConfig, RuleConfig.year), (TenantYear, TenantYear.eval_year)):
-        await session.execute(sql_delete(model).where(model.tenant_id == tenant_id, column == year))
+    for model, column in ((ReportFile, ReportFile.eval_year), (ReportInput, ReportInput.eval_year),
+                          (RuleConfig, RuleConfig.year), (TenantYear, TenantYear.eval_year)):
+        await session.execute(sql_delete(model).where(model.tenant_id == tenant_id, column == year)
+                              .execution_options(all_years=True))
     return deleted, backup

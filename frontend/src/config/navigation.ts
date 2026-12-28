@@ -26,7 +26,7 @@ export type PrimaryItem =
   | { type: "link"; label: string; href: string }
   | { type: "cert"; label: string; href: string; badge: string }
   | { type: "group"; id: CertGroupId; label: string; basePath: string }
-  | { type: "locked"; label: string; badge?: string; action?: "report" };
+  | { type: "locked"; label: string; badge?: string };
 
 export type PrimarySection = {
   label: string;
@@ -93,6 +93,7 @@ export const primaryNav: PrimarySection[] = [
       { type: "link", label: "엑셀 업로드", href: "/dashboard/upload" },
       { type: "link", label: "보완 입력", href: "/dashboard/supplement" },
       { type: "link", label: "서식 검증", href: "/dashboard/form-check" },
+      { type: "link", label: "보고서 만들기", href: "/dashboard/indicators#report" },
     ],
   },
   {
@@ -108,7 +109,6 @@ export const primaryNav: PrimarySection[] = [
     divider: true,
     items: [
       { type: "locked", label: "대학 API 연계", badge: "예정" },
-      { type: "locked", label: "보고서 양식 자동생성", badge: "예정", action: "report" },
     ],
   },
 ];

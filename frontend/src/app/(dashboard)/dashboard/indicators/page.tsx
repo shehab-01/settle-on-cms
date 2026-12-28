@@ -20,6 +20,7 @@ import {
   verdictSummary,
 } from "@/components/ieqas/format";
 import { LoadState, schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
+import { ReportCard } from "@/components/ieqas/report-card";
 import { VerdictHistory } from "@/components/ieqas/verdict-history";
 import {
   getDisclosureCompare,
@@ -170,6 +171,8 @@ export default function Page() {
               ))}
             </Notice>
           )}
+
+          <ReportCard track={verdict.track} />
         </>
       )}
     </>

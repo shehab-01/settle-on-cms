@@ -7,7 +7,7 @@ students and their rows, 법령교육 운영, 내국인 집계, 소명 and 증�
 
 What it keeps: 대학 기준 설정 (the tenant row), users, rules and school overrides, 학과 → 계열, saved column
 mappings, the 운영센터 records (증빙자료 관리대장, 민원, 조치, 보완요청, 일정), the data and results of
-other years (인증이력, e.g. imported history), the copies made when a year was closed (``year_closings``) and every
+other years (인증이력, e.g. imported history), the 보고서 that were made and the texts typed for them, the copies made when a year was closed (``year_closings``) and every
 audit log.
 
 Before deleting, every row it is about to delete is written to ``tenant_backups`` as gzip JSON in the same

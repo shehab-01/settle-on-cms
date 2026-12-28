@@ -535,3 +535,52 @@ class YearClosingFile(Base):
     )
     sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
     content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+
+
+class ReportFile(Base, YearScoped, CreatedAtMixin):
+    """A 정량지표 보고서 that was made (WO-29, migration 0042). Making it again adds a row; none is changed."""
+
+    __tablename__ = "report_files"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    track: Mapped[str] = mapped_column(String(20), nullable=False)
+    is_draft: Mapped[bool] = mapped_column(Boolean, nullable=False)  # made while the year was a 초안
+    with_cover: Mapped[bool] = mapped_column(Boolean, nullable=False)  # 표지·목차 포함
+    # the 마감 차수 whose values it holds; empty while the year was open
+    closing_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("year_closings.id", ondelete="SET NULL")
+    )
+    rule_year: Mapped[int] = mapped_column(Integer, nullable=False)  # 기준값 버전 (effective_year)
+    file_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        CheckConstraint(_in("track", ("monitoring", "survey")), name="ck_report_file_track"),
+        Index("ix_report_files_tenant_year", "tenant_id", "eval_year", "track", "created_at"),
+    )
+
+
+class ReportInput(Base, YearScoped, TimestampMixin):
+    """A text the staff write into the report themselves, e.g. 제정(규정제출) (WO-28), per 평가연도 and track."""
+
+    __tablename__ = "report_inputs"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    track: Mapped[str] = mapped_column(String(20), nullable=False)
+    field: Mapped[str] = mapped_column(String(40), nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        CheckConstraint(_in("track", ("monitoring", "survey")), name="ck_report_input_track"),
+        UniqueConstraint("tenant_id", "eval_year", "track", "field", name="uq_report_input"),
+    )

@@ -1,0 +1,25 @@
+# 표지 (WO-23), the same for both tracks: ${school} ${school_type} ${campus} ${year}. 작성방법 박스는 없다.
+school_types: {univ4: 대학, college: 전문대학, grad_univ: 대학원대학}
+campuses: {main: 본교, branch: 분교}  # 대학 기준 설정: only the chosen one is shown
+cover:
+- {style: blank, line: 160}
+- table: {align: right, grid: [935, 1161, 991, 1104]}
+  rows:
+  - height: 977
+    cells:
+    - {text: "학교\n구분", style: cover_cell, fill: grey, lines: blue9 blue9 blue9 blue, margins: narrow}
+    - {text: "${school_type}", style: cover_cell, lines: blue9 blue blue9 blue9, margins: narrow}
+    - {text: "본교\n분교", style: cover_cell, fill: grey, lines: blue9 blue9 blue9 blue, margins: narrow}
+    - {text: "${campus}", style: cover_cell, lines: blue9 blue blue9 blue9, margins: narrow}
+- {style: blank}
+- {text: "『교육국제화역량 인증제 및\n외국인 유학생 유치·관리 실태조사』", style: cover_title}
+- {text: 보고서, style: cover_title}
+- {text: (학위과정), style: cover_course}
+- {style: blank}
+- {style: blank}
+- {style: blank, line: 160}
+- {text: "${year}", style: cover_title}
+- {style: blank}
+- {style: blank}
+- {style: blank}
+- {text: "${school}", style: cover_title}

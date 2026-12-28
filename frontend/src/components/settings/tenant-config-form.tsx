@@ -20,10 +20,16 @@ const SCHOOL_TYPES: { value: SchoolType; label: string }[] = [
   { value: "GRAD_SCHOOL", label: "대학원대학" },
 ];
 
+const CAMPUSES: { value: TenantConfig["campus"]; label: string }[] = [
+  { value: "main", label: "본교" },
+  { value: "branch", label: "분교" },
+];
+
 type Form = {
   name: string;
   track: TenantConfig["track"];
   school_type: SchoolType;
+  campus: TenantConfig["campus"];
   sido: string;
   eval_year: string;
   tuition_basis_option: TenantConfig["tuition_basis_option"];
@@ -43,6 +49,7 @@ function toForm(c: TenantConfig): Form {
     name: c.name,
     track: c.track,
     school_type: c.school_type,
+    campus: c.campus,
     sido: c.sido ?? "",
     eval_year: str(c.eval_year),
     tuition_basis_option: c.tuition_basis_option,
@@ -105,6 +112,7 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
       name: form.name.trim() || undefined,
       track: form.track,
       school_type: form.school_type,
+      campus: form.campus,
       sido: form.sido || undefined,
       tuition_basis_option: form.tuition_basis_option,
       law_basis_option: form.law_basis_option,
@@ -167,7 +175,7 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
     <SectionCard className="mb-4">
       <div className="mb-4 text-[11.5px] font-medium text-slate-500">
         변경 내용은 감사 로그에 기록됩니다. 저장 즉시 모든 지표가 다시 계산됩니다.
-        {past !== null && ` 지금은 ${past}년 설정입니다. 학교명·학교유형·소재지는 모든 연도에 함께 쓰여 현재 연도에서만 바꿀 수 있습니다.`}
+        {past !== null && ` 지금은 ${past}년 설정입니다. 학교명·학교유형·본교/분교·소재지는 모든 연도에 함께 쓰여 현재 연도에서만 바꿀 수 있습니다.`}
       </div>
 
       <Heading>1. 신청 트랙</Heading>
@@ -211,6 +219,20 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
             {SCHOOL_TYPES.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="본교/분교" hint="보고서 표지에 표시됩니다">
+          <select
+            className={field}
+            value={form.campus}
+            onChange={(e) => set("campus", e.target.value as Form["campus"])}
+            disabled={shared}
+          >
+            {CAMPUSES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
               </option>
             ))}
           </select>

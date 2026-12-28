@@ -23,8 +23,8 @@ const TXT: Record<State, string> = {
 
 /**
  * 인증 Workflow — 학생관리 → 비자관리 → 인증지표 → 보고서 → 교육부 제출. Real counts:
- * the uploaded student count from /tenant/config, the track's count from the v2.3 verdict. Report /
- * submission steps stay 예정 (Phase 1-C).
+ * the uploaded student count from /tenant/config, the track's count from the v2.3 verdict. The
+ * submission step stays 예정 (Phase 1-C).
  */
 export function CertWorkflow() {
   const { verdict } = useOwnVerdict();
@@ -40,7 +40,7 @@ export function CertWorkflow() {
     { label: "학생관리", sub: enrollment != null ? `${enrollment}명 등록` : "—", href: "/dashboard/students", state: "done" },
     { label: "비자관리", sub: "체류 모니터링", href: "/dashboard/visa", state: "done" },
     { label: "인증지표", sub: verdict ? trackProgress(verdict).short : "—", href: "/dashboard/indicators", state: "current" },
-    { label: "보고서 생성", sub: "예정", href: "/dashboard/history/docs", state: "pending" },
+    { label: "보고서 생성", sub: "만들기", href: "/dashboard/indicators#report", state: "pending" },
     { label: "교육부 제출", sub: "예정", href: "/dashboard/history", state: "pending" },
   ];
 
