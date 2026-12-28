@@ -45,7 +45,8 @@ async def _blocks(session: AsyncSession, tenant: Tenant, calc: Calculation) -> l
 async def _inputs(session: AsyncSession, tenant: Tenant, track: str) -> dict[str, str]:
     saved = {r.field: r.value for r in await session.scalars(select(ReportInput).where(
         ReportInput.tenant_id == tenant.id, ReportInput.track == track))}
-    return {f: saved.get(f, "") for f in INPUTS.get(track, ())}
+    default = {"video30_rule": tenant.video30_rule_text}  # 규정 내용 on the 실태조사 screen, until this cell is saved
+    return {f: saved.get(f, default.get(f) or "") for f in INPUTS.get(track, ())}
 
 
 async def _closing(session: AsyncSession, tenant: Tenant) -> YearClosing | None:

@@ -183,6 +183,10 @@ def test_the_cells_written_by_the_staff(run_db) -> None:
                 rows = await rows_of_file(client, (await make(client, "survey")).json()["id"])
                 return rows[next(i for i, r in enumerate(rows) if r == ["제정(규정제출)"]) + 1]
             assert await cell() == [""]
+            tenant.video30_rule_text = "학칙 제45조의2"  # 규정 내용 on the 실태조사 screen: there until the cell is saved
+            await session.flush()
+            assert (await overview(client, "survey"))["inputs"] == {"video30_rule": "학칙 제45조의2"}
+            assert await cell() == ["학칙 제45조의2"]
             for text in ("학칙 시행세칙 제12조", "학칙 시행세칙 제12조\r\n(별첨) "):
                 r = await client.put("/ieqas/report-inputs/survey", json={"values": {"video30_rule": text}})
                 assert r.status_code == 200, r.text
@@ -191,7 +195,7 @@ def test_the_cells_written_by_the_staff(run_db) -> None:
                                   ("monitoring", {"video30_rule": "1"}), ("new", {})):
                 assert (await client.put(f"/ieqas/report-inputs/{track}", json={"values": values})).status_code == 422
             await client.put("/ieqas/report-inputs/survey", json={"values": {"video30_rule": ""}})
-            assert await cell() == [""]
+            assert await cell() == [""]  # emptied by the staff: the 규정 내용 does not come back
     run_db(body)
 
 

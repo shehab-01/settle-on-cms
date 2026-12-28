@@ -118,6 +118,17 @@ def test_the_pages_the_school_fills_in_come_with_the_cover_only(track) -> None:
     assert not list(body.iter(f"{P}pageHiding"))
 
 
+def test_the_first_page_of_the_survey_has_room_for_a_long_claim_sentence() -> None:
+    """Its empty lines are 5pt high: with 재단's 10pt, a 소명 내용 of two lines ended on an almost empty page 2."""
+    made = package(report("survey"))
+    height = {c.get("id"): int(c.get("height")) for c in etree.fromstring(made.read("Contents/header.xml")).iter(H + "charPr")}
+    pages = etree.fromstring(made.read(SECTION)).findall(P + "p")
+    begin = next(i for i, p in enumerate(pages) if next(p.iter(P + "newNum"), None) is not None)
+    end = next(i for i, p in enumerate(pages) if i > begin and p.get("pageBreak") == "1")
+    empty = [p for p in pages[begin + 1:end] if not _text(p).strip() and next(p.iter(P + "tbl"), None) is None]
+    assert len(empty) == 3 and {height[r.get("charPrIDRef")] for p in empty for r in p.findall(P + "run")} == {500}
+
+
 @pytest.mark.parametrize("track", TRACKS)
 def test_every_page_of_a_draft_says_so(track) -> None:
     for cover in (True, False):
