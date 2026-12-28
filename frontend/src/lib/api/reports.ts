@@ -2,7 +2,7 @@ import { axiosInstance } from "@/lib/api/client";
 import { saveBlob, type YearCheckItem } from "@/lib/api/tenant";
 
 /**
- * 정량지표 보고서 (WO-21, 28, 29), for the 평가연도 on the screen; 모니터링 and 실태조사 only.
+ * 정량지표 보고서 .hwpx (WO-21, 28, 29), for the 평가연도 on the screen; 모니터링 and 실태조사 only.
  *
  *   getReports       → GET  /ieqas/reports?track=…
  *   makeReport       → POST /ieqas/reports

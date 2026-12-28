@@ -121,7 +121,7 @@ function Report({ track }: { track: ReportTrack }) {
   return (
     <>
       <p className="text-[12px] font-medium leading-[1.6] text-slate-500">
-        지금 화면의 값으로 {state.year}년 {TRACK_LABEL[track]} 정량지표 보고서(.docx)를 만듭니다.
+        지금 화면의 값으로 {state.year}년 {TRACK_LABEL[track]} 정량지표 보고서(.hwpx)를 만듭니다.
         {state.draft && " 초안 연도의 보고서에는 모든 쪽에 ‘초안 · 확인용 — 제출용 값이 아닙니다’가 표시됩니다."}
         {!state.draft && !state.closed && " 마감한 뒤에 만든 파일만 제출용으로 표시됩니다."}
       </p>

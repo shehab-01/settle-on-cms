@@ -6,16 +6,18 @@ Run with IEQAS_TEST_DATABASE_URL set to a database migrated to head; each test i
 
 from __future__ import annotations
 
+import zipfile
 from io import BytesIO
 from urllib.parse import unquote
 
 import pytest
-from docx import Document
+from lxml import etree
 from sqlalchemy import func, select, update
 
 from api.services import closing, tenant_reset, years
 from models import AuditLog, ReportFile, ReportInput, RuleConfig, Student
 from tests.test_ieqas_recalc_db import make_school
+from tests.report_files import SECTION, tables
 from tests.test_year_closing_db import closable, settle
 from tests.test_year_draft_db import NEXT, START
 from tests.test_year_view_db import client_of, full_school
@@ -36,7 +38,8 @@ async def overview(client, track="monitoring", headers=None) -> dict:
 async def rows_of_file(client, report_id, headers=None) -> list[list[str]]:
     r = await client.get(f"/ieqas/reports/{report_id}/file", headers=headers)
     assert r.status_code == 200, r.text
-    return [[c.text for c in row.cells] for t in Document(BytesIO(r.content)).tables for row in t.rows]
+    found = tables(etree.fromstring(zipfile.ZipFile(BytesIO(r.content)).read(SECTION)))
+    return [[t[at] for at in sorted(t) if at[0] == row] for t in found for row in sorted({at[0] for at in t})]
 
 
 def test_nothing_is_made_until_everything_is_settled(run_db) -> None:
@@ -69,8 +72,9 @@ def test_the_report_has_the_values_of_the_screens(run_db) -> None:
         tenant.video30_rule_exists = True  # else the 실태조사 has a 확정 불가 지표
         await session.flush()
         async with client_of(session, tenant) as client:
-            for track, keys in (("monitoring", ("dropout", "tuition", "law_edu", "lang_new", "lang_enrolled")),
-                                ("survey", ("tuition", "law_edu", "lang_new", "lang_enrolled"))):
+            keys_of = {"monitoring": ("dropout", "tuition", "law_edu", "lang_new", "lang_enrolled"),
+                       "survey": ("tuition", "law_edu", "lang_new", "lang_enrolled")}
+            for track, keys in keys_of.items():
                 r = await make(client, track)
                 assert r.status_code == 200, r.text
                 rows = await rows_of_file(client, r.json()["id"])
@@ -107,7 +111,7 @@ def test_the_files_are_kept_and_only_those_of_the_closed_values_are_for_submissi
         async with client_of(session, tenant) as client:
             first = (await make(client)).json()
             assert (first["file_name"], first["draft"], first["submission"]) == (
-                "테스트대학교_2026_모니터링_정량지표_보고서.docx", False, False)
+                "테스트대학교_2026_모니터링_정량지표_보고서.hwpx", False, False)
             assert (first["with_cover"], first["rule_year"], first["created_by"]) == (True, 2026, "담당")
             await closing.close(session, tenant.id, 2026, set(seen))
             assert not (await overview(client))["files"][0]["submission"]  # made before the 마감
@@ -125,6 +129,7 @@ def test_the_files_are_kept_and_only_those_of_the_closed_values_are_for_submissi
             r = await client.get(f"/ieqas/reports/{first['id']}/file")
             stored = await session.get(ReportFile, first["id"])
             assert unquote(r.headers["content-disposition"]).endswith(first["file_name"])
+            assert r.headers["content-type"] == "application/hwp+zip"
             assert len(r.content) == stored.size_bytes and r.content[:2] == b"PK"
             audit = list(await session.scalars(select(AuditLog).where(
                 AuditLog.tenant_id == tenant.id, AuditLog.action == "REPORT_CREATE")))
@@ -152,11 +157,9 @@ def test_a_draft_year_is_always_reported_as_a_draft(run_db) -> None:
             r = await make(client, "survey", NEXT)
             assert r.status_code == 200, r.text
             made = r.json()
-            assert made["draft"] and not made["submission"] and made["file_name"].endswith("_실태조사_정량지표_보고서_초안.docx")
+            assert made["draft"] and not made["submission"] and made["file_name"].endswith("_실태조사_정량지표_보고서_초안.hwpx")
             content = (await client.get(f"/ieqas/reports/{made['id']}/file", headers=NEXT)).content
-            doc = Document(BytesIO(content))
-            assert len(doc.sections) == 3
-            assert {s.header.paragraphs[0].text for s in doc.sections} == {"초안 · 확인용 — 제출용 값이 아닙니다"}
+            assert "초안 · 확인용 — 제출용 값이 아닙니다" in zipfile.ZipFile(BytesIO(content)).read(SECTION).decode()
             assert (await overview(client, "survey"))["files"] == []  # not among the current year's
 
             await client.put("/ieqas/report-inputs/survey", json={"values": {"video30_rule": "별첨"}}, headers=NEXT)
@@ -199,7 +202,7 @@ def test_the_cover_says_which_campus_and_new_certification_waits(run_db) -> None
             assert (await client.get("/tenant/config")).json()["campus"] == "main"
             assert (await client.put("/tenant/config", json={"campus": "x"})).status_code == 422
             assert (await client.put("/tenant/config", json={"campus": "branch"})).status_code == 200
-            assert (await rows_of_file(client, (await make(client)).json()["id"]))[0] == ["학교\n구분", "대학", "본교\n분교", "분교"]
+            assert (await rows_of_file(client, (await make(client)).json()["id"])).count(["학교\n구분", "대학", "본교\n분교", "분교"]) == 1
             assert (await client.get("/ieqas/reports", params={"track": "new"})).status_code == 422
             assert (await make(client, "new")).status_code == 409
 

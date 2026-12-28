@@ -14,10 +14,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from api.services import closing, report_docx, years
+from api.services import closing, report_hwpx, years
 from api.services.ieqas_recalc import compute, load_ruleset
 from ieqas.pipeline import Calculation
-from ieqas.reports.content import INPUTS, TRACKS, ReportData, build, file_name
+from ieqas.reports.content import INPUTS, TRACKS, Report, ReportData, file_name
 from models import ReportFile, ReportInput, Tenant, User, YearClosing
 
 BLOCKING = ("roster", "claim_reason", "claim_evidence", "disclosure_reason", "undetermined")
@@ -89,7 +89,7 @@ async def make(session: AsyncSession, tenant: Tenant, track: str, with_cover: bo
                       outcomes=calc.outcomes, inputs=await _inputs(session, tenant, track),
                       draft=years.on_draft(session), cover=with_cover)
     name = file_name(data)
-    content = await run_in_threadpool(lambda: report_docx.write(build(data), name.removesuffix(".docx")))
+    content = await run_in_threadpool(report_hwpx.write, Report(data), name.removesuffix(".hwpx"))
     closed = await _closing(session, tenant)
     f = ReportFile(tenant_id=tenant.id, eval_year=tenant.eval_year, track=track, is_draft=data.draft,
                    with_cover=with_cover, closing_id=closed.id if closed else None, rule_year=rules.year,

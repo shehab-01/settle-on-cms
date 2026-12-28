@@ -1,0 +1,30 @@
+# 정량지표 보고서: what the names in monitoring.hwpx and survey.hwpx (재단's forms) stand for, besides the indicators' numbers.
+file_name: "${school}_${year}_${track}_정량지표_보고서${draft}.hwpx"
+draft: {header: "초안 · 확인용 — 제출용 값이 아닙니다", file: "_초안"}
+school_types: {univ4: 대학, college: 전문대학, grad_univ: 대학원대학}
+campuses: {main: 본교, branch: 분교}  # 대학 기준 설정
+
+# ${name} in a form → the 판정 기준 of the 평가연도
+rules:
+  dropout_univ: {indicator: DROPOUT, schools: [univ4, grad_univ]}
+  dropout_college: {indicator: DROPOUT, schools: [college]}
+  tuition: {indicator: TUITION}
+  tuition_univ: {indicator: TUITION, schools: [univ4, grad_univ]}
+  tuition_college: {indicator: TUITION, schools: [college]}
+  law: {indicator: LAW_EDU}
+  lang_new: {indicator: LANG_NEW}
+  lang_enrolled: {indicator: LANG_ENR}
+  # 표 머리글의 인정 점수
+  topik_new: {indicator: LANG_NEW_TOPIK_MIN, schools: [univ4, grad_univ], variant: general}
+  topik_new_low: {indicator: LANG_NEW_TOPIK_MIN, variant: arts}  # 전문대학 및 예체능계열
+  topik_enrolled: {indicator: LANG_ENR_TOPIK_MIN, schools: [univ4, grad_univ], variant: general}
+  topik_enrolled_low: {indicator: LANG_ENR_TOPIK_MIN, variant: arts}
+  toefl: {indicator: LANG_EN_SCORE, variant: TOEFL_PBT, number_only: true}
+  ibt: {indicator: LANG_EN_SCORE, variant: TOEFL_IBT, param: [new_scale, old_scale], number_only: true}  # the first the year has
+
+# 법령교육 table. ${sum} = B+C, ${sub} = its letter; with three programs the letters go on: B, C, D, E=B+C+D, F=(E/A)×100
+law:
+  enrolled: "${number} (A)"
+  count: "${number} (${letter})"
+  subtotal: "${number} (${letter}=${sum})"
+  rate: "${number}\n${letter}=(${sub}/A)×100"

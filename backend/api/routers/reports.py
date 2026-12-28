@@ -1,4 +1,4 @@
-"""정량지표 보고서 .docx (work order v1.1, WO-21~29), for the 평가연도 being worked on.
+"""정량지표 보고서 .hwpx (work order v1.1, WO-21~29), for the 평가연도 being worked on.
 
 GET  /ieqas/reports?track=…       — what blocks it, the typed texts, and the files made before
 POST /ieqas/reports               — make one: {"track", "with_cover"} (409 while something blocks it)
@@ -26,7 +26,7 @@ from database import get_db
 from ieqas.rules.loader import TRACK_KO
 from models import AuditLog, ReportFile, Tenant, User
 
-DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+HWPX = "application/hwp+zip"
 
 router = APIRouter(prefix="/ieqas", tags=["reports"])
 
@@ -77,7 +77,7 @@ async def download_report(report_id: uuid.UUID, session: AsyncSession = Depends(
         ReportFile.id == report_id, ReportFile.tenant_id == tenant_id))
     if f is None:
         raise HTTPException(status_code=404, detail="보고서 파일을 찾을 수 없습니다")
-    return Response(f.content, media_type=DOCX, headers={
+    return Response(f.content, media_type=HWPX, headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.file_name)}"})
 
 

@@ -1,5 +1,5 @@
-"""What a report says: the values of the indicator screens, the rules' texts and the 소명 sentences, put into the
-track's template (WO-24~28).
+"""What a report says: the values of the indicator screens, the rules' texts and the 소명 sentences, by the
+names that stand for them in the track's form (WO-24~28).
 
 A cell without a value is empty: not applicable, or not entered yet. 0 is "0". "-" is only for a ratio that cannot be
 calculated because its denominator is 0 (WO-26).
@@ -8,14 +8,17 @@ calculated because its denominator is 0 (WO-26).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
 
 from ieqas.calc.language import CLAIM_COUNTED, CLAIM_EXCLUDED_NEW
 from ieqas.calc.types import IndicatorValue
 from ieqas.core.decimal_utils import format_decimal
 from ieqas.domain import CLAIM_CODES, Indicator, ResultStatus, SchoolType
-from ieqas.reports import template
 from ieqas.rules.engine import COMPARATOR_TEXT, RuleNotFound, RuleSet
 from ieqas.rules.loader import TRACK_KO, load_seed_rules, seed_years
 
@@ -25,6 +28,18 @@ LANGUAGE = (Indicator.LANG_NEW, Indicator.LANG_ENROLLED)
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 ROSTER_NOTE = "(명단은 엑셀 비고란 '소명자' 참조)"
 FILE_NAME_LIMIT = 60  # of the school's name
+FORMS = Path(__file__).parent
+TOKEN = re.compile(r"\$\{([^}]+)\}")
+
+
+@lru_cache(maxsize=None)
+def settings() -> dict:
+    """Read only: the caller must not change it."""
+    return yaml.safe_load((FORMS / "settings.yaml").read_text(encoding="utf-8"))
+
+
+def replace_tokens(text: str, value_of: Callable[[str], str]) -> str:
+    return TOKEN.sub(lambda m: value_of(m.group(1)), text)
 
 
 @dataclass(frozen=True)
@@ -74,7 +89,7 @@ class _LawTable:
 
     def _with(self, key: str, number: str, **letters) -> str:
         """``120 (B)``; only the letter, as the sample prints it, while there is no number."""
-        text = template.replace_tokens(self.pattern[key], {"number": number, **letters}.__getitem__)
+        text = replace_tokens(self.pattern[key], {"number": number, **letters}.__getitem__)
         return text if number else text.strip().removeprefix("(").removesuffix(")") if "\n" not in text else text.strip()
 
     def row(self, i: int) -> dict[str, str]:
@@ -101,7 +116,7 @@ def _law_table(outcome, pattern: dict) -> _LawTable:
 
 
 def rule_text(rules: RuleSet, spec: dict) -> str:
-    """The threshold(s) a template names, e.g. "60% 이상", "6~8% 미만" over the size bands, "70~80% 이상" over 수도권."""
+    """The threshold(s) a form names, e.g. "60% 이상", "6~8% 미만" over the size bands, "70~80% 이상" over 수도권."""
     params = spec.get("param", "")
     found = next((f for p in ([params] if isinstance(params, str) else params) if (f := _find(rules, spec, p))), None)
     if not found:
@@ -193,18 +208,35 @@ def claim_sentence(indicator: str, outcome) -> str:
 # ───────────── the document ─────────────
 
 
-class _Report:
+class Report:
     def __init__(self, data: ReportData) -> None:
+        if data.track not in TRACKS:
+            raise ValueError(f"no report for {data.track}")
         self.data = data
-        self.spec = template.load(data.track)
-        self.cover = template.load("cover")
         self.values: dict[str, str] = {}
         for key, outcome in data.outcomes.items():
             if outcome is not None and hasattr(outcome, "after"):
                 for stage in ("before", "after"):
                     for name, text in shown_values(getattr(outcome, stage)).items():
                         self.values[f"{key}.{stage}.{name}"] = text
-        self.law = _law_table(data.outcomes.get(Indicator.LAW_EDU), self.spec["law"])
+        self.law = _law_table(data.outcomes.get(Indicator.LAW_EDU), settings()["law"])
+
+    def field(self, name: str) -> str:
+        """What a ``${name}`` in the .hwpx form stands for: a number of the screens, a typed text, a 소명 내용, or a
+        :meth:`token` of the texts. The 법령교육 rows are in :meth:`programs`."""
+        group, _, rest = name.partition(".")
+        if group == "input":
+            return (self.data.inputs.get(rest) or "").strip()
+        if group == "claims":
+            return claim_sentence(rest, self.data.outcomes.get(rest))
+        if rest and group in list(Indicator):
+            return self.values.get(name, "")
+        return self.token(name)
+
+    def programs(self, at_least: int) -> list[dict[str, str]]:
+        """The 법령교육 table, a dict of values per row. The totals are in each: their cells go down over the rows."""
+        length = max(len(self.law.rows), at_least)
+        return [{**self.law.totals(length), **self.law.row(i)} for i in range(length)]
 
     def token(self, name: str) -> str:
         d = self.data
@@ -216,82 +248,21 @@ class _Report:
             case "school":
                 return d.school
             case "school_type":
-                return self.cover["school_types"][d.rules.school_type]
+                return settings()["school_types"][d.rules.school_type]
             case "campus":
-                return self.cover["campuses"][d.campus]
+                return settings()["campuses"][d.campus]
+            case "draft":
+                return settings()["draft"]["header"] if d.draft else ""
         if name.startswith("formula."):
             return formula_text(d.rules, name.removeprefix("formula."))
-        return rule_text(d.rules, self.spec["rules"][name])
-
-    def text(self, block: dict) -> str:
-        return template.replace_tokens(block.get("text", ""), self.token)
-
-    def blocks(self, blocks: list[dict]) -> list[dict]:
-        out = []
-        for b in blocks:
-            if "table" in b:
-                out.append(template.table(b, self.rows(b["rows"])))
-            elif "claims" in b:
-                if sentence := claim_sentence(b["claims"], self.data.outcomes.get(b["claims"])):
-                    out[-1]["keep_next"] = True  # its heading stays on the page of the sentence
-                    out.append(template.paragraph({k: v for k, v in b.items() if k != "claims"}, sentence))
-            else:
-                out.append(template.paragraph(b, self.text(b)))
-        return out
-
-    def rows(self, rows: list[dict]) -> list[dict]:
-        if not any("repeat" in r for r in rows):
-            return [self.row(r, self.values) for r in rows]
-        first, following = (next(r for r in rows if r.get("repeat") == part) for part in ("first", "next"))
-        length = max(len(self.law.rows), sum("repeat" in r for r in rows))
-        values = {**self.values, **self.law.totals(length)}
-        out = []
-        for r in rows:
-            if r is first:
-                out += [self.row(following if i else first, {**values, **self.law.row(i)}) for i in range(length)]
-            elif r is not following:
-                out.append(self.row(r, values))
-        return out
-
-    def row(self, row: dict, values: dict[str, str]) -> dict:
-        cells = []
-        for c in row["cells"]:
-            if "value" in c:
-                text = values.get(c["value"], "")
-            elif "input" in c:
-                text = (self.data.inputs.get(c["input"]) or "").strip()
-            else:
-                text = self.text(c)
-            cells.append(template.cell(c, text))
-        return {"height": row["height"], "cells": cells}
-
-
-def build(data: ReportData) -> dict:
-    """{page, default, page_number, header, sections: [{blocks, numbered}]}: everything the .docx needs."""
-    if data.track not in TRACKS:
-        raise ValueError(f"no report for {data.track}")
-    fmt = template.load("format")
-    report = _Report(data)
-    body = report.blocks(report.spec["body"])
-    sections = [{"blocks": body, "numbered": True}]
-    if data.cover:
-        sections = [{"blocks": report.blocks(report.cover["cover"]), "numbered": False},
-                    {"blocks": report.blocks(report.spec["toc"]), "numbered": False}, *sections]
-    else:
-        body[0].pop("page_break", None)  # the document begins with it
-    draft, number = fmt["draft"], fmt["page_number"]
-    return {
-        "page": fmt["page"], "default": template.paragraph({})["font"], "sections": sections,
-        "header": template.paragraph({"style": draft["style"]}, draft["header"]) if data.draft else None,
-        "page_number": {**template.paragraph({"style": number["style"]}, number["text"]), "start": number["start"]},
-    }
+        return rule_text(d.rules, settings()["rules"][name])
 
 
 def file_name(data: ReportData) -> str:
     """Letters, digits, spaces and . _ - only (WO-29)."""
-    fmt = template.load("format")
+    names = settings()
     school = " ".join(re.sub(r"[^\w .\-]", " ", data.school).split())[:FILE_NAME_LIMIT].strip() or "대학"
-    return template.replace_tokens(fmt["file_name"], {
+    return replace_tokens(names["file_name"], {
         "school": school, "year": str(data.year), "track": TRACK_KO[data.track],
-        "draft": fmt["draft"]["file"] if data.draft else "",
+        "draft": names["draft"]["file"] if data.draft else "",
     }.__getitem__)
