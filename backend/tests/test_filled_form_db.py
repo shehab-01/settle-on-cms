@@ -23,7 +23,7 @@ from ieqas.reports.appendix import claimants, lists_of
 from ieqas.reports.filled_form import FilledForm, Roster
 from ieqas.tools import libreoffice
 from ieqas.tools.form_fill import auto_cells, cell_map
-from models import AuditLog
+from models import AuditLog, ExemptionRecord
 from tests.test_year_closing_db import closable
 from tests.test_year_view_db import client_of, full_school
 
@@ -143,6 +143,27 @@ def test_the_formulas_say_true_after_recalculation(run_db, tmp_path) -> None:
                     assert fresh[check[0]][check[1]].value is True, (track, indicator, stage)
                     assert cached[check[0]][check[1]].value is True
                     assert cached[sheet][auto].value == fresh[sheet][auto].value
+    run_db(body)
+
+
+def test_an_empty_term_of_a_dropout_claimant_is_a_warning(run_db) -> None:
+    async def body(session):
+        tenant = await settled(session)
+        async with client_of(session, tenant) as client:
+            async def overview(track="monitoring"):
+                return (await client.get("/ieqas/submission", params={"track": track})).json()
+
+            [gone] = (await overview())["form_warnings"]
+            assert "양식 1" in gone and "X99" in gone
+            claims = (await session.scalars(select(ExemptionRecord).where(
+                ExemptionRecord.tenant_id == tenant.id, ExemptionRecord.indicator == "dropout"))).all()
+            listed = {e.student_no for e in lists_of((await ieqas_recalc.compute(session, tenant, "monitoring")).outcomes)["dropout"]}
+            for c in claims:
+                c.term = None
+            await session.flush()
+            [_, text] = (await overview())["form_warnings"]
+            assert f"연도/학기가 없는 {len(listed)}명" in text and all(no in text for no in listed) and listed
+            assert (await overview("survey"))["form_warnings"] == []  # no 중도탈락 there
     run_db(body)
 
 

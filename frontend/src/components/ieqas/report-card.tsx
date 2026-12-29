@@ -25,7 +25,7 @@ const primary = "rounded-md bg-blue px-3.5 py-1.5 text-[12px] font-bold text-whi
 const plain =
   "rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:text-blue disabled:opacity-50";
 
-/** What goes to the 재단, for the track and the 평가연도 on the screen: 보고서 만들기 (WO-21, 28, 29), 제출 파일 준비 and the
+/** What goes to the 재단, for the track and the 평가연도 on the screen: 보고서 생성 (WO-21, 28, 29), 제출 파일 준비 and the
  * 이력 of the reports (WO-31). */
 export function ReportCards({ track }: { track: Track }) {
   return (
@@ -41,7 +41,7 @@ export function ReportCards({ track }: { track: Track }) {
   );
 }
 
-const makeTitle = (track: Track) => `정량지표 보고서 만들기 · ${TRACK_LABEL[track]}`;
+const makeTitle = (track: Track) => `정량지표 보고서 생성 · ${TRACK_LABEL[track]}`;
 
 function Report({ track }: { track: ReportTrack }) {
   const [state, setState] = React.useState<ReportState | null>(null);
@@ -183,7 +183,7 @@ function Report({ track }: { track: ReportTrack }) {
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <button type="button" onClick={make} disabled={busy !== null || state.blocks.length > 0} className={primary}>
-            보고서 만들기
+            보고서 생성
           </button>
           <Tick checked={cover} disabled={busy !== null} onChange={setCover}>
             표지·목차 포함

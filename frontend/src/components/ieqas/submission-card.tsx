@@ -130,6 +130,11 @@ export function SubmissionCard({
                   값을 채운 파일은 위 카드에서 보고서를 만들 수 있게 되면 받을 수 있습니다.
                 </span>
               )}
+              {state.form_warnings.map((n) => (
+                <span key={n} className="mt-1.5 block rounded-lg bg-amber-lt px-3 py-2 text-[11.5px] leading-[1.6] text-slate-700">
+                  {n}
+                </span>
+              ))}
               {state.form_notes.map((n) => (
                 <span key={n} className="block text-[11.5px] text-slate-500">
                   {n}

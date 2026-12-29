@@ -202,4 +202,6 @@ def filled_form(track: str, year: int, school: str, lists: dict[str, list[Entry]
     cells[COVER] = school
     if gone := [e.student_no for e in lists.get(Indicator.DROPOUT, ()) if e.student_no not in data.students]:
         warnings.append(f"중도탈락 소명자 중 학생 명단(양식 1)에 없는 {len(gone)}명은 성명·국적·학과를 직접 적으세요: {', '.join(gone)}")
+    if no_term := [e.student_no for e in lists.get(Indicator.DROPOUT, ()) if not e.row.term]:
+        warnings.append(f"중도탈락 소명자 중 연도/학기가 없는 {len(no_term)}명은 엑셀에 직접 적으세요: {', '.join(no_term)}")
     return FilledForm(cells, results, rosters(track, year, lists, outcomes, data, ctx), warnings)

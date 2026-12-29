@@ -73,7 +73,7 @@ def _file(f: ReportFile, by: str | None, closed: YearClosing | None) -> dict:
 
 
 async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
-    """The 보고서 만들기 card of a track, for the 평가연도 being worked on."""
+    """The 보고서 생성 card of a track, for the 평가연도 being worked on."""
     check_track(track)
     closed = await _closing(session, tenant)
     files = (await session.execute(

@@ -64,7 +64,7 @@ async def make_report(body: MakeReport, session: AsyncSession = Depends(get_db),
     except ReportError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     session.add(_audit(user, "REPORT_CREATE", tenant,
-                       f"보고서 만들기: {made['year']} {TRACK_KO[body.track]}{' 초안' if made['draft'] else ''}",
+                       f"보고서 생성: {made['year']} {TRACK_KO[body.track]}{' 초안' if made['draft'] else ''}",
                        {k: made[k] for k in ("id", "file_name", "track", "draft", "with_cover", "rule_year")}))
     await session.commit()  # get_db commits after the response is sent: the screen downloads it at once
     return made

@@ -102,10 +102,10 @@ async def filled(session: AsyncSession, tenant: Tenant, track: str) -> tuple[str
 
 
 def _form_notes(tenant: Tenant, track: str, form: FilledForm) -> list[str]:
-    """What the staff should know before they send the filled workbook."""
+    """What SettleOn did to the 재단's form; what the staff still have to write is in form_warnings."""
     template = template_path(track, tenant.eval_year)
     added = [f"{LABELS[r.indicator]} {n}행" for r in form.rosters if (n := form_xlsx.added_rows(template, r))]
-    return ([f"명단이 양식의 칸보다 많아 표 아래에 행을 추가합니다: {', '.join(added)}"] if added else []) + form.warnings
+    return ([f"명단이 양식의 칸보다 많아 표 아래에 행을 추가합니다: {', '.join(added)}"] if added else [])
 
 
 async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
@@ -123,6 +123,7 @@ async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
         "form": _form_name(tenant, track),
         "filled_form": _name(session, tenant, track, "workbook"),
         "form_notes": _form_notes(tenant, track, year.form) if year.form else [],
+        "form_warnings": year.form.warnings if year.form else [],
         "evidence_zip": _name(session, tenant, track, "evidence_zip"),
         # attached: with a file here; missing: the 마감 점검's. The rest need none, or gave an ID of their own system
         "claims": {"total": total, "attached": attached, "missing": missing,

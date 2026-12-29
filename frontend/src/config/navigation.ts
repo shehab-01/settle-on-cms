@@ -93,7 +93,7 @@ export const primaryNav: PrimarySection[] = [
       { type: "link", label: "엑셀 업로드", href: "/dashboard/upload" },
       { type: "link", label: "보완 입력", href: "/dashboard/supplement" },
       { type: "link", label: "서식 검증", href: "/dashboard/form-check" },
-      { type: "link", label: "보고서 만들기", href: "/dashboard/indicators#report" },
+      { type: "link", label: "보고서 생성", href: "/dashboard/indicators#report" },
     ],
   },
   {

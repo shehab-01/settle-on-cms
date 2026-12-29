@@ -19,9 +19,10 @@ export type SubmissionState = {
   year: number;
   /** file name of the 재단's blank workbook of the year; null while there is none */
   form: string | null;
-  /** the same workbook with SettleOn's values; the notes are what the staff should know before sending it */
+  /** the same workbook with SettleOn's values; the warnings are what the staff still have to write in it */
   filled_form: string;
   form_notes: string[];
+  form_warnings: string[];
   evidence_zip: string;
   /** 소명자 by indicator; missing = 증빙 없는 소명, as the 마감 점검 counts them */
   claims: { total: number; attached: number; missing: number; folders: string[] };

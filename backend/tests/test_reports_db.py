@@ -1,4 +1,4 @@
-"""보고서 만들기 (work order v1.1, WO-21, 28, 29; api/services/reports.py): what blocks a report for submission, that it shows
+"""보고서 생성 (work order v1.1, WO-21, 28, 29; api/services/reports.py): what blocks a report for submission, that it shows
 the screens' values, the 초안, and the files kept.
 
 Run with IEQAS_TEST_DATABASE_URL set to a database migrated to head; each test is rolled back.
@@ -133,7 +133,7 @@ def test_the_files_are_kept_and_only_those_of_the_closed_values_are_for_submissi
             assert len(r.content) == stored.size_bytes and r.content[:2] == b"PK"
             audit = list(await session.scalars(select(AuditLog).where(
                 AuditLog.tenant_id == tenant.id, AuditLog.action == "REPORT_CREATE")))
-            assert len(audit) == 2 and audit[0].meta["summary"] == "보고서 만들기: 2026 모니터링"
+            assert len(audit) == 2 and audit[0].meta["summary"] == "보고서 생성: 2026 모니터링"
 
             # a reset deletes the data, not what was made from it
             await tenant_reset.reset(session, tenant, None)
