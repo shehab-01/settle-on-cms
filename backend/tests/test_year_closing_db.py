@@ -46,7 +46,8 @@ FREE = {
     "PATCH /users/{user_id}/status",
     "POST /visa/changes", "PATCH /visa/changes/{change_id}", "DELETE /visa/changes/{change_id}",
     "PATCH /visa/student/{student_no}", "PUT /students/{sno}/visa", "DELETE /students/{sno}/visa",
-    "POST /ieqas/form-check", "POST /ieqas/template-check", "POST /ieqas/reports", "POST /indicators/history/import", "PUT /tenant/config",
+    "POST /ieqas/form-check", "POST /ieqas/template-check", "POST /ieqas/reports",
+    "PUT /ieqas/submission/{track}/checks", "POST /indicators/history/import", "PUT /tenant/config",
     "POST /tenant/years", "POST /tenant/years/{year}/close", "POST /tenant/years/{year}/reopen",
     "POST /tenant/years/{year}/promote", "DELETE /tenant/years/{year}",
 }

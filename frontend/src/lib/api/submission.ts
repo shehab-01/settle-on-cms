@@ -1,0 +1,48 @@
+import { axiosInstance } from "@/lib/api/client";
+import type { ReportTrack } from "@/lib/api/reports";
+import { saveBlob } from "@/lib/api/tenant";
+
+/**
+ * 제출 파일 준비 (WO-31), for the 평가연도 on the screen; 모니터링 and 실태조사 only.
+ *
+ *   getSubmission      → GET /ieqas/submission?track=…
+ *   saveChecks         → PUT /ieqas/submission/{track}/checks
+ *   downloadBlankForm  → GET /ieqas/submission/{track}/form
+ *   downloadFilledForm → GET /ieqas/submission/{track}/filled
+ *   downloadEvidenceZip → GET /ieqas/submission/{track}/evidence
+ */
+
+export type SubmissionChecks = { evidence: boolean; best_practice: boolean };
+
+export type SubmissionState = {
+  track: ReportTrack;
+  year: number;
+  /** file name of the 재단's blank workbook of the year; null while there is none */
+  form: string | null;
+  /** the same workbook with SettleOn's values; the notes are what the staff should know before sending it */
+  filled_form: string;
+  form_notes: string[];
+  evidence_zip: string;
+  /** 소명자 by indicator; missing = 증빙 없는 소명, as the 마감 점검 counts them */
+  claims: { total: number; attached: number; missing: number; folders: string[] };
+  checks: SubmissionChecks;
+};
+
+export async function getSubmission(track: ReportTrack): Promise<SubmissionState> {
+  return (await axiosInstance.get<SubmissionState>("/ieqas/submission", { params: { track } })).data;
+}
+
+export async function saveChecks(track: ReportTrack, checks: Partial<SubmissionChecks>): Promise<SubmissionChecks> {
+  return (await axiosInstance.put<SubmissionChecks>(`/ieqas/submission/${track}/checks`, { checks })).data;
+}
+
+async function download(path: string, name: string): Promise<void> {
+  const res = await axiosInstance.get<Blob>(path, { responseType: "blob" });
+  saveBlob(res.data, name);
+}
+
+export const downloadBlankForm = (s: SubmissionState) => download(`/ieqas/submission/${s.track}/form`, s.form ?? "");
+
+export const downloadFilledForm = (s: SubmissionState) => download(`/ieqas/submission/${s.track}/filled`, s.filled_form);
+
+export const downloadEvidenceZip = (s: SubmissionState) => download(`/ieqas/submission/${s.track}/evidence`, s.evidence_zip);

@@ -153,9 +153,13 @@ def formula_text(rules: RuleSet, name: str) -> str:
 # ───────────── 소명 내용 ─────────────
 
 
-def _short(label: str) -> str:
+def short_label(label: str) -> str:
     """A 소명 유형 without its explanation: "편입·재입학 (국내 타 대학 재학)" → "편입·재입학"."""
     return re.split(r" \(|:", label)[0].strip()
+
+
+def language_label(indicator: str, code: int) -> str:
+    return f"{CIRCLED[code - 1]} {short_label(CLAIM_CODES[indicator][code])}"
 
 
 def _claims(indicator: str, outcome) -> Iterable[tuple[int | None, str, str, str | None]]:
@@ -173,12 +177,11 @@ def _claims(indicator: str, outcome) -> Iterable[tuple[int | None, str, str, str
     elif indicator == Indicator.DROPOUT:
         for r in outcome.rows:
             if r.counted:
-                yield r.code, r.student_no, _short(CLAIM_CODES[indicator][r.code]), r.other_reason
+                yield r.code, r.student_no, short_label(CLAIM_CODES[indicator][r.code]), r.other_reason
     else:
         for r in outcome.rows:
             if r.claim_status in (CLAIM_COUNTED, CLAIM_EXCLUDED_NEW):
-                label = _short(CLAIM_CODES[indicator][r.claim_code])
-                yield r.claim_code, r.student_no, f"{CIRCLED[r.claim_code - 1]} {label}", r.claim_reason
+                yield r.claim_code, r.student_no, language_label(indicator, r.claim_code), r.claim_reason
 
 
 def claim_sentence(indicator: str, outcome) -> str:
@@ -258,11 +261,11 @@ class Report:
         return rule_text(d.rules, settings()["rules"][name])
 
 
-def file_name(data: ReportData) -> str:
-    """Letters, digits, spaces and . _ - only (WO-29)."""
+def file_name(data: ReportData, kind: str = "file_name") -> str:
+    """Letters, digits, spaces and . _ - only (WO-29). ``kind``: the setting with the pattern."""
     names = settings()
     school = " ".join(re.sub(r"[^\w .\-]", " ", data.school).split())[:FILE_NAME_LIMIT].strip() or "대학"
-    return replace_tokens(names["file_name"], {
+    return replace_tokens(names[kind], {
         "school": school, "year": str(data.year), "track": TRACK_KO[data.track],
         "draft": names["draft"]["file"] if data.draft else "",
     }.__getitem__)

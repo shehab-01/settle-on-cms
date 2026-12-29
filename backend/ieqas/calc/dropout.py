@@ -2,7 +2,8 @@
 
 소명 전 = 공시 4-바-2 학위과정 values (B6:D6), 소명 후 = the C-1 소명 values (B10:D10, e.g. 2학기 미만 수료자 제외).
 The C-1 rate cell has no formula; the 01 reports round at the third decimal, so rate = ROUND(①/②×100, 2).
-The pass level depends on the size band of 전체 유학생 = 공시 4-바-2 외국 재적학생 총계(A) (U-05).
+The pass level depends on the size band of the school: its 학위과정 외국인 유학생 수 of 4.1 of the 평가연도 in 정보공시, without
+어학연수생 (재단 회신 2026-12-28; until then 4-바-2 총계(A)).
 
 The roster recount (D-04) — 재적 (재학·휴학) on 2025-04-01 and 자퇴·제적 in 2025-03-01..2026-02-28 — is kept in
 ``detail`` for the 공시 comparison (WO-09).
@@ -153,7 +154,7 @@ def compute_dropout(disclosure: DropoutDisclosureIn | None, students: dict[str, 
     band_warning = None
     if band_n is None:
         band_n = disclosure.enrolled
-        band_warning = "구간 판정: 4-바-2 외국 재적학생 총계(A)가 없어 학위과정 재적 인원으로 대신 판정했습니다"
+        band_warning = "구간 판정: 4.1 공시 학위과정 외국인 유학생 수가 없어 공시 4-바-2의 학위과정 재적 인원으로 대신 판정했습니다"
     rule = rules.tier("DROPOUT", band_n)
 
     def stage_value(stage: str, enrolled: int, dropped: int) -> IndicatorValue:

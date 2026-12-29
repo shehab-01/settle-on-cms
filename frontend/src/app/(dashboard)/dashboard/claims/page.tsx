@@ -11,6 +11,7 @@ import { SectionCard } from "@/components/common/section-card";
 import { COUNCIL_TEXT, fmtRatio, isCouncilCode, termLabel } from "@/components/ieqas/format";
 import { DropoutClaimGuide, EnglishScoreTable, HelpTip, helpKey } from "@/components/ieqas/help-tip";
 import { schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
+import { EvidenceZipLink } from "@/components/ieqas/submission-card";
 import {
   deleteEvidence,
   downloadEvidence,
@@ -227,7 +228,7 @@ function Status({ row, selected, noReason }: { row: ClaimRow; selected: boolean;
   return s ? <Pill tone={s.tone}>{s.text}</Pill> : <Pill tone="slate">계산 중</Pill>;
 }
 
-function Preview({ screen, dirty }: { screen: ClaimScreen; dirty: boolean }) {
+function Preview({ screen, dirty, children }: { screen: ClaimScreen; dirty: boolean; children?: React.ReactNode }) {
   const before = screen.before.ratio;
   const after = screen.after.ratio;
   const diff = before !== null && after !== null ? Number(after) - Number(before) : null;
@@ -247,6 +248,7 @@ function Preview({ screen, dirty }: { screen: ClaimScreen; dirty: boolean }) {
         )}
       </span>
       {dirty && <span className="text-[11px] font-bold text-amber-ink">저장 전 미리보기</span>}
+      {children}
     </div>
   );
 }
@@ -734,7 +736,9 @@ export default function ClaimsPage() {
             소명을 넣어도 소명 전 값은 바뀌지 않고 소명 후 값만 변합니다.
           </div>
           <div className="mt-2">
-            <Preview screen={screen} dirty={dirty} />
+            <Preview screen={screen} dirty={dirty}>
+              {school && school.track !== "new" && <EvidenceZipLink track={school.track} version={tabs} />}
+            </Preview>
           </div>
           {blocker && <div className="mt-2 text-[11.5px] font-semibold text-orange">{blocker}</div>}
           {!closed && <div className="mt-3 flex gap-2">

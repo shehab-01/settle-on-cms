@@ -35,7 +35,6 @@ type Form = {
   tuition_basis_option: TenantConfig["tuition_basis_option"];
   law_basis_option: TenantConfig["law_basis_option"];
   law_exclude_leavers: boolean;
-  new_teps_basis: TenantConfig["new_teps_basis"];
   enrolled_foreign_count: string;
   new_foreign_override_degree: string;
   new_foreign_override_grad: string;
@@ -55,7 +54,6 @@ function toForm(c: TenantConfig): Form {
     tuition_basis_option: c.tuition_basis_option,
     law_basis_option: c.law_basis_option,
     law_exclude_leavers: c.law_exclude_leavers,
-    new_teps_basis: c.new_teps_basis,
     enrolled_foreign_count: str(c.enrolled_foreign_count),
     new_foreign_override_degree: str(c.new_foreign_override_degree),
     new_foreign_override_grad: str(c.new_foreign_override_grad),
@@ -117,7 +115,6 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
       tuition_basis_option: form.tuition_basis_option,
       law_basis_option: form.law_basis_option,
       law_exclude_leavers: form.law_exclude_leavers,
-      new_teps_basis: form.new_teps_basis,
     };
     if (form.eval_year) body.eval_year = Number(form.eval_year);
     for (const key of COUNT_FIELDS) {
@@ -284,17 +281,6 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
             <option value="option2">선택2 · {basis.law.option2.day} 재학 · {basis.law.option2.period}</option>
           </select>
         </Field>
-        <Field label="NEW TEPS 환산 기준" hint="영어트랙 신입 성적 판정 (U-01)">
-          <select
-            className={field}
-            value={form.new_teps_basis}
-            onChange={(e) => set("new_teps_basis", e.target.value as Form["new_teps_basis"])}
-            disabled={disabled}
-          >
-            <option value="form_326">서식 기준 326점</option>
-            <option value="table_202">환산표 기준 202점</option>
-          </select>
-        </Field>
         <div className="flex flex-wrap items-center gap-2 self-end pb-2 text-[11.5px] font-semibold text-slate-600">
           <label className="flex items-center gap-2">
             <input
@@ -361,7 +347,7 @@ export function TenantConfigForm({ onSaved }: { onSaved?: (config: TenantConfig)
             disabled={disabled || form.school_type !== "4YEAR"}
           />
         </Field>
-        <Field label="전체 유학생 수 (공시 4-바-2 총계)" hint="중도탈락 구간 판정 모수 · 임시 기준 (U-05)">
+        <Field label="학위과정 외국인 유학생 수 (4.1 공시)" hint="중도탈락 구간 판정에 씁니다. 어학연수생은 빼고 입력하세요">
           <input
             className={field}
             inputMode="numeric"

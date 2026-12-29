@@ -75,7 +75,7 @@ def test_text_values_match_workbook(seed, workbook_rows) -> None:
         elif key == "LANG.EN.TOEFL_IBT":
             assert {r.value for r in rules} == {Decimal("3.5"), Decimal("59")}
         elif key == "LANG.EN.NEW_TEPS":
-            assert {r.value for r in rules} == {Decimal("202"), Decimal("326")}
+            assert {r.value for r in rules} == {Decimal("202")}  # 재단 회신 2026-12-28; the workbook lists 326 too
         elif key.endswith(".alt"):  # '3 (200명 미만 4)'
             tiers = sorted(rules, key=lambda r: r.tier or 0)
             by_tier = {(r.lower_bound, r.upper_bound, r.value) for r in tiers}

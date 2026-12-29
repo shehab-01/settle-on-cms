@@ -101,7 +101,7 @@ def _language_checks(row: dict) -> list[str]:
     test = row.get("test")
     if test is not None:
         family, grade, score = test
-        if family not in (TestFamily.NONE,) and row.get("test_date") is None:
+        if family not in (TestFamily.NONE, TestFamily.TOEFL_IBT) and row.get("test_date") is None:
             errors.append("성적취득일자가 필요합니다")
         if family in (TestFamily.TOPIK, TestFamily.CEFR) and grade is None and row.get("grade") is None:
             errors.append("등급(예: TOPIK 4급, CEFR B2)이 필요합니다")
@@ -109,6 +109,12 @@ def _language_checks(row: dict) -> list[str]:
                 and score is None and row.get("score") is None:
             errors.append("점수가 필요합니다")
     return errors
+
+
+def _language_warnings(row: dict) -> list[str]:
+    if row.get("test") is not None and row["test"][0] == TestFamily.TOEFL_IBT and row.get("test_date") is None:
+        return ["성적취득일자(응시일)가 없어 점수로 iBT 구·신 기준을 고릅니다. 입학 전 응시인지 확인하세요"]
+    return []
 
 
 def _scope(value) -> str | None:
@@ -186,7 +192,7 @@ FORMS: dict[str, FormSpec] = {
             Column("other_reason", "기타 소명사유", ("기타소명사유", "기타 소명사유")),
             Column("evidence_ref", "증빙 ID", ("증빙ID", "증빙")),
         ),
-        check=_language_checks,
+        check=_language_checks, warn=_language_warnings,
     ),
     "4": FormSpec(
         "4", "출석률·평균학점",

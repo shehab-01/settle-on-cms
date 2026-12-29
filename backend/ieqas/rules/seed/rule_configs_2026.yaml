@@ -164,8 +164,7 @@ rules:
   - {mapping_key: "LANG.EN.TOEFL_IBT", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: old_scale, comparator: gte, value: 59, unit: 점, valid_to: "2026-01-20", source: "서식 C-2 (응시일 2026.1.20까지 IBT 59점)", status: "확정(정의 확인 필요)"}
   - {mapping_key: "LANG.EN.TOEFL_IBT", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: new_scale, comparator: gte, value: 3.5, unit: 점, valid_from: "2026-01-21", source: "서식 C-2 (IBT 3.5 이상)", status: "확정(정의 확인 필요)"}
   - {indicator: LANG_EN_SCALE_MAX, tracks: ["*"], school_types: ["*"], variant: TOEFL_IBT, param: new_scale, comparator: lte, value: 6, unit: 점, valid_from: "2026-01-21", source: "2026.1.21. 이후 TOEFL iBT 1~6 밴드 척도: 범위 밖 점수는 구 척도 점수로 보고 불인정"}
-  - {mapping_key: "LANG.EN.NEW_TEPS", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: NEW_TEPS, param: form_326, comparator: gte, value: 326, unit: 점, source: "신청서식·01 보고서 작성방법 5)", status: "미확정(U-01)"}
-  - {mapping_key: "LANG.EN.NEW_TEPS", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: NEW_TEPS, param: table_202, comparator: gte, value: 202, unit: 점, source: "편람 신구대조표", status: "미확정(U-01)"}
+  - {mapping_key: "LANG.EN.NEW_TEPS", indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: NEW_TEPS, comparator: gte, value: 202, unit: 점, source: "편람 신구대조표; 재단 회신 2026-12-28 (서식의 326점은 오류)"}
   - {indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TOEFL_CBT, comparator: gte, value: 197, unit: 점, source: "01 보고서 작성방법 5) (신규·모니터링·실태조사 공통)"}
   - {indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: IELTS, comparator: gte, value: 5.5, unit: 점, source: "01 보고서 작성방법 5) (신규·모니터링·실태조사 공통)"}
   - {indicator: LANG_EN_SCORE, tracks: ["*"], school_types: ["*"], variant: TEPS, comparator: gte, value: 600, unit: 점, source: "01 보고서 작성방법 5) (신규·모니터링·실태조사 공통)"}

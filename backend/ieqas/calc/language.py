@@ -7,6 +7,9 @@ Form columns (both sheets, both stages) are pairs (학위과정, 학위과정(�
 Each student counts once (default 11): 영어트랙 students by an English test first, then TOPIK; 한국어 tracks by TOPIK
 only. A score counts only if taken on or before the admission date (신입) or the 재학 basis date.
 
+TOEFL iBT has two scales (WO-32): the 응시일 chooses the rule. Without a 응시일 the score itself does (up to 6 is the new
+scale), and it counts with a warning. A score that does not fit the scale of its 응시일 is not counted and is flagged.
+
 소명 (after): 신입 code ⑨ (영어권) → 영어권 pair, other codes → 기타; code ⑤ (어학연수기관 자체평가) is capped at
 floor(cap% × (⑨+⑩)) students in student-number order (user decision 1). 재학: every code → 기타, no cap; code ②
 (신입생 제외) removes a 신입 student from the population instead.
@@ -65,6 +68,7 @@ CLAIM_NOT_THIS_YEAR = "not_this_year"  # the 자체평가 code in a 평가연도
 CLAIM_COMPLETION_OUT = "completion_out"  # 자체평가: 어학연수 수료일이 인정 기간 밖
 CLAIM_NO_EVIDENCE = "no_evidence"  # 증빙이 없으면 반영하지 않는 설정에서 증빙 없음
 CHECK_MET, CHECK_NOT_MET, CHECK_UNKNOWN = "met", "not_met", "unknown"
+SCALE_MISMATCH = "점수 체계 확인 필요"
 _DIGITS = re.compile(r"\d+")
 
 
@@ -106,6 +110,8 @@ class LangStudentRow:
     met_by: str | None = None
     test: str | None = None
     test_date: date | None = None  # 성적취득일자 of the counted test (C-2 세부현황)
+    below_test: str | None = None  # not met: the best score of the student's track, in time but too low
+    below_date: date | None = None
     claim_code: int | None = None
     claim_reason: str | None = None  # 기타 소명사유
     counted_after: str | None = None
@@ -118,6 +124,8 @@ class LangStudentRow:
     pretest_score: Decimal | None = None  # 사전평가 점수 of the 소명 (WO-R4)
     pretest_min: Decimal | None = None  # what this student needs
     pretest_below: bool = False  # 기준 미달: shown, the 소명 still counts
+    scale_mismatch: int = 0  # iBT scores that do not fit the scale of their 응시일 (WO-32)
+    undated: int = 0  # iBT scores without a 응시일, judged by their scale
     completed_on: date | None = None  # 어학연수 수료일 of a 자체평가 소명
     completion_check: str | None = None  # met | not_met (not counted) | unknown (확인 필요, still counted)
 
@@ -209,15 +217,19 @@ def english_scores(ctx: CalcContext) -> list[dict]:
     table on the language screens (WO-V6)."""
     out = []
     for family, label in ENGLISH_TEST_LABELS.items():
-        params = ctx.rules.params("LANG_EN_SCORE", variant=family)
-        if family == TestFamily.NEW_TEPS:
-            params = [ctx.new_teps_basis]
+        params = _english_params(ctx, family)
         found = [r for p in params if (r := ctx.rules.find("LANG_EN_SCORE", variant=family, param=p)) is not None]
         for r in sorted(found, key=lambda r: r.valid_from or date.min):
             period = f"응시일 {r.valid_to.isoformat()}까지" if r.valid_to else (
                 f"응시일 {r.valid_from.isoformat()}부터" if r.valid_from else "")
             out.append({"test": label, "minimum": r.threshold_text, "period": period})
     return out
+
+
+def _english_params(ctx: CalcContext, family: str) -> list[str]:
+    """NEW TEPS had two rules and a setting to choose one until 2026-12-28; a year closed before then still has them."""
+    params = ctx.rules.params("LANG_EN_SCORE", variant=family)
+    return [ctx.new_teps_basis] if family == TestFamily.NEW_TEPS and ctx.new_teps_basis in params else params
 
 
 def _variant(student: StudentIn) -> str:
@@ -232,17 +244,40 @@ class _Scorer:
     def topik_rule(self, student: StudentIn) -> Rule:
         return self.ctx.rules.get(self.topik_indicator, variant=_variant(student))
 
-    def english_rule(self, family: str, on: date) -> Rule | None:
-        rules = self.ctx.rules
-        if family == TestFamily.NEW_TEPS:
-            return rules.find("LANG_EN_SCORE", variant=family, param=self.ctx.new_teps_basis, on=on)
-        found = [r for p in rules.params("LANG_EN_SCORE", variant=family)
-                 if (r := rules.find("LANG_EN_SCORE", variant=family, param=p, on=on)) is not None]
+    def scale_max(self, family: str, param: str) -> Rule | None:
+        return self.ctx.rules.find("LANG_EN_SCALE_MAX", variant=family, param=param)
+
+    def has_scales(self, family: str) -> bool:
+        """The test has an old and a new scale this year, so a score without a 응시일 can still be placed."""
+        params = self.ctx.rules.params("LANG_EN_SCORE", variant=family)
+        return len(params) > 1 and any(self.scale_max(family, p) for p in params)
+
+    def english_rule(self, score: LanguageScoreIn) -> Rule | None:
+        family, on = score.test_family, score.test_date
+        found = [r for p in _english_params(self.ctx, family)
+                 if (r := self.ctx.rules.find("LANG_EN_SCORE", variant=family, param=p, on=on)) is not None]
+        if on is None and self.has_scales(family):
+            fits = self._scale_of(score)
+            found = [r for r in found if r.param == fits]
         return found[0] if len(found) == 1 else None
+
+    def _scale_of(self, score: LanguageScoreIn) -> str:
+        """The param of the scale the size of the score belongs to: the one with a maximum it does not pass, else the
+        one without a maximum."""
+        params = self.ctx.rules.params("LANG_EN_SCORE", variant=score.test_family)
+        limits = {p: self.scale_max(score.test_family, p) for p in params}
+        within = [p for p, m in limits.items() if m is not None and score.score is not None and m.holds(score.score)]
+        return (within or [p for p, m in limits.items() if m is None])[0]
+
+    def wrong_scale(self, score: LanguageScoreIn) -> bool:
+        if score.test_date is None or score.score is None or not self.has_scales(score.test_family):
+            return False
+        rule = self.english_rule(score)
+        return rule is not None and rule.param != self._scale_of(score)
 
     def english_check(self, score: LanguageScoreIn) -> str | None:
         """None when the score meets the rule, else the reason it does not."""
-        rule = self.english_rule(score.test_family, score.test_date)
+        rule = self.english_rule(score)
         if rule is None:
             return "인정 기준이 없는 시험"
         if score.test_family == TestFamily.CEFR:
@@ -252,10 +287,8 @@ class _Scorer:
             return f"{rule.threshold_text} 미달"
         if score.score is None:
             return "점수 누락"
-        scale_max = self.ctx.rules.find("LANG_EN_SCALE_MAX", variant=score.test_family, param=rule.param,
-                                        on=score.test_date)
-        if scale_max is not None and not scale_max.holds(score.score):
-            return f"응시일 기준 척도({scale_max.threshold_text}) 밖의 점수: 척도 확인 필요"
+        if self.wrong_scale(score):
+            return f"{SCALE_MISMATCH} (응시일 {score.test_date.isoformat()}의 기준은 {rule.threshold_text})"
         return None if rule.holds(score.score) else f"{rule.threshold_text} 미달"
 
     def evaluate(self, student: StudentIn, scores: list[LanguageScoreIn], deadline: date | None,
@@ -265,15 +298,18 @@ class _Scorer:
             row.notes.append("입학유형 누락: 한국어트랙(비예체능) 기준 적용")
         topik_rule = self.topik_rule(student)
         best: dict[str, LanguageScoreIn] = {}
+        in_time: list[LanguageScoreIn] = []
         for sc in sorted(scores, key=lambda s: (s.test_date or date.max, s.row_no)):
             if sc.test_family == TestFamily.NONE:
                 continue
-            if sc.test_date is None:
+            undated = sc.test_date is None and english_track and self.has_scales(sc.test_family)
+            if sc.test_date is None and not undated:
                 row.notes.append(f"{_label(sc)}: 성적취득일자 누락")
                 continue
-            if deadline is not None and sc.test_date > deadline:
+            if not undated and deadline is not None and sc.test_date > deadline:
                 row.notes.append(f"{_label(sc)}: 취득일 {sc.test_date.isoformat()}이 기준일 {deadline.isoformat()} 이후")
                 continue
+            in_time.append(sc)
             if sc.test_family == TestFamily.TOPIK:
                 level = topik_level(sc, self.ctx.rules)
                 if level is not None and topik_rule.holds(level):
@@ -283,7 +319,12 @@ class _Scorer:
             elif sc.test_family in ENGLISH_TESTS:
                 if not english_track:
                     row.notes.append(f"{_label(sc)}: 한국어트랙은 TOPIK만 인정")
-                elif (reason := self.english_check(sc)) is None:
+                    continue
+                row.scale_mismatch += self.wrong_scale(sc)
+                if undated:
+                    row.undated += 1
+                    row.notes.append(f"{_label(sc)}: 응시일이 없어 점수로 기준을 골랐습니다. 입학 전 응시인지 확인 필요")
+                if (reason := self.english_check(sc)) is None:
                     best.setdefault(ENGLISH, sc)
                 else:
                     row.notes.append(f"{_label(sc)}: {reason}")
@@ -294,6 +335,11 @@ class _Scorer:
                 row.met_by, row.test = category, _label(best[category])
                 row.test_date = best[category].test_date
                 return
+        topik = [s for s in in_time if s.test_family == TestFamily.TOPIK]
+        english = [s for s in in_time if english_track and s.test_family in ENGLISH_TESTS]
+        if english or topik:
+            low = english[-1] if english else max(topik, key=lambda s: topik_level(s, self.ctx.rules) or 0)
+            row.below_test, row.below_date = _label(low), low.test_date
 
 
 # ───────────── stages ─────────────
@@ -438,6 +484,7 @@ def compute_lang_new(students: dict[str, StudentIn], scores: list[LanguageScoreI
         value.detail["roster"] = roster
         value.warnings.extend(override_warnings)
     after.warnings.extend(claim_warnings)
+    after.warnings.extend(_scale_warnings(rows))
     after.warnings.extend(_pretest_warnings(rows))
     after.warnings.extend(_completion_warnings(rows))
     after.detail["claims"] = _summary(rows)
@@ -527,6 +574,7 @@ def compute_lang_enrolled(students: dict[str, StudentIn], scores: list[LanguageS
     after.detail["claims"] = _summary(rows)
     after.detail["claim1_candidates"] = [r.student_no for r in rows if r.candidate]
     after.warnings.extend(claim_warnings)
+    after.warnings.extend(_scale_warnings(rows))
     after.warnings.extend(_pretest_warnings(rows))
     return LangOutcome(before, after, sorted(rows, key=lambda r: (r.claim_code is None, r.student_no)))
 
@@ -557,6 +605,12 @@ def _pretest(row: LangStudentRow, claim: LangClaimIn, student: StudentIn, indica
     if not rule.holds(claim.pretest_score):
         row.pretest_below = True
         row.notes.append(f"사전평가 {format_decimal(claim.pretest_score)}점: 기준 미달 ({rule.threshold_text})")
+
+
+def _scale_warnings(rows: list[LangStudentRow]) -> list[str]:
+    wrong, undated = sum(r.scale_mismatch for r in rows), sum(r.undated for r in rows)
+    return ([f"{SCALE_MISMATCH} {wrong}건: TOEFL iBT 응시일과 점수 체계가 맞지 않아 반영하지 않았습니다"] if wrong else []) + (
+        [f"응시일이 없는 TOEFL iBT {undated}건은 점수로 기준을 골랐습니다. 입학 전 응시인지 확인하세요"] if undated else [])
 
 
 def _pretest_warnings(rows: list[LangStudentRow]) -> list[str]:

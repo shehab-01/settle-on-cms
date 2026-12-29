@@ -1,7 +1,7 @@
 """WO §9 완료 기준: once a 미확정 item is confirmed, replacing its setting is enough — U-01 needs one rule row.
 
-U-01: NEW TEPS 326 (신청서식) vs 202 (신구대조표). If the 재단 confirmed another number, the single national row
-``LANG_EN_SCORE.*.*.NEW_TEPS.form_326`` is updated and the next calculation uses it; no code changes.
+U-01: NEW TEPS is 202 since the 재단's answer of 2026-12-28. If it named another number, the single national row
+``LANG_EN_SCORE.*.*.NEW_TEPS`` is updated and the next calculation uses it; no code changes.
 Run with IEQAS_TEST_DATABASE_URL set; rolled back.
 """
 
@@ -33,18 +33,18 @@ def test_replacing_one_rule_row_changes_the_result(run_db) -> None:
         data = sample.sample_data()
         data.students["S01"] = dataclasses.replace(data.students["S01"], entry_track=EntryTrack.ENGLISH)
         data.scores = [s for s in data.scores if s.student_no != "S01"]
-        data.scores.append(LanguageScoreIn(99, "S01", "NEW_TEPS", Decimal(300), None, date(2025, 12, 1)))
-        tenant = await make_school(session)  # new_teps_basis = form_326 (the default)
+        data.scores.append(LanguageScoreIn(99, "S01", "NEW_TEPS", Decimal(200), None, date(2025, 12, 1)))
+        tenant = await make_school(session)
         await write(session, tenant, data)
 
         before = (await compute(session, tenant)).outcomes["lang_new"].before
-        assert _english(before.cells) == 0  # 300 < 326
+        assert _english(before.cells) == 0  # 200 < 202
 
         result = await session.execute(
             update(RuleConfig)
             .where(RuleConfig.tenant_id.is_(None), RuleConfig.year == 2026,
-                   RuleConfig.rule_key == "LANG_EN_SCORE.*.*.NEW_TEPS.form_326")
-            .values(value=300, status="확정"))
+                   RuleConfig.rule_key == "LANG_EN_SCORE.*.*.NEW_TEPS")
+            .values(value=200, status="확정"))
         assert result.rowcount == 1
 
         after = (await compute(session, tenant)).outcomes["lang_new"].before

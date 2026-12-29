@@ -34,12 +34,19 @@ def check_track(track: str) -> str:
     return track
 
 
-async def _blocks(session: AsyncSession, tenant: Tenant, calc: Calculation) -> list[dict]:
+async def open_items(session: AsyncSession, tenant: Tenant, calc: Calculation) -> list[dict]:
     """What stands between the year and its report; nothing does for a 초안."""
     if years.on_draft(session):
         return []
     found = await closing.check_of(session, tenant, calc)
     return [i for i in found["items"] if i["key"] in BLOCKING and i["count"]]
+
+
+async def ensure_settled(session: AsyncSession, tenant: Tenant, calc: Calculation, action: str) -> None:
+    """Refuses a file for the 재단 while an item is open. ``action``: "보고서를 만들"."""
+    if blocks := await open_items(session, tenant, calc):
+        raise ReportError(f"먼저 해결해야 {action} 수 있습니다: "
+                          + ", ".join(f"{b['label']} {b['count']}{b['unit']}" for b in blocks))
 
 
 async def _inputs(session: AsyncSession, tenant: Tenant, track: str) -> dict[str, str]:
@@ -74,7 +81,7 @@ async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
         .where(ReportFile.tenant_id == tenant.id, ReportFile.track == track)
         .order_by(ReportFile.created_at.desc(), ReportFile.id))).all()
     return {"track": track, "year": tenant.eval_year, "draft": years.on_draft(session), "closed": closed is not None,
-            "blocks": await _blocks(session, tenant, await compute(session, tenant, track)),
+            "blocks": await open_items(session, tenant, await compute(session, tenant, track)),
             "inputs": await _inputs(session, tenant, track), "files": [_file(f, by, closed) for f, by in files]}
 
 
@@ -82,9 +89,7 @@ async def make(session: AsyncSession, tenant: Tenant, track: str, with_cover: bo
     """Make the report from the values of now, and keep it."""
     check_track(track)
     calc = await compute(session, tenant, track)
-    if blocks := await _blocks(session, tenant, calc):
-        raise ReportError("먼저 해결해야 보고서를 만들 수 있습니다: "
-                          + ", ".join(f"{b['label']} {b['count']}{b['unit']}" for b in blocks))
+    await ensure_settled(session, tenant, calc, "보고서를 만들")
     rules = await load_ruleset(session, tenant, track)
     data = ReportData(track=track, year=tenant.eval_year, school=tenant.name, campus=tenant.campus, rules=rules,
                       outcomes=calc.outcomes, inputs=await _inputs(session, tenant, track),

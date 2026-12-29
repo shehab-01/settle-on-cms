@@ -38,7 +38,6 @@ export type TenantConfig = {
   /** 법령교육 기준일: option1 = '25.4.1 재학 · 25.3.1~26.2.28, option2 = '26.4.1 · 26.3.1~26.8.31 */
   law_basis_option: "option1" | "option2";
   law_exclude_leavers: boolean;
-  new_teps_basis: "form_326" | "table_202";
   /** 재적 외국인학생 수 (4.1 기준) */
   enrolled_foreign_count: number | null;
   /** 전체 유학생 수 (공시 4-바-2 총계 A): 중도탈락 규모 구간 */

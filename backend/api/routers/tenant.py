@@ -52,7 +52,6 @@ REGIONS = {"METRO", "NON_METRO"}
 TRACKS = {"new", "monitoring", "survey"}
 BASIS_OPTIONS = {"option1", "option2"}
 CAMPUSES = {"main", "branch"}  # 본교, 분교
-TEPS_BASES = {"form_326", "table_202"}
 SIDO = (
     "서울특별시", "부산광역시", "대구광역시", "인천광역시", "광주광역시", "대전광역시", "울산광역시", "세종특별자치시",
     "경기도", "강원특별자치도", "충청북도", "충청남도", "전북특별자치도", "전라남도", "경상북도", "경상남도",
@@ -60,7 +59,7 @@ SIDO = (
 )
 CAPITAL_SIDO = {"서울특별시", "인천광역시", "경기도"}  # only when the year has no REGION_CAPITAL rule
 V23_CHOICES = {"track": TRACKS, "tuition_basis_option": BASIS_OPTIONS, "law_basis_option": BASIS_OPTIONS,
-               "new_teps_basis": TEPS_BASES, "sido": set(SIDO), "campus": CAMPUSES}
+               "sido": set(SIDO), "campus": CAMPUSES}
 V23_COUNTS = ("enrolled_foreign_count", "total_foreign_count", "new_foreign_override_degree",
               "new_foreign_override_grad", "illegal_stay_count_official")
 V23_FIELDS = (*V23_CHOICES, "law_exclude_leavers", *V23_COUNTS, "video30_rule_exists", "video30_rule_text")
@@ -91,7 +90,6 @@ class TenantConfig(BaseModel):
     tuition_basis_option: str = "option1"
     law_basis_option: str = "option1"
     law_exclude_leavers: bool = False
-    new_teps_basis: str = "form_326"
     enrolled_foreign_count: int | None = None
     total_foreign_count: int | None = None
     new_foreign_override_degree: int | None = None
@@ -117,7 +115,6 @@ class TenantConfigUpdate(BaseModel):
     tuition_basis_option: str | None = None
     law_basis_option: str | None = None
     law_exclude_leavers: bool | None = None
-    new_teps_basis: str | None = None
     enrolled_foreign_count: int | None = None
     total_foreign_count: int | None = None
     new_foreign_override_degree: int | None = None

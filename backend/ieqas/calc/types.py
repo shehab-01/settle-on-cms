@@ -37,7 +37,7 @@ class CalcContext:
     tuition_basis_option: str = "option1"
     law_basis_option: str = "option1"
     law_exclude_leavers: bool = False
-    new_teps_basis: str = "form_326"
+    new_teps_basis: str = "form_326"  # only for a year closed before 2026-12-28 (calc/language.py)
     new_foreign_override_degree: int | None = None
     new_foreign_override_grad: int | None = None
     enrolled_foreign_count: int | None = None

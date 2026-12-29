@@ -3,6 +3,7 @@
 The WO §9 acceptance cases (TC-06~07) are in test_tc_wo.py; see docs/ieqas-test-cases.md.
 """
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 
@@ -17,6 +18,7 @@ from ieqas.calc.language import (
     enrolled_population,
     new_population,
 )
+from ieqas.rules.engine import RuleSet
 from tests.builders import ctx, roster, student
 
 EN = "영어트랙"
@@ -85,29 +87,50 @@ def test_lang_new_score_must_be_taken_by_admission() -> None:
     ("family", "score", "grade", "on", "met"),
     [("TOEFL_PBT", "530", None, date(2025, 12, 1), True), ("TOEFL_PBT", "529", None, date(2025, 12, 1), False),
      ("TOEFL_CBT", "197", None, date(2025, 12, 1), True), ("TOEFL_IBT", "59", None, date(2026, 1, 20), True),
-     ("TOEFL_IBT", "59", None, date(2026, 1, 21), False), ("TOEFL_IBT", "3.5", None, date(2026, 1, 21), True),
+     ("TOEFL_IBT", "58", None, date(2026, 1, 20), False), ("TOEFL_IBT", "59", None, date(2026, 1, 21), False),
+     ("TOEFL_IBT", "3.5", None, date(2026, 1, 21), True), ("TOEFL_IBT", "3", None, date(2026, 1, 21), False),
+     ("TOEFL_IBT", "3.5", None, date(2026, 1, 20), False),  # 구 기준 day, 신 기준 score
+     ("TOEFL_IBT", "3.5", None, None, True), ("TOEFL_IBT", "3", None, None, False),  # no 응시일: up to 6 is 신 기준
+     ("TOEFL_IBT", "59", None, None, True), ("TOEFL_IBT", "58", None, None, False),
+     ("TOEFL_IBT", "6", None, None, True), ("TOEFL_IBT", "6.5", None, None, False), ("IELTS", "7", None, None, False),
      ("IELTS", "5.5", None, date(2025, 12, 1), True), ("IELTS", "5", None, date(2025, 12, 1), False),
-     ("TEPS", "600", None, date(2025, 12, 1), True), ("NEW_TEPS", "326", None, date(2025, 12, 1), True),
-     ("NEW_TEPS", "325", None, date(2025, 12, 1), False), ("CEFR", None, "B2", date(2025, 12, 1), True),
+     ("TEPS", "600", None, date(2025, 12, 1), True), ("NEW_TEPS", "202", None, date(2025, 12, 1), True),
+     ("NEW_TEPS", "201", None, date(2025, 12, 1), False), ("CEFR", None, "B2", date(2025, 12, 1), True),
      ("CEFR", None, "c1", date(2025, 12, 1), True), ("CEFR", None, "B1", date(2025, 12, 1), False)],
 )
-def test_lang_new_english_track_scores(family: str, score: str | None, grade: str | None, on: date, met: bool) -> None:
+def test_lang_new_english_track_scores(family: str, score: str | None, grade: str | None, on: date | None,
+                                         met: bool) -> None:
     out = compute_lang_new(roster(fresh("a", entry_track=EN)), [sc("a", family, score, grade, on)], [], ctx())
     assert out.before.cells["n3"] == int(met)
 
 
-def test_lang_new_ibt_old_scale_score_on_new_scale_date_is_flagged() -> None:
-    out = compute_lang_new(roster(fresh("a", entry_track=EN)), [sc("a", "TOEFL_IBT", "59", on=date(2026, 2, 1))], [],
-                           ctx())
-    assert out.before.cells["n3"] == 0
-    assert out.rows[0].notes == ["TOEFL_IBT 59: 응시일 기준 척도(6점 이하) 밖의 점수: 척도 확인 필요"]
+def test_ibt_scores_that_do_not_fit_their_test_date_are_flagged_and_counted() -> None:
+    s = roster(*(fresh(n, entry_track=EN) for n in "abcd"), fresh("k"))
+    scores = [sc("a", "TOEFL_IBT", "59", on=date(2026, 2, 1)), sc("b", "TOEFL_IBT", "3.5", on=date(2026, 1, 20)),
+              sc("c", "TOEFL_IBT", "80", on=date(2025, 12, 1)), sc("d", "TOEFL_IBT", "4", on=None),
+              sc("k", "TOEFL_IBT", "80", on=date(2026, 2, 1))]  # 한국어트랙: the score does not matter
+    out = compute_lang_new(s, scores, [], ctx())
+    assert out.before.cells["n3"] == 2  # c and d
+    notes = {r.student_no: r.notes for r in out.rows}
+    assert notes["a"] == ["TOEFL_IBT 59: 점수 체계 확인 필요 (응시일 2026-02-01의 기준은 3.5점 이상)"]
+    assert notes["b"] == ["TOEFL_IBT 3.5: 점수 체계 확인 필요 (응시일 2026-01-20의 기준은 59점 이상)"]
+    assert notes["c"] == [] and "입학 전 응시인지 확인 필요" in notes["d"][0]
+    assert out.after.warnings == ["점수 체계 확인 필요 2건: TOEFL iBT 응시일과 점수 체계가 맞지 않아 반영하지 않았습니다",
+                                  "응시일이 없는 TOEFL iBT 1건은 점수로 기준을 골랐습니다. 입학 전 응시인지 확인하세요"]
+    enrolled = compute_lang_enrolled(s, scores, [], ctx())
+    assert enrolled.before.cells["n3"] == 2 and enrolled.after.warnings == out.after.warnings
 
 
-def test_lang_new_new_teps_basis_option() -> None:
-    s = roster(fresh("a", entry_track=EN))
-    scores = [sc("a", "NEW_TEPS", "250")]
-    assert compute_lang_new(s, scores, [], ctx()).before.cells["n3"] == 0
-    assert compute_lang_new(s, scores, [], ctx(new_teps_basis="table_202")).before.cells["n3"] == 1
+def test_a_year_closed_with_two_new_teps_rules_keeps_its_choice() -> None:
+    c = ctx()
+    now = c.rules.get("LANG_EN_SCORE", variant="NEW_TEPS")
+    old = [dataclasses.replace(now, param="form_326", value=Decimal(326)), dataclasses.replace(now, param="table_202")]
+    rules = [r for r in c.rules.rules if r is not now] + old
+    s, scores = roster(fresh("a", entry_track=EN)), [sc("a", "NEW_TEPS", "250")]
+    for basis, met in (("form_326", 0), ("table_202", 1)):
+        closed = dataclasses.replace(c, new_teps_basis=basis, rules=RuleSet(
+            rules, track=c.rules.track, school_type=c.rules.school_type, course_type="degree", year=2026))
+        assert compute_lang_new(s, scores, [], closed).before.cells["n3"] == met
 
 
 def test_lang_new_track_priority_and_korean_track_ignores_english() -> None:

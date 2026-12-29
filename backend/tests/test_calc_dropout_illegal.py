@@ -32,7 +32,7 @@ def test_dropout_band_uses_total_a_not_degree_enrolled() -> None:
 def test_dropout_band_falls_back_to_enrolled_with_warning() -> None:
     out = compute_dropout(DropoutDisclosureIn(800, 51), {}, ctx("new", "univ4"))
     assert out.before.detail["band_n"] == 800
-    assert any("총계(A)가 없어" in w for w in out.before.warnings)
+    assert any("외국인 유학생 수가 없어" in w for w in out.before.warnings)
 
 
 @pytest.mark.parametrize(
