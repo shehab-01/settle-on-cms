@@ -46,6 +46,7 @@ export default function Page() {
         intro={`양식(${formCodes("law_edu")})과 같은 구조입니다. 한 학생은 한 번만 실적으로 계산합니다.`}
       />
       <BasisOption
+        form="law"
         field="law_basis_option"
         config={config}
         onSaved={settingsSaved}
@@ -65,6 +66,7 @@ export default function Page() {
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="law"
                 indicator="law_edu"
                 stage={detail.before}
                 title="1. 한국법령 이해교육 이수율 (단위 %)"
@@ -79,6 +81,7 @@ export default function Page() {
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="law"
                 indicator="law_edu"
                 stage={detail.after}
                 title="2. 한국법령 이해교육 이수율 소명 값 (단위 %)"
@@ -183,25 +186,26 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
   while (lines.length < rows) lines.push({ key: `blank${lines.length}`, name: "\u00a0", count: "", input: true });
   return (
     <table className="w-full min-w-max border-collapse text-[11.5px]">
-      <thead className="bg-slate-50 text-slate-500">
+      <thead className="bg-(--form-head) text-slate-800">
         <tr>
-          <th className={`${cell} text-left font-bold`}>1) 구분</th>
-          <th className={`${cell} text-left font-bold`}>2) 교육프로그램명</th>
-          <th className={`${cell} text-right font-bold`}>3) 선택 기준일 재학생수(명) ①</th>
-          <th className={`${cell} text-right font-bold`}>4) 참여학생수(명) ②</th>
+          <th className={`${cell} text-center font-bold`}>1) 구분</th>
+          <th className={`${cell} text-center font-bold`}>2) 교육프로그램명</th>
+          <th className={`${cell} text-center font-bold`}>3) 선택 기준일 재학생수(명) ①</th>
+          <th className={`${cell} text-center font-bold`}>4) 참여학생수(명) ②</th>
         </tr>
       </thead>
       <tbody>
         {lines.map((line, i) => (
           <tr key={line.key}>
             {i === 0 && (
-              <td rowSpan={lines.length + 1} className={`${cell} bg-slate-50 font-semibold text-slate-700`}>
+              <td rowSpan={lines.length + 1} className={`${cell} bg-(--form-head) font-semibold text-slate-700`}>
                 평가대상 기준시점
+                <span className="block">(선택)</span>
               </td>
             )}
             <td className={cn(cell, "font-semibold text-slate-800", line.input && "bg-amber-lt")}>{line.name}</td>
             {i === 0 && (
-              <td rowSpan={lines.length + 1} className={`${cell} text-right font-bold tabular-nums`}>
+              <td rowSpan={lines.length + 1} className={`${cell} text-center font-bold tabular-nums`}>
                 {fmtInt(enrolled)}
                 {leavers > 0 && (
                   <span className="block text-[10.5px] font-semibold text-slate-400">(기준시점 후 {leavers}명 제외)</span>
@@ -211,8 +215,8 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
             <td className={cn(cell, "text-right font-bold tabular-nums", line.input && "bg-amber-lt")}>{line.count}</td>
           </tr>
         ))}
-        <tr className="bg-slate-50">
-          <td className={`${cell} font-bold text-slate-700`}>소계</td>
+        <tr>
+          <td className={`${cell} bg-(--form-head) text-center font-bold text-slate-700`}>소계</td>
           <td className={`${cell} text-right font-extrabold tabular-nums`}>
             {fmtInt(participants)}
             {total > participants && (
@@ -236,32 +240,31 @@ function termOf(day: string | undefined): string {
 }
 
 function Roster({ detail }: { detail: Detail }) {
+  const year = useYear();
   const programs = Object.fromEntries((detail.programs ?? []).map((p) => [p.program_id, p]));
   const who = (no: string) => detail.students?.[no];
   const columns: RosterColumn<LawAttendance>[] = [
-    { label: "연번", help: "law.seq", render: (_, i) => i + 1 },
-    { label: "성명", help: "law.name", render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "계열(학과)", help: "law.dept", render: (r) => who(r.student_no)?.department || who(r.student_no)?.field_group || "" },
-    { label: "학번", help: "law.no", render: (r) => r.student_no },
-    { label: "연도/학기", help: "law.term", render: (r) => termOf(programs[r.program_id]?.edu_date) },
-    { label: "교육프로그램", help: "law.program", render: (r) => (r.has_row === false ? (r.claim_label ?? "") : (programs[r.program_id]?.name ?? r.program_id)), input: true },
-    { label: "실시일자", help: "law.date", render: (r) => programs[r.program_id]?.edu_date ?? "", input: true },
-    { label: "주요내용", help: "law.content", render: (r) => programs[r.program_id]?.topic ?? "", input: true },
+    { help: "law.seq", render: (_, i) => i + 1 },
+    { help: "law.name", render: (r) => who(r.student_no)?.name ?? "" },
+    { help: "law.dept", render: (r) => who(r.student_no)?.department || who(r.student_no)?.field_group || "" },
+    { help: "law.no", render: (r) => r.student_no },
+    { help: "law.term", render: (r) => termOf(programs[r.program_id]?.edu_date) },
+    { help: "law.program", render: (r) => (r.has_row === false ? (r.claim_label ?? "") : (programs[r.program_id]?.name ?? r.program_id)) },
+    { help: "law.date", render: (r) => programs[r.program_id]?.edu_date ?? "" },
+    { help: "law.content", render: (r) => programs[r.program_id]?.topic ?? "" },
     {
-      label: "성희롱·성매매·가정폭력 법령 포함", help: "law.topic",
+      help: "law.topic",
       render: (r) => (programs[r.program_id] ? (programs[r.program_id].topic_required_included ? "Y" : "N") : ""),
-      input: true,
     },
     {
-      label: "1시간 이상 (Y/N)", help: "law.hour",
+      help: "law.hour",
       render: (r) => {
         const p = programs[r.program_id];
         if (!p) return "";
         return p.minutes >= 60 ? "Y" : `N (${p.minutes}분)`;
       },
-      input: true,
     },
-    { label: "비고(소명자)", help: "law.note", render: claimNote, input: true, remark: true },
+    { help: "law.note", render: claimNote, input: true, remark: true },
     {
       label: "반영",
       screenOnly: true,
@@ -276,10 +279,14 @@ function Roster({ detail }: { detail: Detail }) {
           <Pill tone="red">인정 안 됨</Pill>
         ),
     },
-    { label: "사유", screenOnly: true, render: (r) => [...r.reasons, ...(r.needs_evidence && r.counted_after ? ["증빙 필요: 제출 전 소명 증빙을 첨부하세요"] : [])].join(" · ") },
+    { label: "확인 사항", screenOnly: true, wrap: true, render: (r) => [...r.reasons, ...(r.needs_evidence && r.counted_after ? ["증빙 필요: 제출 전 소명 증빙을 첨부하세요"] : [])].join(" · ") },
   ];
   return (
     <RosterTable
+      form="law"
+      list="law_edu"
+      guide={["law.formula", "law.target", "law.guide"]}
+      caution={`※ 학기별 "소명자" 선기재 후 ${year - 1}년도 → ${year}년도 순으로 기재 · 별첨 소명자료, 증빙자료에 연번 필수 기재 · 증빙연번과 엑셀연번이 맞지 않을 경우 평가 불가`}
       title={ROSTER_TITLE}
       columns={columns}
       rows={detail.attendance ?? []}

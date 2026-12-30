@@ -19,11 +19,12 @@ import {
   type QualForm,
   type VideoRule,
 } from "@/lib/qual-tables";
+import { formVars } from "@/lib/form-style";
 import { cn } from "@/lib/utils";
 
-// the colours of the 재단's own workbook; what the school fills in is light yellow, as on the other form screens
-const HEAD = "bg-[#dbeef4]";
-const MINT = "bg-[#e1fff0]";
+// the colours of the 재단's own workbook (lib/form-style); what the school fills in is light yellow, as on the other form screens
+const HEAD = "bg-(--form-head)";
+const MINT = "bg-(--form-second)";
 const line = "border border-slate-300 px-2 py-1.5";
 const heading = "mb-1.5 mt-4 text-[13px] font-bold text-slate-800";
 const small = "text-[11.5px] font-medium leading-[1.7] text-slate-500";
@@ -51,23 +52,25 @@ export function TablesCard({
   onChange: (form: QualForm, rule: VideoRule | null) => void;
 }) {
   return (
-    <SectionCard title={`별첨1 표 입력 · ${detail.sub} ${detail.name}`}>
-      <p className={small}>
-        여기에 넣은 값은 보고서를 만들 때 별첨1 엑셀의 {detail.sub} 시트에 그대로 들어가고, 보고서 본문에도 서식의 표로 들어갑니다. 같은 값을
-        다시 입력하지 않습니다. {SAME}
-      </p>
-      {isBudget(form) ? (
-        <Budget form={form} year={year} disabled={disabled} onChange={(f) => onChange(f, rule)} />
-      ) : (
-        <>
-          <p className={small}>
-            기준일: 최근 1년간(&apos;{yy(year - 1)}.9.~&apos;{yy(year)}.8.) 기준 (직전년도 2학기 및 평가연도 1학기)
-          </p>
-          {rule && <Rule rule={rule} disabled={disabled} onChange={(r) => onChange(form, r)} />}
-          <Programs detail={detail} form={form} year={year} disabled={disabled} onChange={(f) => onChange(f, rule)} />
-        </>
-      )}
-    </SectionCard>
+    <div style={formVars("qualitative")} className="contents">
+      <SectionCard title={`별첨1 표 입력 · ${detail.sub} ${detail.name}`}>
+        <p className={small}>
+          여기에 넣은 값은 보고서를 만들 때 별첨1 엑셀의 {detail.sub} 시트에 그대로 들어가고, 보고서 본문에도 서식의 표로 들어갑니다. 같은 값을
+          다시 입력하지 않습니다. {SAME}
+        </p>
+        {isBudget(form) ? (
+          <Budget form={form} year={year} disabled={disabled} onChange={(f) => onChange(f, rule)} />
+        ) : (
+          <>
+            <p className={small}>
+              기준일: 최근 1년간(&apos;{yy(year - 1)}.9.~&apos;{yy(year)}.8.) 기준 (직전년도 2학기 및 평가연도 1학기)
+            </p>
+            {rule && <Rule rule={rule} disabled={disabled} onChange={(r) => onChange(form, r)} />}
+            <Programs detail={detail} form={form} year={year} disabled={disabled} onChange={(f) => onChange(f, rule)} />
+          </>
+        )}
+      </SectionCard>
+    </div>
   );
 }
 

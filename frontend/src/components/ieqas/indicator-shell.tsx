@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { getIndicator, type IndicatorDetail, type IndicatorKey, type Track } from "@/lib/api/ieqas";
 import { getTenantConfig, updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
+import { formVars, type FormKey } from "@/lib/form-style";
 import { cn } from "@/lib/utils";
 import { useClosedYear } from "@/stores/year-store";
 
@@ -109,12 +110,14 @@ export function MissingNotice({ detail }: { detail: IndicatorDetail }) {
 
 /** 기준일 (택 1, 필수): saved on the school's settings, so every screen uses the same option. */
 export function BasisOption({
+  form,
   field,
   config,
   options,
   onSaved,
   note,
 }: {
+  form: FormKey;
   field: "tuition_basis_option" | "law_basis_option";
   config: TenantConfig | null;
   options: { value: "option1" | "option2"; label: string; detail: string }[];
@@ -141,15 +144,17 @@ export function BasisOption({
   }
 
   return (
-    <div className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
-      <div className="mb-2 text-[13px] font-bold text-slate-800">기준일 (택 1, 필수)</div>
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-6">
+    <div style={formVars(form)} className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-2.5 rounded-t-md bg-(--form-head) px-3 py-2 text-[12.5px] font-bold text-slate-800">
+        □ 기준일 : 택 1 (아래 1번과 2번 중 선택할 기준일자를 클릭하세요.)
+      </div>
+      <div className="flex flex-col gap-1.5">
         {options.map((o) => (
           <label
             key={o.value}
             className={cn(
-              "flex cursor-pointer items-center gap-2 text-[12px] font-semibold",
-              current === o.value ? "text-blue" : "text-slate-600",
+              "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[12px] font-semibold",
+              current === o.value ? "border-blue bg-blue-lt/50 text-blue" : "border-slate-200 text-slate-600",
             )}
           >
             <input

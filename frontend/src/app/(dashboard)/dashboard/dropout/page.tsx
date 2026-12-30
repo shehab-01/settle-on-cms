@@ -46,6 +46,7 @@ export default function Page() {
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="dropout"
                 indicator="dropout"
                 stage={detail.before}
                 title="□ 정보공시"
@@ -68,6 +69,7 @@ export default function Page() {
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="dropout"
                 indicator="dropout"
                 stage={detail.after}
                 title="□ 소명값 (정보공시와 불일치 시 작성)"
@@ -94,37 +96,41 @@ export default function Page() {
   );
 }
 
-const ROSTER_TITLE = "■ 소명자 (전체가 아니라 소명자만 기재)";
+const ROSTER_TITLE = "■ 소명자";
 
 function Roster({ detail }: { detail: IndicatorDetail<DropoutClaimRow> }) {
   const year = useYear();
   const who = (no: string) => detail.students?.[no];
   const columns: RosterColumn<DropoutClaimRow>[] = [
-    { label: "연번", help: "dropout.seq", render: (_, i) => i + 1 },
-    { label: "연도/학기", help: "dropout.term", render: (r) => termLabel(r.term) },
-    { label: "성명", help: "dropout.name", render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "국적", help: "dropout.nationality", render: (r) => who(r.student_no)?.nationality ?? "" },
-    { label: "학과", help: "dropout.dept", render: (r) => who(r.student_no)?.department ?? "" },
-    { label: "학번", help: "dropout.no", render: (r) => r.student_no },
-    { label: "소명내용", help: "dropout.code", render: (r) => CLAIM_CODE[r.code] ?? String(r.code), input: true },
-    { label: "기타사유", help: "dropout.reason", render: (r) => r.other_reason ?? "", input: true, remark: true },
+    { help: "dropout.seq", render: (_, i) => i + 1 },
+    { help: "dropout.term", render: (r) => termLabel(r.term) },
+    { help: "dropout.name", render: (r) => who(r.student_no)?.name ?? "" },
+    { help: "dropout.nationality", render: (r) => who(r.student_no)?.nationality ?? "" },
+    { help: "dropout.dept", render: (r) => who(r.student_no)?.department ?? "" },
+    { help: "dropout.no", render: (r) => r.student_no },
+    { help: "dropout.code", render: (r) => CLAIM_CODE[r.code] ?? String(r.code), input: true },
+    { help: "dropout.reason", render: (r) => r.other_reason ?? "", input: true, remark: true },
     {
       label: "반영",
       screenOnly: true,
       render: (r) => (r.counted ? <Pill tone="green">인정</Pill> : <Pill tone="red">미인정</Pill>),
     },
-    { label: "확인 사항", screenOnly: true, render: (r) => [...(isCouncilCode("dropout", r.code) ? [COUNCIL_TEXT] : []), ...r.notes].join(" · ") },
+    { label: "확인 사항", screenOnly: true, wrap: true, render: (r) => [...(isCouncilCode("dropout", r.code) ? [COUNCIL_TEXT] : []), ...r.notes].join(" · ") },
   ];
   const rows = detail.rows ?? [];
   return (
     <RosterTable
+      form="dropout"
+      list="dropout"
+      guide={["dropout.same"]}
+      caution={`■ 소명자 (전체를 적는 것이 아니라 소명자만 기재) · 반드시 ${y2(year - 1)}년도 1학기 → ${y2(year - 1)}년도 2학기 순으로 기재`}
       title={ROSTER_TITLE}
       columns={columns}
       rows={rows}
       filename="중도탈락_소명자.csv"
       muted={(r) => !r.counted}
       empty="소명자가 없습니다. 소명자는 소명자 명단(양식 8) 업로드로 입력합니다."
-      footnote={`연도/학기는 ${y2(year - 1)}년도 1학기 → ${y2(year - 1)}년도 2학기 순으로 기재합니다. 불법체류자는 소명으로 제외할 수 없습니다 (2학기 미만 수료자 예외).`}
+      footnote={`불법체류자는 소명으로 제외할 수 없습니다 (2학기 미만 수료자 예외).`}
     />
   );
 }

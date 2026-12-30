@@ -6,7 +6,7 @@ import { Pill } from "@/components/common/pill";
 import { Section } from "@/components/common/section";
 import { ExclusionReasons } from "@/components/ieqas/exclusion-reasons";
 import { SettleOnChecks } from "@/components/ieqas/checks";
-import { FormStage } from "@/components/ieqas/form-stage";
+import { FormStage, type FormGroup } from "@/components/ieqas/form-stage";
 import { claimNote, fmtInt, formCodes, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
 import { helpKey } from "@/components/ieqas/help-tip";
 import {
@@ -31,11 +31,14 @@ const CELLS: [key: string, label: string, input?: boolean][] = [
   ["g", "6) 내국인 장학금 수혜총액", true],
 ];
 
+const FOREIGN: FormGroup = { title: "외국인 값 (단위: 천원)" };
+const DOMESTIC: FormGroup = { title: "내국인 값 (단위: 천원)", second: true };
+
 /** Wireframe K: what still works while a lower part of this page is out. */
 const STILL_SHOWN = "다른 지표와 위의 부담률은 그대로 볼 수 있습니다.";
 
 function cells(stage: Stage) {
-  return CELLS.map(([key, label, input]) => ({ label, value: fmtInt(stage.cells[key]), input, help: helpKey(`tuition.cell.${key}`) }));
+  return CELLS.map(([key, label, input]) => ({ label, value: fmtInt(stage.cells[key]), input, help: helpKey(`tuition.cell.${key}`), group: input ? DOMESTIC : FOREIGN }));
 }
 
 /** 외국인 유학생 등록금 부담률 (WO-04, WO-19, wireframe screen 4): the A-3 form's layout. */
@@ -59,6 +62,7 @@ export default function Page() {
         intro={`양식(${formCodes("tuition")})과 같은 구조입니다. 단위는 천원이며 명단의 원 단위 값에서 끝 3자리를 절사해 집계합니다.`}
       />
       <BasisOption
+        form="tuition"
         field="tuition_basis_option"
         config={config}
         onSaved={basisSaved}
@@ -78,6 +82,7 @@ export default function Page() {
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="tuition"
                 indicator="tuition"
                 stage={detail.before}
                 title="1. 외국인 유학생 등록금 부담률 (단위 %)"
@@ -92,6 +97,7 @@ export default function Page() {
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="tuition"
                 indicator="tuition"
                 stage={detail.after}
                 title="2. 외국인 유학생 등록금 부담률 소명 값 (단위 %) (선택)"
@@ -122,28 +128,27 @@ export default function Page() {
   );
 }
 
-const ROSTER_TITLE = "3. 지표 관련 세부현황 — 외국인 유학생 등록금 부담률 현황";
+const ROSTER_TITLE = "3. 지표 관련 세부현황";
 
 function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
   const year = useYear();
   const rows = detail.rows ?? [];
   const who = (no: string): StudentInfo | undefined => detail.students?.[no];
   const columns: RosterColumn<TuitionRow>[] = [
-    { label: "1) 연번", help: "tuition.seq", render: (_, i) => i + 1 },
-    { label: "2) 학기", help: "tuition.term", render: (r) => termLabel(r.semester) },
-    { label: "3) 성명", help: "tuition.name", render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "4) 학번", help: "tuition.no", render: (r) => r.student_no },
-    { label: "5) 등록금 총액(원)", help: "tuition.billed", render: (r) => fmtInt(r.billed_amount), csv: (r) => r.billed_amount, align: "right", input: true },
-    { label: "6) 등록금 납부일자", help: "tuition.paid_date", render: (r) => r.paid_date ?? "", input: true },
+    { help: "tuition.seq", render: (_, i) => i + 1 },
+    { help: "tuition.term", render: (r) => termLabel(r.semester) },
+    { help: "tuition.name", render: (r) => who(r.student_no)?.name ?? "" },
+    { help: "tuition.no", render: (r) => r.student_no },
+    { help: "tuition.billed", render: (r) => fmtInt(r.billed_amount), csv: (r) => r.billed_amount, align: "right" },
+    { help: "tuition.paid_date", render: (r) => r.paid_date ?? "" },
     {
-      label: "7) 장학금액(원)", help: "tuition.scholarship",
+      help: "tuition.scholarship",
       render: (r) => fmtInt(r.scholarship_amount),
       csv: (r) => r.scholarship_amount,
       align: "right",
-      input: true,
     },
-    { label: "8) 장학금입금일자", help: "tuition.scholarship_date", render: (r) => r.scholarship_paid_date ?? "", input: true },
-    { label: "9) 비고(소명자)", help: "tuition.note", render: claimNote, input: true, remark: true },
+    { help: "tuition.scholarship_date", render: (r) => r.scholarship_paid_date ?? "" },
+    { help: "tuition.note", render: claimNote, input: true, remark: true },
     {
       label: "반영",
       screenOnly: true,
@@ -159,8 +164,9 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
         ),
     },
     {
-      label: "사유 · 경고",
+      label: "확인 사항",
       screenOnly: true,
+      wrap: true,
       render: (r) => (
         <ExclusionReasons
           reasons={r.reasons}
@@ -172,6 +178,10 @@ function Roster({ detail }: { detail: IndicatorDetail<TuitionRow> }) {
   ];
   return (
     <RosterTable
+      form="tuition"
+      list="tuition"
+      guide={["tuition.formula", "tuition.target", "tuition.guide"]}
+      caution={`※ 학기별 "소명자" 선기재 후 ${year - 1}년 2학기 → ${year}년 1학기 순으로 기재 · 별첨 소명자료, 증빙자료에 연번 필수 기재 · 증빙연번과 엑셀연번이 맞지 않을 경우 평가 불가`}
       title={ROSTER_TITLE}
       columns={columns}
       rows={rows}

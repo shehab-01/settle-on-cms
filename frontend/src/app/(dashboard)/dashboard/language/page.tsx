@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Pill } from "@/components/common/pill";
 import { Section } from "@/components/common/section";
 import { SettleOnChecks } from "@/components/ieqas/checks";
-import { FormStage, type FormCell } from "@/components/ieqas/form-stage";
+import { FormStage, type FormCell, type FormGroup } from "@/components/ieqas/form-stage";
 import { COUNCIL_TEXT, fmtInt, formCodes, isCouncilCode, judgmentLook, termLabel, warningChecks, type Check } from "@/components/ieqas/format";
 import { EnglishScoreTable, helpKey } from "@/components/ieqas/help-tip";
 import { IndicatorHeader, LoadState, MissingNotice, useIndicator, useSchool } from "@/components/ieqas/indicator-shell";
@@ -27,70 +27,46 @@ const ENTRY_TRACK: Record<string, string> = {
 };
 const MET_BY: Record<string, string> = { topik: "TOPIK", english: "영어트랙", country: "영어권", other: "기타 소명" };
 
-/** Cells of each stage, as the C-2 form labels them: key, label, school-entered. */
-const LAYOUT: Record<Tab, Record<"before" | "after", [string, string, boolean?][]>> = {
-  new: {
-    before: [
-      ["n1", "1-1) TOPIK 학위과정"],
-      ["n2", "1-2) TOPIK 학위과정(대학원)"],
-      ["n3", "2-1) 영어트랙 학위과정"],
-      ["n4", "2-2) 영어트랙 학위과정(대학원)"],
-      ["d1", "3-1) 신입 유학생 수 학위과정", true],
-      ["d2", "3-2) 신입 유학생 수 학위과정(대학원)", true],
-    ],
-    after: [
-      ["n1", "1-1) TOPIK 학위과정"],
-      ["n2", "1-2) TOPIK 학위과정(대학원)"],
-      ["n3", "2-1) 영어트랙 학위과정"],
-      ["n4", "2-2) 영어트랙 학위과정(대학원)"],
-      ["n5", "3-1) 영어권(소명자)"],
-      ["n6", "3-2) 영어권(대학원)"],
-      ["n7", "4-1) 기타(소명자)"],
-      ["n8", "4-2) 기타(대학원)"],
-      ["d1", "5-1) 유학생 수", true],
-      ["d2", "5-2) 유학생 수(대학원)", true],
-    ],
-  },
-  enrolled: {
-    before: [
-      ["n1", "1-1) TOPIK 학위과정"],
-      ["n2", "1-2) TOPIK 학위과정(대학원)"],
-      ["n3", "2-1) 영어트랙 학위과정"],
-      ["n4", "2-2) 영어트랙 학위과정(대학원)"],
-      ["n5", "3-1) 영어권"],
-      ["n6", "3-2) 영어권(대학원)"],
-      ["d1", "4-1) 재학 유학생 수", true],
-      ["d2", "4-2) 재학 유학생 수(대학원)", true],
-    ],
-    after: [
-      ["n1", "1-1) TOPIK 학위과정"],
-      ["n2", "1-2) TOPIK 학위과정(대학원)"],
-      ["n3", "2-1) 영어트랙 학위과정"],
-      ["n4", "2-2) 영어트랙 학위과정(대학원)"],
-      ["n5", "3-1) 영어권"],
-      ["n6", "3-2) 영어권(대학원)"],
-      ["n7", "4-1) 기타(소명자)"],
-      ["n8", "4-2) 기타(대학원)"],
-      ["d1", "5-1) 유학생 수", true],
-      ["d2", "5-2) 유학생 수(대학원)", true],
-    ],
-  },
+const IBT = "(응시일 기준 '26.1.20.까지 IBT59점 이상)";
+const TOPIK: Record<Tab, FormGroup> = {
+  new: { title: "TOPIK 3급 이상 신입 유학생 수", note: "(대학/대학원/대학원대학) · (전문대학/예체능계열은 TOPIK 2급 이상)", help: "new.topik" },
+  enrolled: { title: "TOPIK 4급 이상 학생 수", note: "(대학/대학원/대학원대학) · (전문대학/예체능계열은 TOPIK 3급 이상)", help: "enrolled.topik" },
+};
+const ENGLISH: Record<Tab, FormGroup> = {
+  new: { title: "TOEFL 530 이상 또는 IBT 3.5 이상", note: `${IBT} 신입 학생 수(영어트랙)`, help: "new.english" },
+  enrolled: { title: "TOEFL 530 이상 또는 IBT 3.5 이상", note: `${IBT} 학생 수(영어트랙)`, help: "enrolled.english" },
+};
+const COUNTRY: Record<Tab, FormGroup> = {
+  new: { title: "영어권 외국인 유학생 (소명자)", note: "⑨ 영어를 공용어로 사용하는 국가의 학생", help: "new.country" },
+  enrolled: { title: "영어권 외국인 유학생", help: "enrolled.country" },
+};
+const OTHER: Record<Tab, FormGroup> = {
+  new: { title: "기타* (소명자)", help: "new.other" },
+  enrolled: { title: "기타* (소명자)", help: "enrolled.other" },
+};
+const COUNT: Record<Tab, FormGroup> = {
+  new: { title: "유학생 수", help: "new.count" },
+  enrolled: { title: "유학생 수", help: "enrolled.count" },
 };
 
-/** The form's column explanation of a cell: its keys come in pairs (학위과정, 대학원). */
-const CELL_HELP: Record<string, string> = {
-  n1: "topik", n2: "topik", n3: "english", n4: "english", n5: "country", n6: "country", n7: "other", n8: "other", d1: "count", d2: "count",
-};
+/** The C-2 table of each stage: a heading and its two cells, 학위과정 and 학위과정(대학원). */
+function layout(tab: Tab, stage: "before" | "after"): [FormGroup, string, string][] {
+  return [
+    [TOPIK[tab], "n1", "n2"],
+    [ENGLISH[tab], "n3", "n4"],
+    ...(tab === "enrolled" || stage === "after" ? [[COUNTRY[tab], "n5", "n6"] as [FormGroup, string, string]] : []),
+    ...(stage === "after" ? [[OTHER[tab], "n7", "n8"] as [FormGroup, string, string]] : []),
+    [COUNT[tab], "d1", "d2"],
+  ];
+}
 
 function cells(tab: Tab, stage: Stage, config: TenantConfig | null): FormCell[] {
   // 4-바-1 학위과정(대학원) is the 4년제 대학's 대학원 only; 전문대학·대학원대학 enter everything in 학위과정 (TC-13)
   const noGrad = config !== null && config.school_type !== "4YEAR";
-  return LAYOUT[tab][stage.stage].map(([key, label, input]) => ({
-    label,
-    input,
-    help: helpKey(`${tab}.${CELL_HELP[key]}`),
-    value: noGrad && label.includes("대학원") ? "해당 없음" : fmtInt(stage.cells[key]),
-  }));
+  return layout(tab, stage.stage).flatMap(([group, degree, grad], i) => [
+    { group, label: `${i + 1}-1) 학위과정`, value: fmtInt(stage.cells[degree]), input: degree === "d1" },
+    { group, label: `${i + 1}-2) 학위과정(대학원)`, value: noGrad ? "해당 없음" : fmtInt(stage.cells[grad]), input: grad === "d2" },
+  ]);
 }
 
 /** 공인언어능력 신입·재학 (WO-06, wireframe screens 5–6): the C-2 form's layout, one tab each. */
@@ -167,6 +143,7 @@ function LangTab({ tab, config }: { tab: Tab; config: TenantConfig | null }) {
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="language"
                 indicator={key}
                 stage={detail.before}
                 title={`1. ${name} (단위 %)`}
@@ -174,17 +151,14 @@ function LangTab({ tab, config }: { tab: Tab; config: TenantConfig | null }) {
                 badge={tab === "new" ? "★소명자 반영 전" : "★소명자 반영 전 = 정보공시 기재"}
                 cells={cells(tab, detail.before, config)}
                 onSaved={saved}
-                note={
-                  tab === "new"
-                    ? "신입: TOPIK 3급 이상(전문대·예체능 2급) · 영어트랙 · 신입 유학생 수. 학위과정(대학원)은 4년제 대학의 대학원과정입니다. 대학원대학은 반드시 학위과정 칸에 입력합니다."
-                    : "재학: TOPIK 4급 이상(전문대·예체능 3급) · 영어트랙 · 영어권 · 재학 유학생 수. 학위과정(대학원)은 4년제 대학의 대학원과정입니다. 대학원대학은 반드시 학위과정 칸에 입력합니다."
-                }
+                note="학위과정(대학원)은 4년제 대학의 대학원과정입니다. 대학원대학은 반드시 학위과정 칸에 입력합니다."
               />
             )}
           </Section>
           <Section data={detail} onRetry={reload}>
             {() => (
               <FormStage
+                form="language"
                 indicator={key}
                 stage={detail.after}
                 title={`2. ${name} 소명 값 (단위 %)`}
@@ -222,7 +196,7 @@ function LangTab({ tab, config }: { tab: Tab; config: TenantConfig | null }) {
   );
 }
 
-const ROSTER_TITLE = "3. 지표 관련 세부현황 — 학생 기본정보 · 언어능력";
+const ROSTER_TITLE = "3. 지표 관련 세부현황";
 
 function basisTerm(detail: IndicatorDetail<LangRow>): string {
   const day = detail.before.detail.basis_date;
@@ -232,27 +206,28 @@ function basisTerm(detail: IndicatorDetail<LangRow>): string {
 }
 
 function Roster({ tab, detail }: { tab: Tab; detail: IndicatorDetail<LangRow> }) {
+  const year = useYear();
   const who = (no: string) => detail.students?.[no];
   const term = (r: LangRow) => (tab === "new" ? termLabel(who(r.student_no)?.admission_term) : basisTerm(detail));
   const claim = (r: LangRow) => (r.claim_code ? `${CIRCLED[r.claim_code] ?? r.claim_code} 소명` : "");
   const columns: RosterColumn<LangRow>[] = [
-    { label: "연번", help: helpKey(`${tab}.seq`), render: (_, i) => i + 1 },
-    { label: "연도/학기", help: helpKey(`${tab}.term`), render: term },
-    { label: "성명", help: helpKey(`${tab}.name`), render: (r) => who(r.student_no)?.name ?? "" },
-    { label: "국적", help: helpKey(`${tab}.nationality`), render: (r) => who(r.student_no)?.nationality ?? "" },
+    { help: helpKey(`${tab}.seq`), render: (_, i) => i + 1 },
+    { help: helpKey(`${tab}.term`), render: term },
+    { help: helpKey(`${tab}.name`), render: (r) => who(r.student_no)?.name ?? "" },
+    { help: helpKey(`${tab}.nationality`), render: (r) => who(r.student_no)?.nationality ?? "" },
     {
-      label: "계열(학과)", help: helpKey(`${tab}.dept`),
+      help: helpKey(`${tab}.dept`),
       render: (r) => [who(r.student_no)?.field_group, who(r.student_no)?.department].filter(Boolean).join("/"),
     },
-    { label: "학번", help: helpKey(`${tab}.no`), render: (r) => r.student_no },
+    { help: helpKey(`${tab}.no`), render: (r) => r.student_no },
     ...(tab === "enrolled"
-      ? [{ label: "학적상태", help: helpKey("enrolled.status"), render: (r: LangRow) => who(r.student_no)?.enrollment_status ?? "" }]
+      ? [{ help: helpKey("enrolled.status"), render: (r: LangRow) => who(r.student_no)?.enrollment_status ?? "" }]
       : []),
-    { label: "입학유형", help: helpKey(`${tab}.track`), render: (r) => ENTRY_TRACK[who(r.student_no)?.entry_track ?? ""] ?? who(r.student_no)?.entry_track ?? "" },
-    { label: "성적취득일자", help: helpKey(`${tab}.date`), render: (r) => r.test_date ?? "", input: true },
-    { label: "언어능력시험", help: helpKey(`${tab}.test`), render: (r) => r.test ?? "", input: true },
-    { label: "비고(소명자)", render: claim, input: true, remark: true },
-    ...(tab === "new" ? [{ label: "기타 소명사유", help: helpKey("new.reason"), render: (r: LangRow) => r.claim_reason ?? "", input: true, remark: true }] : []),
+    { help: helpKey(`${tab}.track`), render: (r) => ENTRY_TRACK[who(r.student_no)?.entry_track ?? ""] ?? who(r.student_no)?.entry_track ?? "" },
+    { help: helpKey(`${tab}.date`), render: (r) => r.test_date ?? "" },
+    { help: helpKey(`${tab}.test`), render: (r) => r.test ?? "" },
+    { render: claim, input: true, remark: true },
+    { help: helpKey(`${tab}.reason`), render: (r) => r.claim_reason ?? "", input: true, remark: true },
     {
       label: "반영",
       screenOnly: true,
@@ -267,10 +242,14 @@ function Roster({ tab, detail }: { tab: Tab; detail: IndicatorDetail<LangRow> })
           <Pill tone="slate">미충족</Pill>
         ),
     },
-    { label: "확인 사항", screenOnly: true, render: (r) => [...(isCouncilCode(`lang_${tab}`, r.claim_code) ? [COUNCIL_TEXT] : []), ...r.notes].join(" · ") },
+    { label: "확인 사항", screenOnly: true, wrap: true, render: (r) => [...(isCouncilCode(`lang_${tab}`, r.claim_code) ? [COUNCIL_TEXT] : []), ...r.notes].join(" · ") },
   ];
   return (
     <RosterTable
+      form="language"
+      list={`lang_${tab}`}
+      guide={[`${tab}.formula_before`, `${tab}.formula_after`, `${tab}.count`, `${tab}.other`, `${tab}.guide`]}
+      caution={`※ 학기별 "소명자" 선기재 후 ${year - 1}년도 2학기 → ${year}년도 1학기 순으로 기재 · 별첨 소명자료, 증빙자료에 연번 필수 기재 · 증빙연번과 엑셀연번이 맞지 않을 경우 평가 불가`}
       title={ROSTER_TITLE}
       columns={columns}
       rows={detail.rows ?? []}

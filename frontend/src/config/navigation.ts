@@ -22,10 +22,11 @@ export type CertGroupId =
 
 export type PhaseBadge = { text: string; tone: "phase-b" | "phase-c" };
 
+/** `tip` = what the page is for, shown after 0.5 s on the name (WO-34, 2); the words are the CEO's. */
 export type PrimaryItem =
-  | { type: "link"; label: string; href: string }
+  | { type: "link"; label: string; href: string; tip?: string }
   | { type: "cert"; label: string; href: string; badge: string }
-  | { type: "group"; id: CertGroupId; label: string; basePath: string }
+  | { type: "group"; id: CertGroupId; label: string; basePath: string; tip?: string }
   | { type: "locked"; label: string; badge?: string };
 
 export type NavGroupId = "cert" | "students" | "reports" | "data" | "settings";
@@ -64,15 +65,30 @@ export const primaryNav: PrimarySection[] = [
     group: { id: "cert", open: true },
     items: [
       // wireframe v2 order (WO v2.3): track verdict, then the 핵심 indicators, illegal stay last (참고용)
-      { type: "link", label: "트랙별 종합 판정", href: "/dashboard/indicators" },
+      {
+        type: "link", label: "트랙별 종합 판정", href: "/dashboard/indicators",
+        tip: "신규인증, 모니터링, 실태조사 중 우리 대학 트랙의 판정을 한눈에 봅니다.",
+      },
       { type: "group", id: "tuition", label: "등록금부담률", basePath: "/dashboard/tuition" },
       { type: "group", id: "language", label: "공인언어능력", basePath: "/dashboard/language" },
       { type: "group", id: "law-education", label: "한국법령이수율", basePath: "/dashboard/law-education" },
       { type: "group", id: "dropout", label: "중도탈락률", basePath: "/dashboard/dropout" },
-      { type: "group", id: "illegal-stay", label: "불법체류율 (참고용)", basePath: "/dashboard/illegal-stay" },
-      { type: "link", label: "소명 입력", href: "/dashboard/claims" },
-      { type: "link", label: "공시 대조", href: "/dashboard/disclosures" },
-      { type: "group", id: "history", label: "인증이력", basePath: "/dashboard/history" },
+      {
+        type: "group", id: "illegal-stay", label: "불법체류율 (참고용)", basePath: "/dashboard/illegal-stay",
+        tip: "재단 제출값이 아니라 참고로 계산한 값입니다.",
+      },
+      {
+        type: "link", label: "소명 입력", href: "/dashboard/claims",
+        tip: "학생별 사유(소명)를 입력합니다. 입력하면 '소명 후 값'에만 반영됩니다.",
+      },
+      {
+        type: "link", label: "공시 대조", href: "/dashboard/disclosures",
+        tip: "대학알리미 공시값과 SettleOn 계산값을 비교하고, 다르면 사유를 입력합니다.",
+      },
+      {
+        type: "group", id: "history", label: "인증이력", basePath: "/dashboard/history",
+        tip: "연도별 인증 결과와 상태 변화를 모아 봅니다.",
+      },
     ],
   },
   {
@@ -88,24 +104,42 @@ export const primaryNav: PrimarySection[] = [
     label: "보고서", // WO-33, 7-1
     group: { id: "reports", open: true },
     items: [
-      { type: "link", label: "정성 실적 자료", href: "/dashboard/qualitative" },
-      { type: "link", label: "보고서 생성", href: "/dashboard/report" },
+      {
+        type: "link", label: "정성 실적 자료", href: "/dashboard/qualitative",
+        tip: "보고서에 들어갈 정성 서술 6개와 첨부 파일을 입력합니다. 별첨2 증빙으로 자동 묶입니다.",
+      },
+      {
+        type: "link", label: "보고서 생성", href: "/dashboard/report",
+        tip: "정량 표와 정성 서술을 합쳐 한글 보고서(.hwpx)를 만들고, 별첨 제출 파일을 준비합니다.",
+      },
     ],
   },
   {
     label: "데이터관리",
     group: { id: "data", open: false },
     items: [
-      { type: "link", label: "엑셀 업로드", href: "/dashboard/upload" },
-      { type: "link", label: "보완 입력", href: "/dashboard/supplement" },
-      { type: "link", label: "서식 검증", href: "/dashboard/form-check" },
+      {
+        type: "link", label: "엑셀 업로드", href: "/dashboard/upload",
+        tip: "학생, 등록금, 언어성적 등 양식 파일을 올리는 곳입니다. 처음에는 여기서 시작합니다.",
+      },
+      {
+        type: "link", label: "보완 입력", href: "/dashboard/supplement",
+        tip: "엑셀에 비어 있던 값(납부방식, 복학일)을 화면에서 채웁니다. 비워 두어도 지표는 확정됩니다.",
+      },
+      {
+        type: "link", label: "서식 검증", href: "/dashboard/form-check",
+        tip: "재단 서식에 맞게 값이 채워졌는지 확인합니다.",
+      },
     ],
   },
   {
     label: "설정",
     group: { id: "settings", open: false },
     items: [
-      { type: "link", label: "대학 기준 설정", href: "/dashboard/settings" },
+      {
+        type: "link", label: "대학 기준 설정", href: "/dashboard/settings",
+        tip: "신청 트랙, 평가연도, 기준값을 정합니다. 바꾸면 판정 결과가 달라질 수 있습니다.",
+      },
       { type: "link", label: "사용자 관리", href: "/dashboard/users" },
       { type: "group", id: "operations", label: "운영센터", basePath: "/dashboard/operations" },
     ],
