@@ -470,13 +470,14 @@ def evidence_audit(f) -> dict:
     return {"id": str(f.id), "file_name": f.file_name, "size_bytes": f.size_bytes, "sha256": f.sha256}
 
 
-def checked_file(file_name: str, content: bytes, content_type: str | None) -> tuple[str, str]:
+def checked_file(file_name: str, content: bytes, content_type: str | None,
+                 extensions: tuple[str, ...] = EVIDENCE_EXTENSIONS) -> tuple[str, str]:
     """(safe file name, content type) of an evidence upload, or ClaimError."""
     name = PurePath((file_name or "").replace("\\", "/")).name
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    if ext not in EVIDENCE_EXTENSIONS:
+    if ext not in extensions:
         raise ClaimError(f"증빙으로 받을 수 없는 파일 형식입니다: {name or '(이름 없음)'} "
-                         f"(가능: {', '.join(EVIDENCE_EXTENSIONS)})")
+                         f"(가능: {', '.join(extensions)})")
     if not content:
         raise ClaimError("빈 파일입니다")
     if len(content) > EVIDENCE_MAX_BYTES:

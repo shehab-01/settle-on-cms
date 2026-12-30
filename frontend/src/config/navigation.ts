@@ -85,7 +85,7 @@ export const primaryNav: PrimarySection[] = [
   {
     label: "보고서", // WO-33, 7-1
     items: [
-      { type: "locked", label: "정성 실적 자료", badge: "준비 중" },
+      { type: "link", label: "정성 실적 자료", href: "/dashboard/qualitative" },
       { type: "link", label: "보고서 생성", href: "/dashboard/report" },
     ],
   },

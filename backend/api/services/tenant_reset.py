@@ -7,7 +7,7 @@ students and their rows, 법령교육 운영, 내국인 집계, 소명 and 증�
 
 What it keeps: 대학 기준 설정 (the tenant row), users, rules and school overrides, 학과 → 계열, saved column
 mappings, the 운영센터 records (증빙자료 관리대장, 민원, 조치, 보완요청, 일정), the data and results of
-other years (인증이력, e.g. imported history), the 보고서 that were made and the texts typed for them, the copies made when a year was closed (``year_closings``) and every
+other years (인증이력, e.g. imported history), the 보고서 that were made and the ticks set for them, 정성 실적 자료, the copies made when a year was closed (``year_closings``) and every
 audit log.
 
 Before deleting, every row it is about to delete is written to ``tenant_backups`` as gzip JSON in the same
@@ -60,6 +60,9 @@ RESET_TABLES = (
     "indicator_results",
 )
 
+# 정성 실적 자료: a reset leaves it, as it is written by hand; it goes with a 초안 that is deleted.
+WRITTEN_TABLES = ("qualitative_texts", "qualitative_files", "qualitative_images")
+
 BACKUP_FORMAT = "settleon-tenant-backup/1"
 
 
@@ -67,9 +70,9 @@ def _table(name: str) -> Table:
     return Base.metadata.tables[name]
 
 
-def _tables(session: AsyncSession) -> list[str]:
+def _tables(session: AsyncSession, also: tuple[str, ...] = ()) -> list[str]:
     """A past year's reset leaves what is not kept by year (비자, 상담): it belongs to the school's current work."""
-    return [n for n in RESET_TABLES if not is_chosen(session) or "eval_year" in _table(n).c]
+    return [n for n in (*RESET_TABLES, *also) if not is_chosen(session) or "eval_year" in _table(n).c]
 
 
 def _where(table: Table, tenant: Tenant) -> list:
@@ -111,9 +114,10 @@ async def dump(session: AsyncSession, tenant: Tenant, names, *, without: tuple[s
     return tables
 
 
-async def backup(session: AsyncSession, tenant: Tenant, user_id, reason: str = "reset") -> TenantBackup:
+async def backup(session: AsyncSession, tenant: Tenant, user_id, reason: str = "reset",
+                 also: tuple[str, ...] = ()) -> TenantBackup:
     """Snapshot every row a reset deletes (gzip JSON, bytes as base64)."""
-    tables = await dump(session, tenant, _tables(session))
+    tables = await dump(session, tenant, _tables(session, also))
     doc = {"format": BACKUP_FORMAT, "tenant": {"id": str(tenant.id), "slug": tenant.slug, "name": tenant.name},
            "eval_year": eval_year_for(tenant), "created_at": datetime.utcnow().isoformat() + "Z", "reason": reason,
            "tables": tables}
@@ -126,20 +130,21 @@ async def backup(session: AsyncSession, tenant: Tenant, user_id, reason: str = "
     return b
 
 
-async def clear(session: AsyncSession, tenant: Tenant) -> dict[str, int]:
+async def clear(session: AsyncSession, tenant: Tenant, also: tuple[str, ...] = ()) -> dict[str, int]:
     """Delete the reset's rows (no backup, audit logs kept). Returns the rows deleted per table."""
     deleted = {}
-    for name in _tables(session):
+    for name in _tables(session, also):
         table = _table(name)
         deleted[name] = (await session.execute(delete(table).where(*_where(table, tenant)))).rowcount or 0
     await session.flush()
     return deleted
 
 
-async def reset(session: AsyncSession, tenant: Tenant, user_id, reason: str = "reset") -> tuple[dict[str, int], TenantBackup]:
-    """Back up, then delete. Both happen in the caller's transaction."""
-    b = await backup(session, tenant, user_id, reason)
-    return await clear(session, tenant), b
+async def reset(session: AsyncSession, tenant: Tenant, user_id, reason: str = "reset",
+                also: tuple[str, ...] = ()) -> tuple[dict[str, int], TenantBackup]:
+    """Back up, then delete; ``also``: more tables. Both happen in the caller's transaction."""
+    b = await backup(session, tenant, user_id, reason, also)
+    return await clear(session, tenant, also), b
 
 
 def backup_out(b: TenantBackup) -> dict:

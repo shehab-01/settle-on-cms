@@ -34,6 +34,8 @@ from ieqas.rules.loader import rule_values
 from models import (
     ClaimEvidenceFile,
     DisclosureEvidenceFile,
+    QualitativeFile,
+    QualitativeImage,
     Student,
     Tenant,
     User,
@@ -44,7 +46,7 @@ from models import (
 REQUIRED, WARNING = "required", "warning"
 FORMAT = "settleon-year-closing/1"
 # every table of the year; what an undo would put back is no data of the year
-TABLES = tuple(n for n in tenant_reset.RESET_TABLES
+TABLES = tuple(n for n in (*tenant_reset.RESET_TABLES, *tenant_reset.WRITTEN_TABLES)
                if "eval_year" in tenant_reset._table(n).c and n != "upload_undos")
 CLAIMS, DISCLOSURES = "/dashboard/claims", "/dashboard/disclosures"
 
@@ -175,7 +177,8 @@ async def close(session: AsyncSession, tenant_id, year: int, acknowledged: set[s
                           closed_at=now, closed_by=getattr(user, "id", None))
     session.add(closing)
     await session.flush()
-    for model in (ClaimEvidenceFile, DisclosureEvidenceFile):  # copied inside the database: they can be large
+    # copied inside the database: they can be large
+    for model in (ClaimEvidenceFile, DisclosureEvidenceFile, QualitativeFile, QualitativeImage):
         f = model.__table__.c
         await session.execute(pg_insert(YearClosingFile).from_select(
             ["tenant_id", "sha256", "content"],

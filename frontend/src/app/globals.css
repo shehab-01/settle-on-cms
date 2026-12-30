@@ -193,3 +193,42 @@
     font-size: 13.5px; /* HTML base */
   }
 }
+
+/* 정성 실적 자료: the text in its editor (components/qualitative/editor.tsx) */
+.qual-text {
+  min-height: 220px;
+  overflow-x: auto;
+  border: 1px solid var(--slate-200);
+  border-radius: 0 0 8px 8px;
+  background: #fff;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--slate-800);
+}
+.qual-text:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
+.qual-text p { min-height: 1.7em; }
+.qual-text ul { list-style: disc; padding-left: 22px; }
+.qual-text ul ul { list-style: circle; }
+.qual-text ol { list-style: decimal; padding-left: 24px; }
+.qual-text table { width: 100%; margin: 8px 0; border-collapse: collapse; }
+.qual-text td, .qual-text th {
+  position: relative;
+  min-width: 60px;
+  border: 1px solid var(--slate-400);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+.qual-text th { background: var(--slate-100); font-weight: 600; }
+.qual-text .selectedCell::after { content: ""; position: absolute; inset: 0; background: rgb(59 91 219 / 12%); pointer-events: none; }
+.qual-text img { display: block; max-width: 100%; height: auto; margin: 8px 0; }
+.qual-text img.ProseMirror-selectednode { outline: 2px solid var(--blue); }
+.qual-text p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--slate-400);
+  pointer-events: none;
+}

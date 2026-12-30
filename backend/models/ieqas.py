@@ -585,3 +585,79 @@ class ReportInput(Base, YearScoped, TimestampMixin):
         CheckConstraint(_in("track", ("monitoring", "survey")), name="ck_report_input_track"),
         UniqueConstraint("tenant_id", "eval_year", "track", "field", name="uq_report_input"),
     )
+
+
+QUALITATIVE_CODES = ("1-1", "1-2", "2-2", "2-3", "3-2", "3-3")  # ieqas/qualitative/indicators.yaml
+
+
+class QualitativeText(Base, YearScoped, TimestampMixin):
+    """What the staff wrote for one 정성 지표 (WO-33, migration 0043). No track: 신규인증 prints it, 모니터링 schools use
+    it for the 우수사례."""
+
+    __tablename__ = "qualitative_texts"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    code: Mapped[str] = mapped_column(String(10), nullable=False)
+    doc: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("""'{"type": "doc", "content": []}'::jsonb"""))
+    not_applicable: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    na_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    written_by: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'manual'"))  # ai: later
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 완료로 표시: the 담당자 확인
+    done_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))  # one more with every save
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        CheckConstraint(_in("code", QUALITATIVE_CODES), name="ck_qualitative_text_code"),
+        CheckConstraint(_in("written_by", ("manual", "ai")), name="ck_qualitative_text_written_by"),
+        UniqueConstraint("tenant_id", "eval_year", "code", name="uq_qualitative_text"),
+    )
+
+
+class QualitativeFile(Base, YearScoped, TimestampMixin):
+    """A file attached to a 정성 지표. ``ai_allowed`` is only kept: no file is sent anywhere."""
+
+    __tablename__ = "qualitative_files"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    code: Mapped[str] = mapped_column(String(10), nullable=False)
+    file_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    is_proof: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))  # 별첨2
+    report_page: Mapped[int | None] = mapped_column(Integer)  # 보고서에 적을 쪽수
+    ai_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    no_personal_data_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # what ai_allowed needs
+    no_personal_data_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        CheckConstraint(_in("code", QUALITATIVE_CODES), name="ck_qualitative_file_code"),
+        CheckConstraint("report_page >= 1", name="ck_qualitative_file_page"),
+        CheckConstraint("NOT ai_allowed OR no_personal_data_at IS NOT NULL", name="ck_qualitative_file_ai"),
+        Index("ix_qualitative_files_tenant_year", "tenant_id", "eval_year", "code", "created_at"),
+    )
+
+
+class QualitativeImage(Base, YearScoped, CreatedAtMixin):
+    """A picture inside a :class:`QualitativeText`, which names it by id."""
+
+    __tablename__ = "qualitative_images"
+
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    content_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (Index("ix_qualitative_images_tenant_year", "tenant_id", "eval_year"),)

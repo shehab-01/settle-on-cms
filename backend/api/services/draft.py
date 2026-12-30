@@ -82,7 +82,8 @@ async def promote(session: AsyncSession, tenant_id, year: int, acknowledged: set
 async def delete(session: AsyncSession, tenant_id, year: int, user=None) -> tuple[dict[str, int], TenantBackup]:
     """초안 삭제: a backup first, then everything of the year. Only a 초안 can be deleted."""
     tenant = await _on(session, tenant_id, year)
-    deleted, backup = await tenant_reset.reset(session, tenant, getattr(user, "id", None), reason="draft")
+    deleted, backup = await tenant_reset.reset(session, tenant, getattr(user, "id", None), reason="draft",
+                                                 also=tenant_reset.WRITTEN_TABLES)
     await years.leave(session, tenant_id)
     for model, column in ((ReportFile, ReportFile.eval_year), (ReportInput, ReportInput.eval_year),
                           (RuleConfig, RuleConfig.year), (TenantYear, TenantYear.eval_year)):

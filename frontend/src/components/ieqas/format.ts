@@ -53,7 +53,7 @@ export function verdictSummary(verdict: Verdict): string {
   const basic = d.basic.state === "good" ? "기본요건 충족" : d.basic.state === "bad" ? "기본요건 미충족" : "기본요건 확인 필요";
   if (verdict.track === "monitoring") return `${basic} · 핵심 ${d.counts.of}개 중 ${d.counts.good}개 충족`;
   if (verdict.track === "survey") return `핵심 ${d.counts.of}개 중 부실 ${d.counts.poor}개 (${d.counts.threshold}개 이상이면 대상)`;
-  return `${basic}. 3개 영역(A·B·C)은 각각 세부 지표의 2/3 이상 충족이 필요하며, 정성지표(Phase 1-B)와 보고서 항목이 입력되어야 확정됩니다.`;
+  return `${basic}. 3개 영역(A·B·C)은 각각 세부 지표의 2/3 이상 충족이 필요하며, 정성지표와 보고서 항목이 입력되어야 확정됩니다.`;
 }
 
 /** The official form sheet each indicator sits on, per track (wireframe v2: "양식(A-3 / 핵심2 / 핵심1)"). */

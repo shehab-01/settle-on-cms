@@ -95,7 +95,7 @@ export function PrimarySidebar({ onNavigate }: PrimarySidebarProps) {
                 <div
                   key={item.label}
                   aria-disabled
-                  title="Phase 1-B/1-C에서 개발 예정입니다."
+                  title="개발 예정입니다."
                   className="relative flex cursor-not-allowed items-center px-[18px] py-2 text-[13px] font-medium text-slate-600 opacity-40"
                 >
                   {item.label}

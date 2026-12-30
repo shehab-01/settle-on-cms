@@ -32,6 +32,7 @@ from api.routers.ieqas import router as ieqas_router
 from api.routers.ieqas_inputs import router as ieqas_inputs_router
 from api.routers.ieqas_claims import router as ieqas_claims_router
 from api.routers.ieqas_checks import router as ieqas_checks_router
+from api.routers.qualitative import router as qualitative_router
 from api.routers.reports import router as reports_router
 from api.routers.submission import router as submission_router
 from api.routers.targets import router as targets_router
@@ -113,6 +114,7 @@ app.include_router(ieqas_router)
 app.include_router(ieqas_inputs_router)
 app.include_router(ieqas_claims_router)
 app.include_router(ieqas_checks_router)
+app.include_router(qualitative_router)
 app.include_router(reports_router)
 app.include_router(submission_router)
 app.include_router(targets_router)

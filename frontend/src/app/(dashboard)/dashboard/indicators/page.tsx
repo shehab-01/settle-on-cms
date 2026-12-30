@@ -22,6 +22,7 @@ import { LoadState, schoolLine, useSchool } from "@/components/ieqas/indicator-s
 import { ReportLink } from "@/components/ieqas/report-link";
 import { TrackTabs, useTrack } from "@/components/ieqas/track-tabs";
 import { indicatorOf, itemOf, Judgment, pct, ROW_LABEL, video30Value } from "@/components/ieqas/verdict-parts";
+import { qualHref, QualPill, useQualitative } from "@/components/qualitative/state";
 import { VerdictHistory } from "@/components/ieqas/verdict-history";
 import {
   getDisclosureCompare,
@@ -33,6 +34,7 @@ import {
   type VerdictArea,
   type VerdictItem,
 } from "@/lib/api/ieqas";
+import type { QualOverview } from "@/lib/api/qualitative";
 import { updateTenantConfig } from "@/lib/api/tenant";
 import { cn } from "@/lib/utils";
 import { useDraftYear } from "@/stores/year-store";
@@ -123,7 +125,7 @@ function Verdicts() {
               미리보기: 이 학교가 {TRACK_LABEL[verdict.track]} 트랙이라면 받을 판정입니다. 저장되지 않습니다.
             </Notice>
           )}
-          <VerdictBanner verdict={verdict} />
+          {verdict.track !== "new" && <VerdictBanner verdict={verdict} />}
 
           {verdict.track === "monitoring" && (
             <Monitoring
@@ -151,15 +153,18 @@ function Verdicts() {
   );
 }
 
-function VerdictBanner({ verdict }: { verdict: Verdict }) {
+function VerdictBanner({ verdict, children }: { verdict: Verdict; children?: React.ReactNode }) {
   const d = verdict.detail;
   const summary = verdictSummary(verdict);
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4">
       <div className="text-[12.5px] font-semibold text-slate-600">{summary}</div>
-      <Pill tone={VERDICT_TONE[verdict.verdict]} className="px-3 py-1 text-[12.5px]">
-        {d.label}
-      </Pill>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill tone={VERDICT_TONE[verdict.verdict]} className="px-3 py-1 text-[12.5px]">
+          {d.label}
+        </Pill>
+        {children}
+      </div>
     </div>
   );
 }
@@ -467,12 +472,11 @@ function Video30Input({ preview, onSaved }: { preview: boolean; onSaved: () => v
   );
 }
 
-const QUALITATIVE = new Set(["A-1", "B-2", "B-3"]);
-const REPORT_ONLY = new Set(["A-2", "C-3"]);
+/** Written on 정성 실적 자료; the sixth text, 졸업요건, belongs to C-2, which has numbers too. */
+const QUALITATIVE = new Set(["A-1", "A-2", "B-2", "B-3", "C-3"]);
+const GRADUATION = "C-2";
 
 function subStatus(sub: VerdictArea["subs"][number]): { text: string; tone: PillTone } {
-  if (QUALITATIVE.has(sub.code)) return { text: "잠김 (Phase 1-B)", tone: "slate" };
-  if (REPORT_ONLY.has(sub.code)) return { text: "보고서에 작성", tone: "slate" };
   switch (sub.state) {
     case "good":
       return { text: "충족", tone: "green" };
@@ -487,14 +491,17 @@ function subStatus(sub: VerdictArea["subs"][number]): { text: string; tone: Pill
   }
 }
 
-function subForm(sub: VerdictArea["subs"][number]): string {
-  if (QUALITATIVE.has(sub.code)) return "정성";
-  if (REPORT_ONLY.has(sub.code)) return "보고서";
-  return sub.code;
+function areaCounts(area: VerdictArea, qual: QualOverview | null): string {
+  const texts = area.subs.filter((s) => QUALITATIVE.has(s.code));
+  const numbers = area.subs.length - texts.length;
+  const written = texts.filter((s) => ["done", "na"].includes(qual?.indicators.find((i) => i.sub === s.code)?.state ?? ""));
+  return `정량 충족 ${area.good} / ${numbers} · 정성 입력 ${qual ? written.length : "—"} / ${texts.length}`;
 }
 
 function NewTrack({ verdict }: { verdict: Verdict }) {
   const areas = verdict.detail.areas;
+  const qual = useQualitative();
+  const graduation = qual?.indicators.find((i) => i.sub === GRADUATION);
   const language = itemOf(verdict, "language");
   const conditions: { label: string; item?: VerdictItem; key?: IndicatorKey }[] = [
     { label: "신입 언어능력", item: itemOf(verdict, "lang_new"), key: "lang_new" },
@@ -503,9 +510,15 @@ function NewTrack({ verdict }: { verdict: Verdict }) {
   ];
   return (
     <>
+      <VerdictBanner verdict={verdict}>
+        {qual && (
+          <Pill tone="blue" className="px-3 py-1 text-[12.5px]">
+            정성 {qual.settled} / {qual.total} 입력
+          </Pill>
+        )}
+      </VerdictBanner>
       <div className="mb-4 grid grid-cols-1 gap-3 xl:grid-cols-3">
         {areas.map((a) => {
-          const bad = a.subs.filter((s) => s.state === "bad").length;
           return (
             <div key={a.code} className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="mb-2 flex items-center justify-between">
@@ -526,13 +539,31 @@ function NewTrack({ verdict }: { verdict: Verdict }) {
                 </thead>
                 <tbody>
                   {a.subs.map((s) => {
+                    if (QUALITATIVE.has(s.code)) {
+                      const text = qual?.indicators.find((i) => i.sub === s.code);
+                      return (
+                        <tr key={s.code} className="border-t border-slate-100">
+                          <td className="py-1.5 font-semibold text-slate-700">
+                            <Link href={qualHref("verdict", text?.code)} className="hover:text-blue hover:underline">
+                              {s.code} {s.name}
+                            </Link>
+                          </td>
+                          <td className="py-1.5 text-slate-500">정성</td>
+                          <td className="py-1.5 text-right">
+                            <Link href={qualHref("verdict", text?.code)} aria-label={`${s.code} 입력하러 가기`}>
+                              {text ? <QualPill of={text} /> : <Pill tone="slate">—</Pill>}
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    }
                     const st = subStatus(s);
                     return (
                       <tr key={s.code} className="border-t border-slate-100">
                         <td className="py-1.5 font-semibold text-slate-700">
                           {s.code} {s.name}
                         </td>
-                        <td className="py-1.5 text-slate-500">{subForm(s)}</td>
+                        <td className="py-1.5 text-slate-500">{s.code}</td>
                         <td className="py-1.5 text-right">
                           <Pill tone={st.tone}>{st.text}</Pill>
                         </td>
@@ -542,9 +573,7 @@ function NewTrack({ verdict }: { verdict: Verdict }) {
                 </tbody>
               </table>
               <div className="mt-2 text-[11px] font-semibold text-slate-500">
-                확정 충족 {a.good} / {a.of}
-                {bad ? ` · 미충족 ${bad}` : ""}
-                {a.open ? ` · 확정 대기 ${a.open}` : ""}
+                {areaCounts(a, qual)}
               </div>
             </div>
           );
@@ -570,11 +599,20 @@ function NewTrack({ verdict }: { verdict: Verdict }) {
               <tr key={c.label} className="border-t border-slate-100">
                 <td className="px-3 py-2 font-semibold text-slate-700">{c.label}</td>
                 <td className="px-3 py-2 text-right tabular-nums">
-                  {c.key ? pct(indicatorOf(verdict, c.key)?.after?.ratio) : "입력 없음"}
+                  {c.key ? pct(indicatorOf(verdict, c.key)?.after?.ratio) : "서술 입력"}
                 </td>
                 <td className="px-3 py-2 text-slate-500">{c.item?.threshold ?? "규정 있음"}</td>
                 <td className="px-3 py-2">
-                  {c.item ? <Judgment item={c.item} ind={c.key ? indicatorOf(verdict, c.key) : undefined} /> : <Pill tone="slate">정성 입력 (Phase 1-B)</Pill>}
+                  {c.item ? (
+                    <Judgment item={c.item} ind={c.key ? indicatorOf(verdict, c.key) : undefined} />
+                  ) : (
+                    <span className="flex flex-wrap items-center gap-2">
+                      {graduation && <QualPill of={graduation} />}
+                      <Link href={qualHref("verdict", graduation?.code)} className="font-semibold text-blue hover:underline">
+                        입력하러 가기
+                      </Link>
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -586,8 +624,8 @@ function NewTrack({ verdict }: { verdict: Verdict }) {
           </Link>
         </div>
         <div className="mt-2 text-[11px] font-medium leading-[1.6] text-slate-500">
-          영역 안에서 이미 충족 1건, 확정 대기 2건이면 2/3 달성 여부는 대기 항목에 달려 있습니다. 정성지표는 이번
-          단계에서 구현하지 않습니다.
+          졸업요건 서술은 신규인증 보고서 Ⅲ-2 공인 언어능력(공통)에 들어갑니다. 정성 입력은 판정에 직접 반영되지 않고
+          위원회 심의 자료가 됩니다.
         </div>
       </div>
     </>
