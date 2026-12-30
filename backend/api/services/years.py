@@ -252,6 +252,15 @@ async def overview(session: AsyncSession, tenant_id) -> dict:
             "years": [{**years[y], "closed": y in closed} for y in sorted(years, reverse=True)]}
 
 
+async def settings_by_year(session: AsyncSession, tenant_id) -> dict[int, dict]:
+    """평가연도 → its YEAR_SETTINGS as stored, whatever year the session works on."""
+    t = Tenant.__table__.c
+    now = (await session.execute(select(t.eval_year, *(t[f] for f in YEAR_SETTINGS)).where(t.id == tenant_id))).one()
+    out = {row.eval_year: row.settings for row in await session.scalars(
+        select(TenantYear).where(TenantYear.tenant_id == tenant_id))}
+    return {**out, now.eval_year: dict(now._mapping)}
+
+
 def enrolled(tenant_id, year: int) -> list:
     """The 재적생 of a year, 재학 and 휴학 (개정 8, answer 4), for statements on the ``students`` table."""
     s = Student.__table__.c

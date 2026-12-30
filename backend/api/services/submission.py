@@ -51,13 +51,27 @@ class _Year:
     form: FilledForm | None  # None while the 재단's workbook of the year is not here
 
 
+SHEET_OF = {"1-1": "A-1", "2-2": "B-2", "2-3": "B-3"}  # 정성 지표 → its sheet of the 신규인증
+
+
+def _empty_sheets(tenant: Tenant, missing: dict[str, int]) -> list[str]:
+    if not missing:
+        return []
+    where = ("정성 실적 자료에서 입력하세요" if tenant.track == "new"
+             else "대학 기준 설정의 신청 트랙이 신규 인증이면 정성 실적 자료에서 입력할 수 있습니다")
+    return [f"{', '.join(f'{SHEET_OF[code]} 시트 {n}군데' for code, n in missing.items())}가 비어 있습니다. {where}"]
+
+
 async def _load(session: AsyncSession, tenant: Tenant, track: str) -> _Year:
     rules = await load_ruleset(session, tenant, track)
     data, ctx = await load_data(session, tenant, rules), context_for(tenant, rules, track)
     calc = calculate(data, ctx)
     lists = lists_of(calc.outcomes)
-    form = filled_form(track, tenant.eval_year, tenant.name, lists, calc.outcomes, data, ctx) if _form_name(
-        tenant, track) else None
+    if not _form_name(tenant, track):
+        return _Year(calc, lists, None)
+    typed, missing = await qualitative.typed_tables(session, tenant) if track == "new" else ({}, {})
+    form = filled_form(track, tenant.eval_year, tenant.name, lists, calc.outcomes, data, ctx, typed)
+    form.warnings += _empty_sheets(tenant, missing)
     return _Year(calc, lists, form)
 
 

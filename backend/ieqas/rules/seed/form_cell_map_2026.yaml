@@ -138,3 +138,35 @@ sheets:
             after.n7: H18, after.n8: I18, after.d1: J18, after.d2: K18,
             after.auto: E14, after.review: F14, after.check: G14,
             roster.header_row: 27, roster.example_row: 28}
+
+# 별첨1 표 입력 (WO-33, 2-1): the sheets of the 신규인증 that are typed on 정성 실적 자료, by its 지표. `basis_options`: the
+# words of the form's own dropdown for 선택 1 and 2. `first`, `last`: rows of the form's table; more rows are inserted.
+tables:
+  1-1:
+    sheet: "A-1.국제화사업계획및인프라(조직,예산)"
+    basis: B5
+    basis_options: {"1": "선택1: 2026.4.1. 기준", "2": "선택2: 2025.10.1.기준"}
+    staff: C5
+    students: D5
+    staff_rate: E5
+    office: B16
+    total: C16
+    office_rate: D16
+    items: {first: 21, last: 23, name: B, planned: C, spent: D, rate: E}
+  2-2:
+    sheet: "B-2. 외국인 유학생 학업지원"
+    rule: {exists: B6, text: C6}
+    basis: B13
+    basis_options: {"1": 선택1, "2": 선택2}
+    enrolled: [C12, D12]
+    columns: {name: C, students: D, count: E, rate: F}
+    terms: [{first: 15, last: 18}, {first: 20, last: 23}]  # 소계 is the row after
+    subtotal: "소 계 ( ${n} )개"
+  2-3:
+    sheet: "B-3. 외국인 유학생 생활 및 진로 지원"
+    basis: B8
+    basis_options: {"1": 선택1, "2": 선택2}
+    enrolled: [C7, D7]
+    columns: {name: C, students: D, count: E, rate: F}
+    terms: [{first: 10, last: 13}, {first: 15, last: 18}]
+    subtotal: "소 계 ( ${n} )개"

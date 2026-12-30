@@ -147,8 +147,17 @@ def _expand(doc: dict) -> list[Rule]:
     return rules
 
 
+def _cell_map(year: int) -> dict:
+    return yaml.safe_load((SEED_DIR / f"form_cell_map_{year}.yaml").read_text(encoding="utf-8"))
+
+
+def load_table_cells(year: int = 2026) -> dict[str, dict]:
+    """The sheets of 별첨1 표 입력, by 정성 지표 (``ieqas/qualitative/tables.py``)."""
+    return _cell_map(year)["tables"]
+
+
 def load_seed_cell_map(year: int = 2026) -> list[dict]:
-    doc = yaml.safe_load((SEED_DIR / f"form_cell_map_{year}.yaml").read_text(encoding="utf-8"))
+    doc = _cell_map(year)
     rows = []
     for sheet in doc["sheets"]:
         for key, cell in sheet["cells"].items():

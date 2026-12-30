@@ -159,13 +159,7 @@ export function SubmissionCard({
                 ? `${state.year}년 재단 양식이 아직 없습니다.`
                 : survey
                   ? "재단 공식 양식 · 시트 5개 중 4개 자동 채움"
-                  : "재단 공식 양식 · 명단과 소명자 비고 포함"}
-              {track === "new" && state.form && (
-                <>
-                  {" "}
-                  <Pill tone="red">A-1·B-2·B-3 시트 직접 작성</Pill>
-                </>
-              )}
+                  : `재단 공식 양식 · 명단과 소명자 비고 포함${track === "new" ? " · A-1·B-2·B-3 시트는 정성 실적 자료에서 입력한 값" : ""}`}
               {survey && (
                 <>
                   {" "}

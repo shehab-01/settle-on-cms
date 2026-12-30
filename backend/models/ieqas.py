@@ -607,6 +607,8 @@ class QualitativeText(Base, YearScoped, TimestampMixin):
     doc: Mapped[dict] = mapped_column(
         JSONB, nullable=False, server_default=text("""'{"type": "doc", "content": []}'::jsonb"""))
     not_applicable: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # 별첨1 표 입력 of the 신규인증 (migration 0045): the numbers of its A-1, B-2 or B-3 sheet, ieqas/qualitative/tables.py
+    form: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
     na_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     written_by: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'manual'"))  # ai: later
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 완료로 표시: the 담당자 확인

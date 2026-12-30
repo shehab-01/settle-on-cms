@@ -3,6 +3,9 @@
 One store for every track. The text is saved by the screen while it is typed, so every save names the ``version`` it
 started from: two people on the same 지표 cannot overwrite each other unnoticed. A changed text loses its 완료.
 
+A school of the 신규 track also types the numbers of 별첨1 here (``form``, ``ieqas/qualitative/tables.py``; WO-33, 2-1). The
+30% 규정 among them is stored once, with the settings of the year (``tenants.video30_rule_*``), as 종합 판정 shows it.
+
 데이터 초기화 leaves all of it (it is written by hand, not uploaded); a 마감 copies it, and 초안 삭제 backs it up first.
 """
 
@@ -29,6 +32,7 @@ from ieqas.domain import SchoolType
 from ieqas.qualitative import CODES, SETTLED, Proof, State, bundle, indicators, state_of
 from ieqas.qualitative import doc as docs
 from ieqas.qualitative import images as pictures
+from ieqas.qualitative import tables
 from ieqas.qualitative.printed import Picture, Written
 from ieqas.reports.content import ReportData, file_name
 from models import QualitativeFile, QualitativeImage, QualitativeText, Tenant, User
@@ -78,11 +82,25 @@ async def _files(session: AsyncSession, tenant: Tenant, code: str | None = None)
         .order_by(QualitativeFile.created_at, QualitativeFile.id)))
 
 
-def _state(text: QualitativeText | None, files: int) -> State:
+def rule_of(tenant: Tenant) -> tables.Rule:
+    return tables.Rule(tenant.video30_rule_exists, tenant.video30_rule_text or "")
+
+
+def asks_tables(tenant: Tenant, code: str) -> bool:
+    """The 지표 has 별첨1 표 입력: of the 신규인증 only."""
+    return tenant.track == "new" and code in tables.CODES
+
+
+def _missing(tenant: Tenant, text: QualitativeText) -> int:
+    return tables.missing(text.code, text.form, rule_of(tenant)) if asks_tables(tenant, text.code) else 0
+
+
+def _state(tenant: Tenant, text: QualitativeText | None, files: int) -> State:
     if text is None:
         return state_of(not_applicable=False, reason="", done=False, has_content=False, files=files)
+    written = docs.has_content(text.doc) or (asks_tables(tenant, text.code) and tables.has_content(text.code, text.form))
     return state_of(not_applicable=text.not_applicable, reason=text.na_reason, done=text.done_at is not None,
-                    has_content=docs.has_content(text.doc), files=files)
+                    has_content=written, files=files, missing=_missing(tenant, text))
 
 
 def _proofs(files: Iterable[QualitativeFile]) -> list[Proof]:
@@ -100,7 +118,7 @@ async def overview(session: AsyncSession, tenant: Tenant) -> dict:
     out = []
     for i in listed(tenant):
         text, own = texts.get(i["code"]), sum(1 for f in files if f.code == i["code"])
-        out.append({**{k: i[k] for k in ("code", "no", "sub", "name")}, "state": _state(text, own),
+        out.append({**{k: i[k] for k in ("code", "no", "sub", "name")}, "state": _state(tenant, text, own),
                     "needs_reason": bool(text and text.not_applicable and not text.na_reason.strip())})
     proofs = _proofs(f for f in files if f.is_proof)
     return {
@@ -115,22 +133,37 @@ async def overview(session: AsyncSession, tenant: Tenant) -> dict:
     }
 
 
-def _settled(texts: dict[str, QualitativeText]) -> int:
-    return sum(_state(texts.get(code), 0) in SETTLED for code in CODES)
+def _settled(tenant: Tenant, texts: dict[str, QualitativeText]) -> int:
+    return sum(_state(tenant, texts.get(code), 0) in SETTLED for code in CODES)
 
 
 async def settled_by_year(session: AsyncSession, tenant_id: uuid.UUID) -> dict[int, int]:
-    """평가연도 → how many of the 지표 are 완료 or 해당없음 (a change takes ``done_at`` back, so it is enough)."""
-    rows = await session.execute(
-        select(QualitativeText.eval_year, func.count()).where(
-            QualitativeText.tenant_id == tenant_id, QualitativeText.code.in_(CODES), QualitativeText.done_at.is_not(None))
-        .group_by(QualitativeText.eval_year).execution_options(all_years=True))
-    return {year: count for year, count in rows}
+    """평가연도 → how many of the 지표 are 완료 or 해당없음. A change takes ``done_at`` back; only the numbers of 별첨1 can be
+    missing in spite of it, when the 신청 트랙 or the 30% 규정 was changed later."""
+    t, settings, out = QualitativeText, await years.settings_by_year(session, tenant_id), {}
+    for year, code, na, form in await session.execute(
+            select(t.eval_year, t.code, t.not_applicable, t.form).where(
+                t.tenant_id == tenant_id, t.code.in_(CODES), t.done_at.is_not(None)).execution_options(all_years=True)):
+        of = settings.get(year, {})
+        rule = tables.Rule(of.get("video30_rule_exists"), of.get("video30_rule_text") or "")
+        if na or of.get("track") != "new" or not tables.missing(code, form, rule):
+            out[year] = out.get(year, 0) + 1
+    return out
 
 
 async def unfinished(session: AsyncSession, tenant: Tenant) -> int:
     """How many of the 지표 are neither 완료 nor 해당없음."""
-    return len(CODES) - _settled(await _texts(session, tenant))
+    return len(CODES) - _settled(tenant, await _texts(session, tenant))
+
+
+async def typed_tables(session: AsyncSession, tenant: Tenant) -> tuple[dict[str, tuple[dict, tables.Rule]], dict[str, int]]:
+    """별첨1 표 입력 for the workbook: what was typed by 지표, and how many places of it are empty. A 해당없음 leaves its sheet
+    blank and misses nothing."""
+    texts, rule = await _texts(session, tenant), rule_of(tenant)
+    asked = [c for c in tables.CODES if not (c in texts and texts[c].not_applicable)]
+    forms = {c: texts[c].form if c in texts else {} for c in asked}
+    return ({c: (form, rule) for c, form in forms.items()},
+            {c: n for c, form in forms.items() if (n := tables.missing(c, form, rule))})
 
 
 async def for_report(session: AsyncSession, tenant: Tenant) -> dict:
@@ -141,9 +174,11 @@ async def for_report(session: AsyncSession, tenant: Tenant) -> dict:
     if (await session.scalar(select(func.sum(QualitativeImage.size_bytes)).where(*own)) or 0) > REPORT_IMAGE_BYTES:
         raise QualitativeError(f"보고서 한 개에 넣을 수 있는 그림은 모두 {REPORT_IMAGE_BYTES // MB}MB까지입니다. 그림을 줄여 주세요")
     found = await session.scalars(select(QualitativeImage).options(undefer(QualitativeImage.content)).where(*own))
-    return {"qualitative": {code: Written(t.doc, t.not_applicable, t.na_reason) for code, t in texts.items()},
+    school = SCHOOL_TYPE.get(tenant.school_type, SchoolType.UNIV4)
+    return {"qualitative": {code: Written(t.doc, t.not_applicable, t.na_reason, {} if t.not_applicable else tables.printed(
+                code, t.form, tenant.eval_year, school)) for code, t in texts.items()},
             "pictures": {str(i.id): Picture(i.content_type, i.width, i.height, i.content) for i in found},
-            "unfinished": _settled(texts) < len(CODES)}
+            "unfinished": _settled(tenant, texts) < len(CODES)}
 
 
 async def proof_zip(session: AsyncSession, tenant: Tenant) -> tuple[str, IO[bytes], dict]:
@@ -180,12 +215,22 @@ async def _last_year(session: AsyncSession, tenant: Tenant, code: str) -> Qualit
     return text if text and (docs.has_content(text.doc) or text.na_reason.strip()) else None
 
 
-async def _out(session: AsyncSession, tenant: Tenant, text: QualitativeText | None, files: list) -> dict:
+def _tables_out(tenant: Tenant, code: str, text: QualitativeText | None) -> dict:
+    """``form`` is None where there is no 별첨1 표 입력, ``rule`` where the table has no 30% 규정."""
+    if not asks_tables(tenant, code):
+        return {"form": None, "rule": None}
+    rule = rule_of(tenant)
+    return {"form": tables.whole(code, text.form if text else {}),
+            "rule": {"exists": rule.exists, "text": rule.text} if code == tables.WITH_RULE else None}
+
+
+async def _out(session: AsyncSession, tenant: Tenant, code: str, text: QualitativeText | None, files: list) -> dict:
     editor = await session.get(User, text.updated_by) if text and text.updated_by else None
     return {
         "doc": text.doc if text else docs.EMPTY,
         "not_applicable": bool(text and text.not_applicable), "na_reason": text.na_reason if text else "",
-        "done": bool(text and text.done_at), "version": text.version if text else 0, "state": _state(text, len(files)),
+        "done": bool(text and text.done_at), "version": text.version if text else 0,
+        "state": _state(tenant, text, len(files)), **_tables_out(tenant, code, text),
         "updated_at": text.updated_at if text and text.version else None, "updated_by": editor.name if editor else None,
     }
 
@@ -195,7 +240,7 @@ async def detail(session: AsyncSession, tenant: Tenant, code: str) -> dict:
     text = await session.scalar(select(QualitativeText).where(
         QualitativeText.tenant_id == tenant.id, QualitativeText.code == code))
     files, last = await _files(session, tenant, code), await _last_year(session, tenant, code)
-    return {**next(i for i in listed(tenant) if i["code"] == code), **await _out(session, tenant, text, files),
+    return {**next(i for i in listed(tenant) if i["code"] == code), **await _out(session, tenant, code, text, files),
             "files": [file_out(f) for f in files], "last_year": last.eval_year if last else None}
 
 
@@ -231,23 +276,31 @@ async def _changed(session: AsyncSession, tenant: Tenant, text: QualitativeText,
     text.updated_by = user.id
     await session.flush()
     await session.refresh(text, ["updated_at"])
-    return await _out(session, tenant, text, await _files(session, tenant, text.code))
+    return await _out(session, tenant, text.code, text, await _files(session, tenant, text.code))
 
 
 async def save(session: AsyncSession, tenant: Tenant, code: str, version: int, doc: dict, not_applicable: bool,
-               reason: str, user: User) -> dict:
-    """What is on the screen. 완료 stays only while nothing of it changed."""
+               reason: str, user: User, form: dict | None = None, rule: tables.Rule | None = None) -> dict:
+    """What is on the screen. 완료 stays only while nothing of it changed. ``form`` and ``rule`` (별첨1 표 입력) are None when
+    they are not sent; the rule comes only when it was changed here, as 종합 판정 can change it too."""
     try:
         cleaned = await _with_own_images(session, tenant, docs.clean(doc))
-    except docs.DocError as exc:
+        numbers = tables.clean(code, form) if form is not None and asks_tables(tenant, code) else None
+    except (docs.DocError, tables.TableError) as exc:
         raise QualitativeError(str(exc)) from exc
     reason = docs.UNPRINTABLE.sub("", reason)
     if len(reason) > REASON_LIMIT:
         raise QualitativeError(f"사유는 {REASON_LIMIT:,}자까지 쓸 수 있습니다")
     text = await _hold(session, tenant, code, version)
-    if (text.doc, text.not_applicable, text.na_reason) == (cleaned, not_applicable, reason):
-        return await _out(session, tenant, text, await _files(session, tenant, code))
-    text.doc, text.not_applicable, text.na_reason = cleaned, not_applicable, reason
+    if numbers is None:
+        numbers = text.form
+    if rule is None or code != tables.WITH_RULE or not asks_tables(tenant, code):
+        rule = rule_of(tenant)
+    new = (cleaned, not_applicable, reason, numbers, rule)
+    if (text.doc, text.not_applicable, text.na_reason, text.form, rule_of(tenant)) == new:
+        return await _out(session, tenant, code, text, await _files(session, tenant, code))
+    text.doc, text.not_applicable, text.na_reason, text.form = cleaned, not_applicable, reason, numbers
+    tenant.video30_rule_exists, tenant.video30_rule_text = rule.exists, rule.text or None
     text.done_at = text.done_by = None
     return await _changed(session, tenant, text, user)
 
@@ -259,6 +312,8 @@ async def mark_done(session: AsyncSession, tenant: Tenant, code: str, version: i
         raise QualitativeError("사유가 있어야 \"해당없음\"으로 인정됩니다")
     if done and not text.not_applicable and not docs.has_content(text.doc):
         raise QualitativeError("내용을 쓴 뒤에 완료로 표시할 수 있습니다")
+    if done and not text.not_applicable and (empty := _missing(tenant, text)):
+        raise QualitativeError(f"별첨1 표에 비어 있는 곳이 {empty}군데 있습니다")
     text.done_at, text.done_by = (datetime.now(timezone.utc), user.id) if done else (None, None)
     if done:
         await _drop_unused_images(session, tenant)
@@ -266,7 +321,8 @@ async def mark_done(session: AsyncSession, tenant: Tenant, code: str, version: i
 
 
 async def copy_last_year(session: AsyncSession, tenant: Tenant, code: str, version: int, user: User) -> dict:
-    """The text of the year before in place of this one, to be edited; that year keeps its own (WO-33, 7)."""
+    """The text of the year before in place of this one, to be edited; that year keeps its own (WO-33, 7). Of its 별첨1 표 only
+    the names of the 비목 and the programs come along, into a table that is still empty: the numbers are of that year."""
     text, last = await _hold(session, tenant, code, version), await _last_year(session, tenant, code)
     if last is None:
         raise QualitativeError(f"{tenant.eval_year - 1}년에 쓴 내용이 없습니다")
@@ -284,6 +340,7 @@ async def copy_last_year(session: AsyncSession, tenant: Tenant, code: str, versi
             new_ids[old] = str(new)
     text.doc = docs.replace_images(last.doc, new_ids)
     text.not_applicable, text.na_reason = last.not_applicable, last.na_reason
+    text.form = text.form or tables.names_of(code, last.form)
     text.done_at = text.done_by = None
     return await _changed(session, tenant, text, user)
 

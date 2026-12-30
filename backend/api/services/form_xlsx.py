@@ -5,7 +5,8 @@ the parts that change are edited, as XML: the sheets, the shared strings, a few 
 other parts are copied byte for byte.
 
 A 명단 longer than the form's table goes on at the bottom in the same style (재단 회신 Q8). Nothing is moved: the lists
-are the last thing in their columns, and the guide beside them keeps its place.
+are the last thing in their columns, and the guide beside them keeps its place. Only the 정성 sheets of the 신규인증 get rows
+in the middle ("필요 시 행 추가 및 삭제 가능"), as Excel inserts them; their notes and shapes all stand above.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 from lxml import etree
 
 from api.services.report_hwpx import UNWRITABLE
+from ieqas.qualitative.tables import Inserted
 from ieqas.reports.filled_form import Cells, FilledForm, Roster, Value
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -30,8 +32,10 @@ REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 N = f"{{{MAIN}}}"
 SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 WORKBOOK, STRINGS, STYLES = "xl/workbook.xml", "xl/sharedStrings.xml", "xl/styles.xml"
+CHAIN, TYPES, BOOK_RELS = "xl/calcChain.xml", "[Content_Types].xml", "xl/_rels/workbook.xml.rels"
 DATE_FORMAT = "yyyy\\-mm\\-dd"  # what the form's headers ask for; its 예시 row follows the language of the PC
 LAST_COLUMN = 40  # none of the forms' lists goes this far right
+COMMAS = "3"  # Excel's own #,##0
 EPOCH = date(1899, 12, 30)
 
 
@@ -53,6 +57,11 @@ def _index(column: str) -> int:
     for c in column:
         n = n * 26 + ord(c) - 64
     return n
+
+
+def _moved(text: str, at: int, count: int) -> str:
+    """The cells named in ``text`` (a reference, a range, a formula) after ``count`` rows were put before row ``at``."""
+    return re.sub(r"(\$?[A-Z]{1,3}\$?)(\d+)\b", lambda m: m[1] + str(int(m[2]) + count * (int(m[2]) >= at)), text)
 
 
 def _sheet_parts(book, rels) -> dict[str, str]:
@@ -80,7 +89,8 @@ class _Strings:
 
 
 class _Styles:
-    """The form's cell styles, with a copy where a value needs a date format or a long text has to start at the left."""
+    """The form's cell styles, with a copy where a value needs a date format or commas, or a long text has to start at
+    the left."""
 
     def __init__(self, root) -> None:
         self.root, self.formats, self.made = root, root.find(f"{N}cellXfs"), {}
@@ -99,6 +109,12 @@ class _Styles:
             xf.set("numFmtId", self._date_format())
             xf.set("applyNumberFormat", "1")
         return self._copy(style, "date", change)
+
+    def as_amount(self, style: str) -> str:
+        def change(xf) -> None:
+            xf.set("numFmtId", COMMAS)
+            xf.set("applyNumberFormat", "1")
+        return self._copy(style, "amount", change)
 
     def _date_format(self) -> str:
         formats = self.root.find(f"{N}numFmts")
@@ -183,6 +199,39 @@ class _Sheet:
             cell.set("t", "s")
             v.text = str(self.strings.add(UNWRITABLE.sub("", value)))
 
+    def insert(self, new: Inserted) -> None:
+        """What is below moves down with its merged cells, dropdowns and formulas; a merged cell over the place grows."""
+        like, at, count = self.rows[new.at - 1], new.at, new.count
+        for row in self.data:
+            if int(row.get("r")) >= at:
+                row.set("r", str(int(row.get("r")) + count))
+                for cell in row:
+                    cell.set("r", _moved(cell.get("r"), at, count))
+        for formula in self.data.iter(f"{N}f"):
+            formula.text = _moved(formula.text, at, count)
+        for e in self.root.iter(f"{N}mergeCell", f"{N}dimension", f"{N}dataValidation"):
+            name = "sqref" if e.tag == f"{N}dataValidation" else "ref"
+            e.set(name, _moved(e.get(name), at, count))
+        for n in range(at, at + count):
+            made = etree.Element(f"{N}row", {k: v for k, v in like.attrib.items() if k in ("s", "customFormat", "ht", "customHeight")},
+                                 r=str(n))
+            made.extend(etree.Element(f"{N}c", r=f"{column}{n}", s=c.get("s", "0")) for c in like
+                        if (column := _split(c.get("r"))[0]) in (new.columns or column))
+            self.data.insert(self.data.index(like) + n - at + 1, made)
+        self.rows = {int(r.get("r")): r for r in self.data}
+        if new.last:  # the rows above the last one look like those above them
+            for column in new.columns:
+                middle = self.cell(f"{column}{at - 2}").get("s", "0")
+                for n in range(at - 1, at + count - 1):
+                    self.cell(f"{column}{n}").set("s", middle)
+
+    def calculate(self, ref: str, formula: str) -> None:
+        cell = self.cell(ref)
+        if (f := cell.find(f"{N}f")) is None:
+            f = etree.Element(f"{N}f")
+            cell.insert(0, f)
+        f.text = formula
+
     def grow(self, last: int) -> None:
         dimension = self.root.find(f"{N}dimension")
         start, _, end = dimension.get("ref").partition(":")
@@ -252,8 +301,20 @@ def write(template: Path, form: FilledForm) -> bytes:
         for (name, ref), value in cells.items():
             sheet(name).put(sheet(name).make(ref, "0", _split(ref)[1]), value)
 
+    for new in form.inserted:
+        sheet(new.sheet).insert(new)
+        own = str(list(part_of).index(new.sheet))
+        for name in book.iter(f"{N}definedName"):
+            if name.get("localSheetId") == own:
+                area, _, cells = name.text.rpartition("!")
+                name.text = f"{area}!{_moved(cells, new.at, new.count)}"
+    for (name, ref), formula in form.formulas.items():
+        sheet(name).calculate(ref, formula)
     put_all(form.cells)
     put_all(form.results)
+    for name, ref in form.amounts:
+        cell = sheet(name).cell(ref)
+        cell.set("s", styles.as_amount(cell.get("s", "0")))
     for roster in form.rosters:
         _Table(sheet(roster.sheet), roster.first, roster.columns).fill(roster.rows)
 
@@ -261,6 +322,12 @@ def write(template: Path, form: FilledForm) -> bytes:
     strings.close()
     edited = {WORKBOOK: book, STRINGS: strings.root, STYLES: style_root,
               **{part_of[name]: s.root for name, s in sheets.items()}}
+    if form.formulas and CHAIN in content:  # the list of the cells with a formula would be wrong; Excel makes it again
+        parts = [p for p in parts if p[0].filename != CHAIN]
+        for part, attribute, value in ((TYPES, "PartName", f"/{CHAIN}"), (BOOK_RELS, "Target", CHAIN.removeprefix("xl/"))):
+            edited[part] = _parse(content[part])
+            for e in [e for e in edited[part] if e.get(attribute) == value]:
+                edited[part].remove(e)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as made:
         for info, data in parts:

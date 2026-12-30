@@ -2,7 +2,8 @@
 
 GET    /ieqas/qualitative                      — the six 지표 with their state, and the 별첨2 as its zip will be
 GET    /ieqas/qualitative/{code}               — one: the form's guide, the text, the files
-PUT    /ieqas/qualitative/{code}               — the text on the screen: {"version", "doc", "not_applicable", "na_reason"}
+PUT    /ieqas/qualitative/{code}               — the text on the screen: {"version", "doc", "not_applicable", "na_reason"},
+                                                  of the 신규인증 also 별첨1 표 입력: {"form", "rule": {"exists", "text"}}
 PUT    /ieqas/qualitative/{code}/done          — 완료로 표시: {"version", "done"}
 POST   /ieqas/qualitative/{code}/copy-last-year — the text of the year before: {"version"}
 POST   /ieqas/qualitative/{code}/files         — attach a file
@@ -22,17 +23,23 @@ import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_tenant_id, require_active
 from api.services import qualitative as service
 from api.services.ieqas_claims import EVIDENCE_MAX_BYTES, evidence_audit
 from database import get_db
+from ieqas.qualitative.tables import Rule
 from models import AuditLog, Tenant, User
 
 
 router = APIRouter(prefix="/ieqas/qualitative", tags=["qualitative"])
+
+
+class RuleIn(BaseModel):
+    exists: bool | None
+    text: str = Field(default="", max_length=2000)  # as on 종합 판정 (api/routers/tenant.py)
 
 
 class TextIn(BaseModel):
@@ -40,6 +47,8 @@ class TextIn(BaseModel):
     doc: dict
     not_applicable: bool = False
     na_reason: str = ""
+    form: dict | None = None
+    rule: RuleIn | None = None  # only when it was changed
 
 
 class DoneIn(BaseModel):
@@ -161,11 +170,18 @@ async def get_one(code: str, session: AsyncSession = Depends(get_db), tenant_id=
 @router.put("/{code}")
 async def put_text(code: str, body: TextIn, session: AsyncSession = Depends(get_db),
                    tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
+    tenant = await session.get(Tenant, tenant_id)
+    before = service.rule_of(tenant)
+    rule = body.rule and Rule(body.rule.exists, body.rule.text.replace("\r\n", "\n").strip() if body.rule.exists else "")
     try:
-        saved = await service.save(session, await session.get(Tenant, tenant_id), code, body.version, body.doc,
-                                   body.not_applicable, body.na_reason, user)
+        saved = await service.save(session, tenant, code, body.version, body.doc, body.not_applicable, body.na_reason, user,
+                                   body.form, rule)
     except REFUSED as exc:
         raise _refusal(exc) from exc
+    if (after := service.rule_of(tenant)) != before:  # a setting of the school, logged as on 종합 판정
+        _audit(session, tenant, user, "TENANT_CONFIG_UPDATE", code, "30% 규정 변경",
+               {"video30_rule_exists": before.exists, "video30_rule_text": before.text},
+               {"video30_rule_exists": after.exists, "video30_rule_text": after.text})
     await session.commit()
     return saved
 

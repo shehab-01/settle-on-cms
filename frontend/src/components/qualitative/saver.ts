@@ -23,6 +23,7 @@ export async function loadText(code: string) {
  * started from. */
 export class Saver {
   private saved: string;
+  private savedRule: string;
   private draft: QualDraft;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<boolean> | null = null;
@@ -37,6 +38,7 @@ export class Saver {
   ) {
     this.draft = draft;
     this.saved = JSON.stringify(draft);
+    this.savedRule = JSON.stringify(draft.rule);
   }
 
   get dirty(): boolean {
@@ -83,7 +85,11 @@ export class Saver {
   private async run(): Promise<boolean> {
     while (this.dirty) {
       const draft = this.draft;
-      if (!(await this.send(() => putQualText(this.code, this.version, draft), JSON.stringify(draft)))) return false;
+      // 종합 판정 can change the 30% 규정 too: one that was not changed here is not sent
+      const rule = JSON.stringify(draft.rule);
+      const sent = rule === this.savedRule ? { ...draft, rule: null } : draft;
+      if (!(await this.send(() => putQualText(this.code, this.version, sent), JSON.stringify(draft)))) return false;
+      this.savedRule = rule;
     }
     return true;
   }

@@ -117,6 +117,7 @@ function Qualitative() {
             <Indicator
               key={code}
               code={code}
+              year={all.year}
               picker={<IndicatorPicker indicators={all.indicators} code={code} onPick={(c) => void pick(c)} />}
               onChanged={reload}
               register={register}
@@ -149,11 +150,13 @@ const GUIDE = [
 
 function Indicator({
   code,
+  year,
   picker,
   onChanged,
   register,
 }: {
   code: string;
+  year: number;
   picker: React.ReactNode;
   /** something the overview shows may be different now */
   onChanged: () => void;
@@ -201,6 +204,7 @@ function Indicator({
           <TextCard
             key={`${detail.code}-${loads}-${detail.version}`}
             detail={detail}
+            year={year}
             aiFiles={files.filter((f) => f.ai_allowed).length}
             readOnly={readOnly}
             register={register}

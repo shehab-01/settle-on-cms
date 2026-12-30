@@ -2,8 +2,8 @@
 
 The value cells (소명 전, 소명 후, 대학 검토 값) are those of ``ieqas/tools/form_fill.py``; here come the 기준일 choice, the
 cover's 대학명, the results of the 재단's formulas and the 세부현황 명단. The 명단 are the lists of ``appendix.py``, so their
-연번 are the numbers of the 증빙 files. 실태조사 sheet 3 (단순 동영상 30% 규정) and the 정성 sheets of the 신규인증 (A-1, B-2,
-B-3) stay blank: the staff write them.
+연번 are the numbers of the 증빙 files. The 정성 sheets of the 신규인증 (A-1, B-2, B-3) get what was typed on 정성 실적 자료
+(``ieqas/qualitative/tables.py``). 실태조사 sheet 3 (단순 동영상 30% 규정) stays blank: the staff write it.
 """
 
 from __future__ import annotations
@@ -18,7 +18,9 @@ from ieqas.calc.types import CalcContext, StudentIn
 from ieqas.core.terms import normalize_term, term_label, term_of
 from ieqas.domain import ENGLISH_TEST_LABELS, EntryTrack, Indicator, ProgramLevel, Stage
 from ieqas.reports.appendix import Entry
+from ieqas.qualitative import tables
 from ieqas.reports.content import CIRCLED
+from ieqas.rules.loader import load_table_cells
 from ieqas.tools.form_fill import cell_map, outcome_cells, shift_row
 
 Value = str | int | Decimal | date | bool | None
@@ -53,6 +55,9 @@ class FilledForm:
     results: Cells  # what the 재단's formulas give for these cells
     rosters: list[Roster]
     warnings: list[str]
+    formulas: dict[tuple[str, str], str] = field(default_factory=dict)  # changed by the rows added in a table
+    amounts: set[tuple[str, str]] = field(default_factory=set)  # cells shown with commas
+    inserted: list[tables.Inserted] = field(default_factory=list)  # done first; the places above are those after it
 
 
 def _term(term: str | None) -> str | None:
@@ -188,7 +193,8 @@ def formula_results(track: str, year: int, cells: Cells) -> Cells:
 
 
 def filled_form(track: str, year: int, school: str, lists: dict[str, list[Entry]], outcomes: dict, data,
-                ctx: CalcContext) -> FilledForm:
+                ctx: CalcContext, typed: dict[str, tuple[dict, tables.Rule]] | None = None) -> FilledForm:
+    """``typed``: 별첨1 표 입력 of the 신규인증, by 정성 지표."""
     shown = {k: v for k, v in outcomes.items() if k != Indicator.VIDEO30}
     cells, warnings = outcome_cells(track, shown, year=year)
     at = cell_map(track, year)
@@ -205,4 +211,10 @@ def filled_form(track: str, year: int, school: str, lists: dict[str, list[Entry]
         warnings.append(f"중도탈락 소명자 중 학생 명단(양식 1)에 없는 {len(gone)}명은 성명·국적·학과를 직접 적으세요: {', '.join(gone)}")
     if no_term := [e.student_no for e in lists.get(Indicator.DROPOUT, ()) if not e.row.term]:
         warnings.append(f"중도탈락 소명자 중 연도/학기가 없는 {len(no_term)}명은 엑셀에 직접 적으세요: {', '.join(no_term)}")
-    return FilledForm(cells, results, rosters(track, year, lists, outcomes, data, ctx), warnings)
+    form = FilledForm(cells, results, rosters(track, year, lists, outcomes, data, ctx), warnings)
+    for code, (table, rule) in (typed or {}).items():
+        made = tables.fill(code, table, rule, load_table_cells(year)[code])
+        for name in ("cells", "results", "formulas", "amounts"):
+            getattr(form, name).update(getattr(made, name))
+        form.inserted += made.inserted
+    return form

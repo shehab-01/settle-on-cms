@@ -49,12 +49,13 @@ def indicators(school_type: str, year: int) -> list[dict]:
     return out
 
 
-def state_of(*, not_applicable: bool, reason: str, done: bool, has_content: bool, files: int) -> State:
-    """해당없음 needs its reason, and both it and 완료 count only once the 담당자 has said 완료로 표시."""
+def state_of(*, not_applicable: bool, reason: str, done: bool, has_content: bool, files: int, missing: int = 0) -> State:
+    """해당없음 needs its reason, and both it and 완료 count only once the 담당자 has said 완료로 표시. ``missing``: empty places
+    of 별첨1 표 입력; with one of them it is not 완료, 해당없음 needs none (WO-33, 2-1)."""
     if not_applicable:
         return State.NOT_APPLICABLE if done and reason.strip() else State.WRITING
     if has_content:
-        return State.DONE if done else State.WRITING
+        return State.DONE if done and not missing else State.WRITING
     return State.WRITING if files else State.NONE
 
 

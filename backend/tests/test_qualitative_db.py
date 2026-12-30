@@ -260,3 +260,140 @@ def test_a_reset_keeps_them_a_closing_copies_them_a_deleted_draft_backs_them_up(
         await tenant_reset.reset(session, tenant, None)
         assert await rows(2026) == [1, 1, 1]
     run_db(body)
+
+
+# ───────────── 별첨1 표 입력 (WO-33, 2-1) ─────────────
+
+BUDGET_FORM = {"basis": "1", "staff": "3.5", "students": "282", "office": "320000000", "total": "150000000000",
+               "items": [{"planned": "180", "spent": "171"}, {"planned": "60", "spent": "52"}, {"planned": "80", "spent": "66"}]}
+PROGRAM_FORM = {"basis": "2", "enrolled": ["", "296"], "terms": [
+    {"students": "282", "programs": [{"name": "멘토링", "count": "48"}]},
+    {"students": "296", "programs": [{"name": "멘토링", "count": "52"}]}]}
+
+
+async def new_school(session):
+    tenant = await full_school(session)
+    tenant.track, tenant.video30_rule_exists, tenant.video30_rule_text = "new", None, None
+    await session.flush()
+    await signed_in(session, tenant)
+    return tenant
+
+
+async def put(client, code, form, headers=None, rule=None, **kwargs) -> dict:
+    version = (await client.get(f"{URL}/{code}", headers=headers)).json()["version"]
+    r = await client.put(f"{URL}/{code}", headers=headers, json={**text(version, p("글"), **kwargs), "form": form, "rule": rule})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def finish(client, code, headers=None):
+    version = (await client.get(f"{URL}/{code}", headers=headers)).json()["version"]
+    return await client.put(f"{URL}/{code}/done", headers=headers, json={"version": version, "done": True})
+
+
+def test_only_the_new_track_has_the_tables(run_db) -> None:
+    async def body(session):
+        tenant = await new_school(session)
+        async with client_of(session, tenant) as client:
+            shown = {c: (await client.get(f"{URL}/{c}")).json() for c in CODES}
+            assert [c for c in CODES if shown[c]["form"] is not None] == ["1-1", "2-2", "2-3"]
+            assert [c for c in CODES if shown[c]["rule"] is not None] == ["2-2"]
+            assert (await put(client, "1-1", {**BUDGET_FORM, "staff": ""}))["form"]["students"] == "282"
+            assert (await finish(client, "1-1")).status_code == 422
+            tenant.track = "monitoring"
+            await session.flush()
+            got = await put(client, "1-1", {"staff": "9"})
+            assert got["form"] is None and (await finish(client, "1-1")).json()["state"] == "done"
+            tenant.track = "new"  # what was typed is still there, and now it counts again
+            await session.flush()
+            one = (await client.get(f"{URL}/1-1")).json()
+            assert (one["form"]["students"], one["form"]["staff"], one["state"]) == ("282", "", "writing")
+            assert await qualitative.settled_by_year(session, tenant.id) == {}
+            assert await qualitative.unfinished(session, tenant) == 6
+    run_db(body)
+
+
+def test_done_needs_the_text_and_every_number(run_db) -> None:
+    async def body(session):
+        tenant = await new_school(session)
+        async with client_of(session, tenant) as client:
+            await put(client, "1-1", {**BUDGET_FORM, "total": ""})
+            r = await finish(client, "1-1")
+            assert (r.status_code, r.json()["detail"]) == (422, "별첨1 표에 비어 있는 곳이 1군데 있습니다")
+            await put(client, "1-1", BUDGET_FORM)
+            assert (await finish(client, "1-1")).json()["state"] == "done"
+            again = await put(client, "1-1", BUDGET_FORM)
+            assert (again["done"], again["state"]) == (True, "done")  # nothing changed
+            assert (await put(client, "1-1", {**BUDGET_FORM, "staff": "4"}))["state"] == "writing"
+            wrong = await client.put(f"{URL}/1-1", json={**text(again["version"] + 1, p("글")), "form": {"staff": "셋"}})
+            assert wrong.status_code == 422 and "숫자만" in wrong.json()["detail"]
+
+            only = await client.put(f"{URL}/2-3", json={**text(0), "form": PROGRAM_FORM})
+            assert only.json()["state"] == "writing"  # numbers without a text
+            assert (await finish(client, "2-3")).status_code == 422
+            await put(client, "2-3", {}, na=True, reason="프로그램 없음")
+            assert (await finish(client, "2-3")).json()["state"] == "na"
+    run_db(body)
+
+
+def test_a_save_without_the_table_leaves_it(run_db) -> None:
+    async def body(session):
+        tenant = await new_school(session)
+        async with client_of(session, tenant) as client:
+            await put(client, "1-1", BUDGET_FORM)
+            r = await client.put(f"{URL}/1-1", json=text(1, p("다른 글")))
+            assert r.json()["form"]["staff"] == "3.5"
+    run_db(body)
+
+
+def test_the_rule_is_the_one_of_the_verdict_screen(run_db) -> None:
+    async def body(session):
+        tenant = await new_school(session)
+        async with client_of(session, tenant) as client:
+            r = await client.put("/tenant/config", json={"video30_rule_exists": True, "video30_rule_text": "학칙 제40조"})
+            assert r.status_code == 200
+            assert (await client.get(f"{URL}/2-2")).json()["rule"] == {"exists": True, "text": "학칙 제40조"}
+            assert (await put(client, "2-2", PROGRAM_FORM))["rule"]["text"] == "학칙 제40조"  # not sent: not touched
+            assert (await finish(client, "2-2")).json()["state"] == "done"
+            assert (await qualitative.settled_by_year(session, tenant.id)) == {2026: 1}
+
+            got = await put(client, "2-2", PROGRAM_FORM, rule={"exists": True, "text": "학칙 제41조\n개정 "})
+            assert (got["state"], got["rule"]["text"]) == ("writing", "학칙 제41조\n개정")
+            config = (await client.get("/tenant/config")).json()
+            assert (config["video30_rule_exists"], config["video30_rule_text"]) == (True, "학칙 제41조\n개정")
+            log = await session.scalar(select(AuditLog).where(
+                AuditLog.tenant_id == tenant.id, AuditLog.target_type == "qualitative", AuditLog.action == "TENANT_CONFIG_UPDATE"))
+            assert log.meta["before"]["video30_rule_text"] == "학칙 제40조"
+
+            assert (await finish(client, "2-2")).json()["state"] == "done"
+            await client.put("/tenant/config", json={"video30_rule_exists": None, "video30_rule_text": None})
+            assert (await client.get(f"{URL}/2-2")).json()["state"] == "writing"
+            assert (await qualitative.settled_by_year(session, tenant.id)) == {}
+            no = await put(client, "2-2", PROGRAM_FORM, rule={"exists": False, "text": "남은 글"})
+            assert no["rule"] == {"exists": False, "text": ""} and (await finish(client, "2-2")).json()["state"] == "done"
+    run_db(body)
+
+
+def test_the_year_after_takes_the_names_and_the_copy_of_a_year_the_numbers(run_db) -> None:
+    async def body(session):
+        tenant, _ = await closable(session)
+        tenant.track = "new"
+        await signed_in(session, tenant)
+        async with client_of(session, tenant) as client:
+            await put(client, "2-3", PROGRAM_FORM)
+            r = await client.post("/tenant/years", json={"year": 2027, "track": "new"})
+            assert r.status_code == 200, r.text
+            assert (await client.get(f"{URL}/2-3", headers=NEXT)).json()["form"]["terms"][0]["programs"] == []
+            r = await client.post(f"{URL}/2-3/copy-last-year", headers=NEXT, json={"version": 0})
+            term = r.json()["form"]["terms"][0]
+            assert (term["students"], term["programs"]) == ("", [{"name": "멘토링", "count": ""}])
+            await put(client, "2-3", {**PROGRAM_FORM, "basis": "1"}, headers=NEXT)
+            r = await client.post(f"{URL}/2-3/copy-last-year", headers=NEXT, json={"version": 2})
+            assert r.json()["form"]["basis"] == "1"  # what is typed for this year stays
+
+            keys = [i["key"] for i in (await closing.check(session, tenant.id, 2026))["items"] if i["count"]]
+            assert (await client.post("/tenant/years/2026/close", json={"acknowledged": keys})).status_code == 200
+            [c] = (await client.get("/tenant/years/closings")).json()
+            copy = json.loads(gzip.decompress((await client.get(f"/tenant/years/closings/{c['id']}/copy")).content))["tables"]
+            assert copy["qualitative_texts"][0]["form"]["terms"][0]["students"] == "282"
+    run_db(body)

@@ -3,6 +3,7 @@ import type { AxiosRequestConfig } from "axios";
 
 import { axiosInstance } from "@/lib/api/client";
 import { saveBlob } from "@/lib/api/tenant";
+import type { QualForm, VideoRule } from "@/lib/qual-tables";
 
 /** 정성 실적 자료 (WO-33, backend /ieqas/qualitative), for the 평가연도 on the screen; the same for every track. */
 
@@ -49,6 +50,9 @@ export type QualText = {
   doc: JSONContent;
   not_applicable: boolean;
   na_reason: string;
+  /** 별첨1 표 입력: Ⅰ-1, Ⅱ-2 and Ⅱ-3 of a school of the 신규 track, else null; `rule`: Ⅱ-2 only */
+  form: QualForm | null;
+  rule: VideoRule | null;
   done: boolean;
   /** what the next save has to name: somebody else may have saved in between */
   version: number;
@@ -69,7 +73,8 @@ export type QualDetail = QualText & {
   last_year: number | null;
 };
 
-export type QualDraft = Pick<QualText, "doc" | "not_applicable" | "na_reason">;
+/** A `rule` that is null is left as it is: it is sent only when it was changed here. */
+export type QualDraft = Pick<QualText, "doc" | "not_applicable" | "na_reason" | "form" | "rule">;
 
 const ROOT = "/ieqas/qualitative";
 const multipart: AxiosRequestConfig = { headers: { "Content-Type": undefined } as unknown as Record<string, string> };

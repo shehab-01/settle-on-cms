@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ieqas.qualitative.doc import EMPTY, has_content
 from ieqas.reports.content import settings
@@ -14,6 +14,7 @@ class Written:
     doc: dict
     not_applicable: bool = False
     reason: str = ""
+    tables: dict[str, list[dict]] = field(default_factory=dict)  # 별첨1 표 입력: heading of the form → blocks
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ def text_of(block: dict) -> str:
 
 def same(text: str) -> str:
     """A heading without its number, mark, spaces and what is in brackets."""
-    text = re.sub(r"^\W*(\d+|[가-하])[.)]", "", text.strip())
+    text = re.sub(r"^\W*(\d+|[가-하])[.)]|^<표>", "", text.strip())
     return re.sub(r"\([^)]*\)|※.*|\W", "", text)
 
 

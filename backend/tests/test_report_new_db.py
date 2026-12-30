@@ -10,13 +10,15 @@ from io import BytesIO
 from urllib.parse import unquote
 
 import pytest
+from lxml import etree
+from openpyxl import load_workbook
 from sqlalchemy import select
 
 from ieqas.qualitative import CODES
 from models import AuditLog
-from tests.report_files import SECTION
+from tests.report_files import SECTION, tables
 from tests.test_qualitative import jpeg, p, png
-from tests.test_qualitative_db import URL, attach, draw, picture, signed_in, text
+from tests.test_qualitative_db import BUDGET_FORM, PROGRAM_FORM, URL, attach, draw, picture, signed_in, text
 from tests.test_reports_db import make, overview
 from tests.test_year_closing_db import closable
 from tests.test_year_view_db import client_of
@@ -25,9 +27,12 @@ pytestmark = pytest.mark.db
 MISSING = "[미작성: 정성 실적 자료에서 입력]"
 
 
+FORMS = {"1-1": BUDGET_FORM, "2-2": PROGRAM_FORM, "2-3": PROGRAM_FORM}
+
+
 async def write(client, code, *blocks, done=True, **kwargs) -> None:
     version = (await client.get(f"{URL}/{code}")).json()["version"]
-    r = await client.put(f"{URL}/{code}", json=text(version, *blocks, **kwargs))
+    r = await client.put(f"{URL}/{code}", json={**text(version, *blocks, **kwargs), "form": FORMS.get(code)})
     assert r.status_code == 200, r.text
     if done:
         r = await client.put(f"{URL}/{code}/done", json={"version": r.json()["version"], "done": True})
@@ -42,6 +47,7 @@ def test_a_report_with_unfinished_texts_is_made_but_never_for_submission(run_db)
     async def body(session):
         tenant, _ = await closable(session)
         tenant.name, tenant.track, tenant.video30_rule_text = "한국대학교", "new", "학칙 제35조"
+        tenant.video30_rule_exists = True
         async with client_of(session, tenant) as client:
             await signed_in(session, tenant)
             state = await overview(client, "new")
@@ -143,4 +149,41 @@ def test_the_proofs_are_zipped_as_the_preview_shows_them(run_db) -> None:
                 AuditLog.tenant_id == tenant.id, AuditLog.action == "QUALITATIVE_PROOFS_DOWNLOAD"))).all()
             assert log.meta["after"] == {"files": 3}
             assert len(shown["folders"]) == len(CODES)
+    run_db(body)
+
+
+def test_the_report_and_the_workbook_have_the_same_numbers(run_db) -> None:
+    """WO-33, 2-1: "해당 지표값은 보고서에 입력한 값과 동일하게 작성되어야 함"."""
+    async def body(session):
+        tenant, _ = await closable(session)
+        tenant.track, tenant.video30_rule_exists, tenant.video30_rule_text = "new", True, "학칙 제35조"
+        async with client_of(session, tenant) as client:
+            await signed_in(session, tenant)
+
+            async def warned() -> list[str]:
+                r = await client.get("/ieqas/submission?track=new")
+                assert r.status_code == 200, r.text
+                return [w for w in r.json()["form_warnings"] if "시트" in w]
+            assert await warned() == ["A-1 시트 11군데, B-2 시트 8군데, B-3 시트 8군데가 비어 있습니다. 정성 실적 자료에서 입력하세요"]
+            await write(client, "1-1", p("글"))
+            await write(client, "2-2", p("글"))
+            await write(client, "2-3", na=True, reason="없음")
+            assert await warned() == []
+
+            r = await client.get("/ieqas/submission/new/filled")
+            assert r.status_code == 200, r.text
+            wb = load_workbook(BytesIO(r.content), data_only=True)
+            a1, b2, b3 = (next(ws for ws in wb if ws.title.startswith(n)) for n in ("A-1", "B-2", "B-3"))
+            assert [a1[c].value for c in ("C5", "D5", "E5", "D16", "E21")] == [3.5, 282, 1.24, 0.21, 95]
+            assert (b2["B6"].value, b2["C6"].value, b2["E19"].value, round(b2["F19"].value * 100, 1)) == ("Y", "학칙 제35조", 48, 17)
+            assert b3["D10"].value is None and b3["C14"].value == "소 계 (   )개"  # 해당없음
+
+            root = etree.fromstring((await package(client, (await make(client, "new")).json())).read(SECTION))
+            printed = [" | ".join(t.values()) for t in tables(root)]
+            assert any(t.endswith("3.5 | 282 | 1.24") for t in printed) and any("95.00%" in t for t in printed)
+            assert any("소 계( 1 )개 | 48 | 17.0" in t for t in printed)
+
+            tenant.track = "monitoring"  # the numbers stay; the other tracks have no such sheets
+            await session.flush()
+            assert not [w for w in (await client.get("/ieqas/submission?track=monitoring")).json()["form_warnings"] if "시트" in w]
     run_db(body)

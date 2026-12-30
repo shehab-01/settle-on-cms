@@ -142,15 +142,26 @@ class Texts:
         """In place of the paragraph ``place``."""
         written, titles = self.data.qualitative.get(code, NOTHING), headings(self.listed[code])
         missing = is_missing(written)
+        tables = {same(title): (title, made) for title, made in written.tables.items()}
+
+        def table_of(key: str) -> None:
+            for block in tables.pop(key, ("", ()))[1]:
+                for p in self._block(block):
+                    place.addprevious(p)
+
         above = place.getprevious()
         printed = same(_text(above)) if above is not None else ""
         for block in blocks(written):
             if block["type"] == "paragraph" and (key := same(text_of(block))) in titles:
                 if key != printed:  # the form has it already
                     place.addprevious(self._heading(place, titles[key]))
+                table_of(key)
                 continue
             for p in [self._missing(block)] if missing else self._block(block):
                 place.addprevious(p)
+        for key, (title, _) in list(tables.items()):  # those whose heading the staff did not write
+            place.addprevious(self._heading(place, titles.get(key, f"  - {title}")))
+            table_of(key)
         place.getparent().remove(place)
 
     @staticmethod
