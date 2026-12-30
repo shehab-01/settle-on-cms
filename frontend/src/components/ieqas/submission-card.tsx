@@ -8,11 +8,14 @@ import { TenantLink as Link } from "@/components/common/tenant-link";
 import { TRACK_LABEL } from "@/components/ieqas/format";
 import { message, Tick } from "@/components/settings/year-check";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { ReportFile, ReportTrack } from "@/lib/api/reports";
+import type { Track } from "@/lib/api/ieqas";
+import type { QualOverview } from "@/lib/api/qualitative";
+import type { ReportFile } from "@/lib/api/reports";
 import {
   downloadBlankForm,
   downloadEvidenceZip,
   downloadFilledForm,
+  downloadProofZip,
   getSubmission,
   saveChecks,
   type SubmissionChecks,
@@ -46,13 +49,16 @@ export function SubmissionCard({
   track,
   blocked,
   report,
+  proofs,
   onDownload,
 }: {
-  track: ReportTrack;
+  track: Track;
   /** the report cannot be made yet: the filled workbook has to say the same, so it waits too */
   blocked: boolean;
   /** the latest 제출용 report */
   report: ReportFile | undefined;
+  /** 별첨2 of 신규인증, from 정성 실적 자료 */
+  proofs: QualOverview["proofs"] | undefined;
   onDownload: (f: ReportFile) => void;
 }) {
   const [state, setState] = React.useState<SubmissionState | null>(null);
@@ -84,6 +90,42 @@ export function SubmissionCard({
     }, "저장하지 못했습니다.");
 
   const survey = track === "survey";
+  const proofsRow: Row = {
+    name: "별첨2 증빙자료",
+    state: proofs && (
+      <>
+        정성 실적 자료에서 올린 증빙 <b>{proofs.count}개</b>를 목차 순서로 자동 묶음{" "}
+        {proofs.missing_pages.length > 0 && <Pill tone="amber">쪽수 미입력 {proofs.missing_pages.length}개</Pill>}
+      </>
+    ),
+    action: proofs && (
+      <button
+        type="button"
+        disabled={busy || proofs.count === 0}
+        onClick={() => run(() => downloadProofZip(proofs.zip), "내려받지 못했습니다.")}
+        className={plain}
+      >
+        압축 파일 받기
+      </button>
+    ),
+  };
+  const evidenceRow = (state: SubmissionState): Row => ({
+    name: "별첨2 증빙자료",
+    state: (
+      <>
+        {state.checks.evidence ? <Pill tone="green">준비했음</Pill> : <Pill tone="amber">준비 안 함</Pill>}{" "}
+        {survey && "규정 사본은 필수 · "}
+        <button type="button" onClick={() => setGuide("evidence")} className={linkClass}>
+          지표별 증빙 안내 보기
+        </button>
+      </>
+    ),
+    action: (
+      <Tick checked={state.checks.evidence} disabled={busy} onChange={(on) => tick("evidence", on)}>
+        준비했음
+      </Tick>
+    ),
+  });
   const rows: Row[] = state
     ? [
         {
@@ -95,6 +137,7 @@ export function SubmissionCard({
           ) : (
             <>
               <Pill>제출용 없음</Pill> 마감한 뒤에 만든 보고서가 제출용입니다.
+              {track === "new" && " 정성 6개 지표도 모두 완료 또는 해당없음이어야 합니다."}
             </>
           ),
           action: report && (
@@ -112,6 +155,12 @@ export function SubmissionCard({
                 : survey
                   ? "재단 공식 양식 · 시트 5개 중 4개 자동 채움"
                   : "재단 공식 양식 · 명단과 소명자 비고 포함"}
+              {track === "new" && state.form && (
+                <>
+                  {" "}
+                  <Pill tone="red">A-1·B-2·B-3 시트 직접 작성</Pill>
+                </>
+              )}
               {survey && (
                 <>
                   {" "}
@@ -163,23 +212,7 @@ export function SubmissionCard({
             </div>
           ),
         },
-        {
-          name: "별첨2 증빙자료",
-          state: (
-            <>
-              {state.checks.evidence ? <Pill tone="green">준비했음</Pill> : <Pill tone="amber">준비 안 함</Pill>}{" "}
-              {survey && "규정 사본은 필수 · "}
-              <button type="button" onClick={() => setGuide("evidence")} className={linkClass}>
-                지표별 증빙 안내 보기
-              </button>
-            </>
-          ),
-          action: (
-            <Tick checked={state.checks.evidence} disabled={busy} onChange={(on) => tick("evidence", on)}>
-              준비했음
-            </Tick>
-          ),
-        },
+        track === "new" ? proofsRow : evidenceRow(state),
         {
           name: "별첨3 소명 증빙",
           optional: true,
@@ -198,7 +231,7 @@ export function SubmissionCard({
         {
           name: "우수사례 보고서",
           optional: survey,
-          state: survey ? "필요 시 제출 (실태조사는 선택)" : "모니터링은 제출 대상",
+          state: survey ? "필요 시 제출 (실태조사는 선택)" : track === "new" ? "신규 인증은 제출 대상" : "모니터링은 제출 대상",
           action: (
             <Tick checked={state.checks.best_practice} disabled={busy} onChange={(on) => tick("best_practice", on)}>
               {survey ? "제출함" : "준비했음"}
@@ -277,7 +310,7 @@ function Guide({ title, lines, onClose }: { title: string; lines: string[]; onCl
 }
 
 /** "소명 증빙 묶음 받기" of the 소명 입력 screen: the same file, for the school's own track. */
-export function EvidenceZipLink({ track, version }: { track: ReportTrack; version: unknown }) {
+export function EvidenceZipLink({ track, version }: { track: Track; version: unknown }) {
   const [state, setState] = React.useState<SubmissionState | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);

@@ -1,21 +1,22 @@
 import { axiosInstance } from "@/lib/api/client";
-import type { ReportTrack } from "@/lib/api/reports";
+import type { Track } from "@/lib/api/ieqas";
 import { saveBlob } from "@/lib/api/tenant";
 
 /**
- * 제출 파일 준비 (WO-31), for the 평가연도 on the screen; 모니터링 and 실태조사 only.
+ * 제출 파일 준비 (WO-31), for the 평가연도 on the screen.
  *
  *   getSubmission      → GET /ieqas/submission?track=…
  *   saveChecks         → PUT /ieqas/submission/{track}/checks
  *   downloadBlankForm  → GET /ieqas/submission/{track}/form
  *   downloadFilledForm → GET /ieqas/submission/{track}/filled
  *   downloadEvidenceZip → GET /ieqas/submission/{track}/evidence
+ *   downloadProofZip   → GET /ieqas/submission/new/proofs
  */
 
 export type SubmissionChecks = { evidence: boolean; best_practice: boolean };
 
 export type SubmissionState = {
-  track: ReportTrack;
+  track: Track;
   year: number;
   /** file name of the 재단's blank workbook of the year; null while there is none */
   form: string | null;
@@ -29,11 +30,11 @@ export type SubmissionState = {
   checks: SubmissionChecks;
 };
 
-export async function getSubmission(track: ReportTrack): Promise<SubmissionState> {
+export async function getSubmission(track: Track): Promise<SubmissionState> {
   return (await axiosInstance.get<SubmissionState>("/ieqas/submission", { params: { track } })).data;
 }
 
-export async function saveChecks(track: ReportTrack, checks: Partial<SubmissionChecks>): Promise<SubmissionChecks> {
+export async function saveChecks(track: Track, checks: Partial<SubmissionChecks>): Promise<SubmissionChecks> {
   return (await axiosInstance.put<SubmissionChecks>(`/ieqas/submission/${track}/checks`, { checks })).data;
 }
 
@@ -47,3 +48,6 @@ export const downloadBlankForm = (s: SubmissionState) => download(`/ieqas/submis
 export const downloadFilledForm = (s: SubmissionState) => download(`/ieqas/submission/${s.track}/filled`, s.filled_form);
 
 export const downloadEvidenceZip = (s: SubmissionState) => download(`/ieqas/submission/${s.track}/evidence`, s.evidence_zip);
+
+/** 별첨2 of 신규인증; `name` as the preview of 정성 실적 자료 shows it. */
+export const downloadProofZip = (name: string) => download("/ieqas/submission/new/proofs", name);

@@ -1,20 +1,21 @@
 import { axiosInstance } from "@/lib/api/client";
+import type { Track } from "@/lib/api/ieqas";
 import { saveBlob, type YearCheckItem } from "@/lib/api/tenant";
 
 /**
- * 정량지표 보고서 .hwpx (WO-21, 28, 29), for the 평가연도 on the screen; 모니터링 and 실태조사 only.
+ * 정량지표 보고서 .hwpx (WO-21, 28, 29), for the 평가연도 on the screen.
  *
  *   getReports     → GET  /ieqas/reports?track=…
  *   makeReport     → POST /ieqas/reports
  *   downloadReport → GET  /ieqas/reports/{id}/file
  */
 
-export type ReportTrack = "monitoring" | "survey";
-
 export type ReportFile = {
   id: string;
   file_name: string;
   draft: boolean;
+  /** 초안(정성 미완): made for 신규인증 before the six 정성 지표 were done */
+  unfinished: boolean;
   with_cover: boolean;
   /** 평가연도 of the rules it was made with */
   rule_year: number;
@@ -35,11 +36,11 @@ export type ReportState = {
   files: ReportFile[];
 };
 
-export async function getReports(track: ReportTrack): Promise<ReportState> {
+export async function getReports(track: Track): Promise<ReportState> {
   return (await axiosInstance.get<ReportState>("/ieqas/reports", { params: { track } })).data;
 }
 
-export async function makeReport(track: ReportTrack, withCover: boolean): Promise<ReportFile> {
+export async function makeReport(track: Track, withCover: boolean): Promise<ReportFile> {
   return (await axiosInstance.post<ReportFile>("/ieqas/reports", { track, with_cover: withCover })).data;
 }
 

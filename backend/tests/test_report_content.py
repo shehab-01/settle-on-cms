@@ -19,6 +19,7 @@ from ieqas.pipeline import calculate
 from ieqas.reports.content import (
     ROSTER_NOTE,
     TRACKS,
+    Report,
     claim_sentence,
     file_name,
     formula_text,
@@ -35,13 +36,17 @@ def test_the_file_name_has_safe_characters_only() -> None:
     assert file_name(report("survey", school='한국(서울)/"A"  대학교')) == "한국 서울 A 대학교_2026_실태조사_정량지표_보고서.hwpx"
     assert file_name(report(school="??")).startswith("대학_2026_")
     assert len(file_name(report(school="가" * 200))) < 120
+    assert file_name(report("new")) == "대학교_2026_신규인증_보고서.hwpx"
+    assert file_name(report("new", unfinished=True)) == "대학교_2026_신규인증_보고서_초안.hwpx"
 
 
 @pytest.mark.parametrize("track", TRACKS)
 def test_the_contents_name_the_indicators_of_the_track(track) -> None:
     whole, body = lines(section(report(track))), lines(section(report(track, cover=False)))
+    if track == "new":  # by chapter
+        assert [x[0] for x in whole if re.match(r"[ⅠⅡⅢ]\. ", x)] == list("ⅠⅡⅢ")
     listed, headings = ([x[:2] for x in part if re.match(r"\d\. ", x)] for part in (whole[:-len(body)], body))
-    assert listed == headings and len(listed) == {"monitoring": 4, "survey": 5}[track]
+    assert listed == headings and len(listed) == {"new": 9, "monitoring": 4, "survey": 5}[track]
 
 
 # ───────────── the rules' texts (R-10) ─────────────
@@ -215,5 +220,7 @@ def test_dropout_and_language_claims() -> None:
     calc = calculate(data, sample_ctx("monitoring"))
     assert claim_sentence("lang_enrolled", calc.outcomes["lang_enrolled"]) == (
         f"⑤ 국내 학교 졸업 1명, ⑨ 기타 1명(해외 파견) {ROSTER_NOTE}")
-    for track in TRACKS:  # 신입 has no 소명 내용 line of its own
+    language = report("new", calc.outcomes)
+    assert Report(language).field("claims.language") == f"(재학) ⑤ 국내 학교 졸업 1명, ⑨ 기타 1명(해외 파견) {ROSTER_NOTE}"
+    for track in TRACKS[1:]:  # 신입 has no 소명 내용 line of its own
         assert "claims.lang_enrolled" in form_names(track) and "claims.lang_new" not in form_names(track)

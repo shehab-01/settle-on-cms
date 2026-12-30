@@ -197,6 +197,8 @@ class _Table:
     def __init__(self, sheet: _Sheet, first: int, columns: str) -> None:
         self.sheet, self.first, self.columns = sheet, first, columns
         last = first
+        if sheet.cell(f"{columns[0]}{first}") is None and sheet.cell(f"{columns[0]}{first + 1}") is not None:
+            last += 1  # 신규인증 언어능력(신입): 재단 left the first row without cells
         while sheet.cell(f"{columns[0]}{last}") is not None:
             last += 1
         self.last = last - 1  # first - 1: a table without cells of its own, drawn by the column styles (중도탈락)

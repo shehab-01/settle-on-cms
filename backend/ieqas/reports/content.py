@@ -22,8 +22,9 @@ from ieqas.domain import CLAIM_CODES, Indicator, ResultStatus, SchoolType
 from ieqas.rules.engine import COMPARATOR_TEXT, RuleNotFound, RuleSet
 from ieqas.rules.loader import TRACK_KO, load_seed_rules, seed_years
 
-TRACKS = ("monitoring", "survey")  # 신규인증 waits for its form
+TRACKS = ("new", "monitoring", "survey")
 LANGUAGE = (Indicator.LANG_NEW, Indicator.LANG_ENROLLED)
+LANGUAGE_KO = {Indicator.LANG_NEW: "신입", Indicator.LANG_ENROLLED: "재학"}
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 ROSTER_NOTE = "(명단은 엑셀 비고란 '소명자' 참조)"
 FILE_NAME_LIMIT = 60  # of the school's name
@@ -52,6 +53,9 @@ class ReportData:
     inputs: dict[str, str] = field(default_factory=dict)  # the cells the staff write themselves (WO-28)
     draft: bool = False
     cover: bool = True  # 표지·목차 포함
+    qualitative: dict = field(default_factory=dict)  # 신규인증: code → ieqas.qualitative.printed.Written
+    pictures: dict = field(default_factory=dict)  # id → Picture, those of the texts
+    unfinished: bool = False  # 정성 미완: not all of them are 완료 or 해당없음
 
 
 # ───────────── the values ─────────────
@@ -230,6 +234,9 @@ class Report:
         if group == "input":
             return (self.data.inputs.get(rest) or "").strip()
         if group == "claims":
+            if rest == "language":  # one place for the two tables of 언어능력
+                found = [(k, claim_sentence(k, self.data.outcomes.get(k))) for k in LANGUAGE]
+                return "\n".join(f"({LANGUAGE_KO[k]}) {text}" for k, text in found if text)
             return claim_sentence(rest, self.data.outcomes.get(rest))
         if rest and group in list(Indicator):
             return self.values.get(name, "")
@@ -245,6 +252,8 @@ class Report:
         match name:
             case "year":
                 return str(d.year)
+            case "yy":
+                return f"{d.year % 100:02d}"
             case "last_year":
                 return str(d.year - 1)
             case "school":
@@ -263,8 +272,9 @@ class Report:
 def file_name(data: ReportData, kind: str = "file_name") -> str:
     """Letters, digits, spaces and . _ - only (WO-29). ``kind``: the setting with the pattern."""
     names = settings()
+    pattern = names.get(f"{kind}_{data.track}", names[kind])
     school = " ".join(re.sub(r"[^\w .\-]", " ", data.school).split())[:FILE_NAME_LIMIT].strip() or "대학"
-    return replace_tokens(names[kind], {
+    return replace_tokens(pattern, {
         "school": school, "year": str(data.year), "track": TRACK_KO[data.track],
-        "draft": names["draft"]["file"] if data.draft else "",
+        "draft": names["draft"]["file"] if data.draft or data.unfinished else "",
     }.__getitem__)

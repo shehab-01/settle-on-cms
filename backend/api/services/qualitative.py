@@ -9,13 +9,18 @@ started from: two people on the same 지표 cannot overwrite each other unnotice
 from __future__ import annotations
 
 import hashlib
+import tempfile
 import uuid
+import zipfile
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
+from typing import IO
 
-from sqlalchemy import delete, literal, select
+from sqlalchemy import delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
+from starlette.concurrency import run_in_threadpool
 
 from api.services import years
 from api.services.ieqas_claims import EVIDENCE_EXTENSIONS, ClaimError, checked_file
@@ -24,6 +29,7 @@ from ieqas.domain import SchoolType
 from ieqas.qualitative import CODES, SETTLED, Proof, State, bundle, indicators, state_of
 from ieqas.qualitative import doc as docs
 from ieqas.qualitative import images as pictures
+from ieqas.qualitative.printed import Picture, Written
 from ieqas.reports.content import ReportData, file_name
 from models import QualitativeFile, QualitativeImage, QualitativeText, Tenant, User
 
@@ -34,6 +40,8 @@ FILES = 50  # of one 지표
 REASON_LIMIT = 2000
 MAX_PAGE = 9999
 EXTENSIONS = (*EVIDENCE_EXTENSIONS, "ppt", "pptx")
+REPORT_IMAGE_BYTES = 150 * MB  # the report is made in memory
+COMPRESSED = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".zip", ".docx", ".xlsx", ".pptx", ".hwpx")
 KEEP_UNUSED = timedelta(days=1)  # a picture taken out of a text can come back with 실행 취소
 
 
@@ -77,6 +85,15 @@ def _state(text: QualitativeText | None, files: int) -> State:
                     has_content=docs.has_content(text.doc), files=files)
 
 
+def _proofs(files: Iterable[QualitativeFile]) -> list[Proof]:
+    return [Proof(str(f.id), f.code, f.file_name, f.report_page) for f in files]
+
+
+def zip_name(session: AsyncSession, tenant: Tenant) -> str:
+    return file_name(ReportData(track="new", year=tenant.eval_year, school=tenant.name, campus=tenant.campus,
+                                rules=None, outcomes={}, draft=years.on_draft(session)), "proof_zip")
+
+
 async def overview(session: AsyncSession, tenant: Tenant) -> dict:
     """The six with their state, and the 별첨2 as its zip will be."""
     texts, files = await _texts(session, tenant), await _files(session, tenant)
@@ -85,18 +102,60 @@ async def overview(session: AsyncSession, tenant: Tenant) -> dict:
         text, own = texts.get(i["code"]), sum(1 for f in files if f.code == i["code"])
         out.append({**{k: i[k] for k in ("code", "no", "sub", "name")}, "state": _state(text, own),
                     "needs_reason": bool(text and text.not_applicable and not text.na_reason.strip())})
-    proofs = [Proof(str(f.id), f.code, f.file_name, f.report_page) for f in files if f.is_proof]
+    proofs = _proofs(f for f in files if f.is_proof)
     return {
         "year": tenant.eval_year, "school": tenant.name, "indicators": out,
         "settled": sum(1 for i in out if i["state"] in SETTLED), "total": len(out),
         "proofs": {
-            "zip": file_name(ReportData(track="new", year=tenant.eval_year, school=tenant.name, campus=tenant.campus,
-                                        rules=None, outcomes={}, draft=years.on_draft(session)), "proof_zip"),
+            "zip": zip_name(session, tenant),
             "count": len(proofs), "missing_pages": [p.file_name for p in proofs if p.page is None],
             "folders": [{"name": f.name, "files": [{"name": name, "page": p.page} for name, p in f.files]}
                         for f in bundle(listed(tenant), proofs, tenant.name)],
         },
     }
+
+
+def _settled(texts: dict[str, QualitativeText]) -> int:
+    return sum(_state(texts.get(code), 0) in SETTLED for code in CODES)
+
+
+async def unfinished(session: AsyncSession, tenant: Tenant) -> int:
+    """How many of the 지표 are neither 완료 nor 해당없음."""
+    return len(CODES) - _settled(await _texts(session, tenant))
+
+
+async def for_report(session: AsyncSession, tenant: Tenant) -> dict:
+    """What the 신규인증 report prints of them: arguments of ``ReportData``."""
+    texts = await _texts(session, tenant)
+    ids = {uuid.UUID(i) for t in texts.values() if not t.not_applicable for i in docs.image_ids(t.doc)}
+    own = [QualitativeImage.tenant_id == tenant.id, QualitativeImage.id.in_(ids)]
+    if (await session.scalar(select(func.sum(QualitativeImage.size_bytes)).where(*own)) or 0) > REPORT_IMAGE_BYTES:
+        raise QualitativeError(f"보고서 한 개에 넣을 수 있는 그림은 모두 {REPORT_IMAGE_BYTES // MB}MB까지입니다. 그림을 줄여 주세요")
+    found = await session.scalars(select(QualitativeImage).options(undefer(QualitativeImage.content)).where(*own))
+    return {"qualitative": {code: Written(t.doc, t.not_applicable, t.na_reason) for code, t in texts.items()},
+            "pictures": {str(i.id): Picture(i.content_type, i.width, i.height, i.content) for i in found},
+            "unfinished": _settled(texts) < len(CODES)}
+
+
+async def proof_zip(session: AsyncSession, tenant: Tenant) -> tuple[str, IO[bytes], dict]:
+    """별첨2: (file name, the zip in a temporary file, what is in it), named and ordered as :func:`overview` shows it."""
+    files = {str(f.id): f for f in await _files(session, tenant) if f.is_proof}
+    if not files:
+        raise QualitativeError("별첨2로 묶을 파일이 없습니다. 정성 실적 자료에서 파일을 올리고 \"증빙으로 포함\"을 켜 주세요")
+    out = tempfile.TemporaryFile()  # noqa: SIM115 — the response closes it
+    try:
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as made:
+            for folder in bundle(listed(tenant), _proofs(files.values()), tenant.name):
+                for name, proof in folder.files:
+                    content = await session.scalar(select(QualitativeFile.content).where(
+                        QualitativeFile.id == files[proof.id].id, QualitativeFile.tenant_id == tenant.id))
+                    how = zipfile.ZIP_STORED if name.lower().endswith(COMPRESSED) else zipfile.ZIP_DEFLATED
+                    await run_in_threadpool(made.writestr, f"{folder.name}/{name}", content, how)
+        out.seek(0)
+    except BaseException:
+        out.close()
+        raise
+    return zip_name(session, tenant), out, {"files": len(files)}
 
 
 def file_out(f: QualitativeFile) -> dict:

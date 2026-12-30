@@ -6,17 +6,12 @@ import { Pill, type PillTone } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { TRACK_LABEL } from "@/components/ieqas/format";
+import { QualCheck } from "@/components/ieqas/qual-check";
 import { SubmissionCard } from "@/components/ieqas/submission-card";
+import { qualHref, useQualitative } from "@/components/qualitative/state";
 import { CheckRow, message, Tick } from "@/components/settings/year-check";
 import type { Track } from "@/lib/api/ieqas";
-import {
-  downloadReport,
-  getReports,
-  makeReport,
-  type ReportFile,
-  type ReportState,
-  type ReportTrack,
-} from "@/lib/api/reports";
+import { downloadReport, getReports, makeReport, type ReportFile, type ReportState } from "@/lib/api/reports";
 
 const SLOW_SECONDS = 5; // a report that took longer is offered as a link instead of being downloaded at once
 
@@ -27,20 +22,15 @@ const primary = "rounded-md bg-blue px-3.5 py-1.5 text-[12px] font-bold text-whi
 export function ReportCards({ track }: { track: Track }) {
   return (
     <div className="flex flex-col gap-4">
-      {track === "new" ? (
-        <SectionCard title={makeTitle(track)} action={<Pill>준비 중</Pill>}>
-          <p className="text-[12px] font-medium text-slate-500">신규 인증 보고서는 준비 중입니다.</p>
-        </SectionCard>
-      ) : (
-        <Report key={track} track={track} />
-      )}
+      <Report key={track} track={track} />
     </div>
   );
 }
 
 const makeTitle = (track: Track) => `정량지표 보고서 생성 · ${TRACK_LABEL[track]}`;
 
-function Report({ track }: { track: ReportTrack }) {
+function Report({ track }: { track: Track }) {
+  const qual = useQualitative(track === "new");
   const [state, setState] = React.useState<ReportState | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [cover, setCover] = React.useState(true);
@@ -102,7 +92,10 @@ function Report({ track }: { track: ReportTrack }) {
           지금 화면의 값으로 {state.year}년 {TRACK_LABEL[track]} 정량지표 보고서(.hwpx)를 만듭니다.
           {state.draft && " 초안 연도의 보고서에는 모든 쪽에 ‘초안 · 확인용 — 제출용 값이 아닙니다’가 표시됩니다."}
           {!state.draft && !state.closed && " 마감한 뒤에 만든 파일만 제출용으로 표시됩니다."}
+          {track === "new" && " 정량(SettleOn 값)과 정성(정성 실적 자료)이 합쳐진 한 파일이 만들어집니다."}
         </p>
+
+        {qual && <QualCheck qual={qual} />}
 
         {rule !== undefined && (
           <div className="mt-3 text-[11.5px] font-medium text-slate-500">
@@ -135,6 +128,14 @@ function Report({ track }: { track: ReportTrack }) {
           <Tick checked={cover} disabled={busy} onChange={setCover}>
             표지·목차 포함
           </Tick>
+          {track === "new" && (
+            <Link
+              href={qualHref("report")}
+              className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:text-blue"
+            >
+              정성 실적 자료로 이동
+            </Link>
+          )}
           <span role="status" className="text-[11.5px] font-semibold text-slate-600">
             {busy && `만드는 중… ${seconds}초`}
             {made && !busy && (
@@ -150,7 +151,7 @@ function Report({ track }: { track: ReportTrack }) {
         {error && <p className="mt-2 text-[11.5px] font-semibold text-red">{error}</p>}
       </SectionCard>
 
-      <SubmissionCard track={track} blocked={state.blocks.length > 0} report={state.files.find((f) => f.submission)} onDownload={download} />
+      <SubmissionCard track={track} proofs={qual?.proofs} blocked={state.blocks.length > 0} report={state.files.find((f) => f.submission)} onDownload={download} />
 
       {state.files.length > 0 && <Files files={state.files} onDownload={download} />}
     </>
@@ -163,6 +164,11 @@ export const reportTime = (f: ReportFile) =>
 export function reportKind(f: ReportFile): { text: string; tone: PillTone } {
   if (f.draft) return { text: "초안", tone: "amber" };
   return f.submission ? { text: "제출용", tone: "green" } : { text: "확인용", tone: "slate" };
+}
+
+/** 신규인증, made before the six 정성 지표 were done: never for submission (WO-33, 6). */
+function Unfinished({ of }: { of: ReportFile }) {
+  return of.unfinished ? <Pill tone="amber">초안(정성 미완)</Pill> : null;
 }
 
 /** 만든 보고서 이력, folded (WO-31): the latest one in a line. The 제출용 files are always shown, and come first. */
@@ -186,7 +192,7 @@ function Files({ files, onDownload }: { files: ReportFile[]; onDownload: (f: Rep
       }
     >
       <p className="text-[12px] font-medium text-slate-600">
-        최신 {reportTime(latest)} · {reportKind(latest).text} · {latest.rule_year}년 기준
+        최신 {reportTime(latest)} · {reportKind(latest).text} <Unfinished of={latest} /> · {latest.rule_year}년 기준
       </p>
       {shown.length > 0 && <FileTable files={shown} onDownload={onDownload} />}
     </SectionCard>
@@ -218,7 +224,7 @@ function FileTable({ files, onDownload }: { files: ReportFile[]; onDownload: (f:
                 {!f.with_cover && <span className="ml-1.5 text-[11px] text-slate-400">표지·목차 없음</span>}
               </td>
               <td>
-                <Pill tone={reportKind(f).tone}>{reportKind(f).text}</Pill>
+                <Pill tone={reportKind(f).tone}>{reportKind(f).text}</Pill> <Unfinished of={f} />
               </td>
               <td className="text-slate-500">{f.rule_year}년 기준</td>
             </tr>

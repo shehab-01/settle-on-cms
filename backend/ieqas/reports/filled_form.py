@@ -2,7 +2,8 @@
 
 The value cells (소명 전, 소명 후, 대학 검토 값) are those of ``ieqas/tools/form_fill.py``; here come the 기준일 choice, the
 cover's 대학명, the results of the 재단's formulas and the 세부현황 명단. The 명단 are the lists of ``appendix.py``, so their
-연번 are the numbers of the 증빙 files. 실태조사 sheet 3 (단순 동영상 30% 규정) stays blank: the staff write it.
+연번 are the numbers of the 증빙 files. 실태조사 sheet 3 (단순 동영상 30% 규정) and the 정성 sheets of the 신규인증 (A-1, B-2,
+B-3) stay blank: the staff write them.
 """
 
 from __future__ import annotations

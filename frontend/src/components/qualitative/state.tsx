@@ -5,7 +5,7 @@ import * as React from "react";
 import { Pill, type PillTone } from "@/components/common/pill";
 import { getQualitative, type QualOverview, type QualState } from "@/lib/api/qualitative";
 
-const LOOK: Record<QualState, { text: string; tone: PillTone }> = {
+export const QUAL_LOOK: Record<QualState, { text: string; tone: PillTone }> = {
   none: { text: "미작성", tone: "slate" },
   writing: { text: "작성 중", tone: "amber" },
   done: { text: "완료", tone: "green" },
@@ -14,8 +14,8 @@ const LOOK: Record<QualState, { text: string; tone: PillTone }> = {
 
 export function QualPill({ of, className }: { of: { state: QualState; needs_reason?: boolean }; className?: string }) {
   return (
-    <Pill tone={LOOK[of.state].tone} className={className}>
-      {of.needs_reason ? "사유 필요" : LOOK[of.state].text}
+    <Pill tone={QUAL_LOOK[of.state].tone} className={className}>
+      {of.needs_reason ? "사유 필요" : QUAL_LOOK[of.state].text}
     </Pill>
   );
 }

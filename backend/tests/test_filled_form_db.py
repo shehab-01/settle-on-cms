@@ -28,7 +28,7 @@ from tests.test_year_closing_db import closable
 from tests.test_year_view_db import client_of, full_school
 
 pytestmark = pytest.mark.db
-TRACKS = ("monitoring", "survey")
+TRACKS = ("new", "monitoring", "survey")
 EDITED = re.compile(r"xl/(workbook|styles|sharedStrings|worksheets/sheet\d+)\.xml")
 
 
@@ -76,7 +76,7 @@ def test_the_form_keeps_everything_it_had(run_db) -> None:
                     assert new[sheet][cells["input.exists"]].value is None  # the staff write this sheet
             log = (await session.scalars(select(AuditLog).where(
                 AuditLog.tenant_id == tenant.id, AuditLog.action == "FILLED_FORM_DOWNLOAD"))).all()
-            assert len(log) == 2
+            assert len(log) == len(TRACKS)
     run_db(body)
 
 
@@ -199,6 +199,7 @@ def test_a_longer_list_goes_on_at_the_bottom(track) -> None:
             assert b.row_dimensions[n].height == pytest.approx(17.45)
         # 법령: the form's last row is open below; a row with a student is not
         assert all(b[f"{c}{n}"].border.bottom.style for c in r.columns for n in (r.first + own - 1, end))
+        assert all(b[f"{c}{r.first}"].border.bottom.style for c in r.columns)
         beside = {c.coordinate: c.value for row in a.iter_rows(min_col=14) for c in row if c.value is not None}
         assert {k: b[k].value for k in beside} == beside  # the guide beside the list
 

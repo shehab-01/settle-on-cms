@@ -1,10 +1,8 @@
-"""정량지표 보고서 .hwpx (work order v1.1, WO-21~29), for the 평가연도 being worked on.
+"""The reports as .hwpx (WO-21~29; 신규인증 with its 정성 parts: WO-33), for the 평가연도 being worked on.
 
 GET  /ieqas/reports?track=…       — what blocks it, the texts typed elsewhere, and the files made before
 POST /ieqas/reports               — make one: {"track", "with_cover"} (409 while something blocks it)
 GET  /ieqas/reports/{id}/file     — download a file of the 이력 again
-
-모니터링 and 실태조사 only; 신규인증 waits for its form.
 """
 
 from __future__ import annotations
@@ -59,8 +57,8 @@ async def make_report(body: MakeReport, session: AsyncSession = Depends(get_db),
     except ReportError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     session.add(_audit(user, "REPORT_CREATE", tenant,
-                       f"보고서 생성: {made['year']} {TRACK_KO[body.track]}{' 초안' if made['draft'] else ''}",
-                       {k: made[k] for k in ("id", "file_name", "track", "draft", "with_cover", "rule_year")}))
+                       f"보고서 생성: {made['year']} {TRACK_KO[body.track]}{' 초안' if made['draft'] else ' 초안(정성 미완)' if made['unfinished'] else ''}",
+                       {k: made[k] for k in ("id", "file_name", "track", "draft", "unfinished", "with_cover", "rule_year")}))
     await session.commit()  # get_db commits after the response is sent: the screen downloads it at once
     return made
 

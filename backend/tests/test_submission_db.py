@@ -24,8 +24,8 @@ from tests.test_year_view_db import client_of, full_school
 
 pytestmark = pytest.mark.db
 
-# the two files the 재단 gave (2026), as received
-ORIGINALS = {"monitoring": "43bf59d5", "survey": "a66aff08"}
+# the files the 재단 gave (2026), as received
+ORIGINALS = {"new": "ed864f31", "monitoring": "43bf59d5", "survey": "a66aff08"}
 
 
 async def state(client, track="monitoring") -> dict:
@@ -53,7 +53,7 @@ def test_the_blank_form_is_the_original(run_db) -> None:
                 r = await client.get(f"/ieqas/submission/{track}/form")
                 assert r.status_code == 200 and hashlib.md5(r.content).hexdigest().startswith(md5)
                 assert unquote(r.headers["content-disposition"]).endswith((await state(client, track))["form"])
-            assert (await client.get("/ieqas/submission/new/form")).status_code == 422
+            assert (await client.get("/ieqas/submission/x/form")).status_code == 422
             tenant.eval_year = 2031
             await session.flush()
             assert (await client.get("/ieqas/submission/monitoring/form")).status_code == 404
@@ -80,12 +80,12 @@ def test_the_numbers_are_those_of_the_lists(run_db) -> None:
                 assert len(files) == len(rows)
                 assert all(r[4].rsplit("/", 1)[-1].startswith(f"{r[0]:03d}_") and made.read(r[4]) for r in rows)
                 tops = {f.split("/")[0] for f in files}
-                assert ("중도탈락" in tops) == (track == "monitoring") and tops <= {"중도탈락", "등록금", "법령", "언어능력"}
+                assert ("중도탈락" in tops) == (track != "survey") and tops <= {"중도탈락", "등록금", "법령", "언어능력"}
                 claims = (await state(client, track))["claims"]
                 assert (claims["total"], claims["attached"], claims["missing"]) == (len(expected), len(expected), 0)
             logged = (await session.scalars(select(AuditLog).where(
                 AuditLog.tenant_id == tenant.id, AuditLog.action == "CLAIM_EVIDENCE_DOWNLOAD"))).all()
-            assert len(logged) == 2
+            assert len(logged) == len(ORIGINALS)
     run_db(body)
 
 

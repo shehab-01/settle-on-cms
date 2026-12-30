@@ -1,11 +1,22 @@
-# 정량지표 보고서: what the names in monitoring.hwpx and survey.hwpx (재단's forms) stand for, besides the indicators' numbers.
+# 보고서: what the names in new.hwpx, monitoring.hwpx and survey.hwpx (재단's forms) stand for, besides the indicators' numbers.
 file_name: "${school}_${year}_${track}_정량지표_보고서${draft}.hwpx"
+file_name_new: "${school}_${year}_${track}_보고서${draft}.hwpx"  # its 정성 parts are in it too
 workbook: "02. (${year}년_${track}_학위과정) ${school}${draft}.xlsx"  # 별첨1 with SettleOn's values: the 재단's own name
 evidence_zip: "${school}_소명증빙${draft}.zip"  # 별첨3 (WO-31)
 proof_zip: "${school}_정성증빙${draft}.zip"  # 별첨2 of the 신규인증 (WO-33)
 draft: {header: "초안 · 확인용 — 제출용 값이 아닙니다", file: "_초안"}
 school_types: {univ4: 대학, college: 전문대학, grad_univ: 대학원대학}
 campuses: {main: 본교, branch: 분교}  # 대학 기준 설정
+
+# the 정성 parts of the 신규인증 (WO-22, WO-33); the font has to be one of the form's
+qualitative:
+  font: 휴먼명조
+  text_size: 1200  # 1/100 pt
+  table_size: 1100
+  line_spacing: 160
+  missing: "[미작성: 정성 실적 자료에서 입력]"
+  not_applicable: 해당사항 없음
+  reason: "사유: "
 
 # ${name} in a form → the 판정 기준 of the 평가연도
 rules:

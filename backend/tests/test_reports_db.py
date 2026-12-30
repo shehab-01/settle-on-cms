@@ -192,7 +192,7 @@ def test_the_rule_text_is_the_one_of_the_verdict_screen(run_db) -> None:
     run_db(body)
 
 
-def test_the_cover_says_which_campus_and_new_certification_waits(run_db) -> None:
+def test_the_cover_says_which_campus(run_db) -> None:
     async def body(session):
         tenant, seen = await closable(session)
         async with client_of(session, tenant) as client:
@@ -200,8 +200,8 @@ def test_the_cover_says_which_campus_and_new_certification_waits(run_db) -> None
             assert (await client.put("/tenant/config", json={"campus": "x"})).status_code == 422
             assert (await client.put("/tenant/config", json={"campus": "branch"})).status_code == 200
             assert (await rows_of_file(client, (await make(client)).json()["id"])).count(["학교\n구분", "대학", "본교\n분교", "분교"]) == 1
-            assert (await client.get("/ieqas/reports", params={"track": "new"})).status_code == 422
-            assert (await make(client, "new")).status_code == 409
+            assert (await client.get("/ieqas/reports", params={"track": "x"})).status_code == 422
+            assert (await make(client, "x")).status_code == 409
 
             await closing.close(session, tenant.id, 2026, set(seen))  # the closed year keeps it
             await years.leave(session, tenant.id)

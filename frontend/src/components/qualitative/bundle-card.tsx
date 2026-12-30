@@ -56,7 +56,7 @@ export function BundleCard({ proofs }: { proofs: QualOverview["proofs"] }) {
       {missing.length > 0 && <Notice tone="warn">보고서에 적을 쪽수가 비어 있는 파일: {missing.join(", ")}</Notice>}
       <Notice tone="info">
         이 화면은 미리보기만 합니다. 압축 파일은 <b>제출 파일 준비</b>에서 내려받습니다.{" "}
-        <Link href="/dashboard/report" className="whitespace-nowrap font-bold underline">
+        <Link href="/dashboard/report?track=new" className="whitespace-nowrap font-bold underline">
           제출 파일 준비에서 내려받기 →
         </Link>
       </Notice>

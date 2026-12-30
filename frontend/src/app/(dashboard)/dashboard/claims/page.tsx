@@ -737,7 +737,7 @@ export default function ClaimsPage() {
           </div>
           <div className="mt-2">
             <Preview screen={screen} dirty={dirty}>
-              {school && school.track !== "new" && <EvidenceZipLink track={school.track} version={tabs} />}
+              {school && <EvidenceZipLink track={school.track} version={tabs} />}
             </Preview>
           </div>
           {blocker && <div className="mt-2 text-[11.5px] font-semibold text-orange">{blocker}</div>}

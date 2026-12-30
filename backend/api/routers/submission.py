@@ -1,14 +1,16 @@
-"""제출 파일 준비 (WO-31), for the 평가연도 being worked on; 모니터링 and 실태조사, as the report.
+"""제출 파일 준비 (WO-31), for the 평가연도 being worked on.
 
 GET /ieqas/submission?track=…          — the state of 별첨1·2·3 and 우수사례
 PUT /ieqas/submission/{track}/checks   — "준비했음": {"checks": {"evidence": true, "best_practice": false}}
 GET /ieqas/submission/{track}/form     — the 재단's blank workbook, as it is (별첨1)
 GET /ieqas/submission/{track}/filled   — the same workbook with SettleOn's values and 명단; logged, 409 while an item is open
 GET /ieqas/submission/{track}/evidence — the 소명 증빙 as a zip with a 목차 (별첨3); logged, it holds personal data
+GET /ieqas/submission/new/proofs       — the files of 정성 실적 자료 as a zip (별첨2 of the 신규인증); logged
 """
 
 from __future__ import annotations
 
+from typing import IO
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -36,6 +38,11 @@ class Checks(BaseModel):
 
 def _named(name: str) -> dict[str, str]:
     return {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"}
+
+
+def _zip(name: str, content: IO[bytes]) -> StreamingResponse:
+    return StreamingResponse(iter(lambda: content.read(CHUNK), b""), media_type="application/zip", headers=_named(name),
+                             background=BackgroundTask(content.close))
 
 
 def _no_form(tenant: Tenant) -> HTTPException:
@@ -112,5 +119,17 @@ async def get_evidence(track: str, session: AsyncSession = Depends(get_db), tena
     session.add(_audit(user, "CLAIM_EVIDENCE_DOWNLOAD", tenant,
                        f"소명 증빙 묶음 내려받기: {TRACK_KO[track]} · 소명 {made['claims']}건 · 파일 {made['files']}개", made))
     await session.commit()
-    return StreamingResponse(iter(lambda: content.read(CHUNK), b""), media_type="application/zip", headers=_named(name),
-                             background=BackgroundTask(content.close))
+    return _zip(name, content)
+
+
+@router.get("/{track}/proofs")
+async def get_proofs(track: str, session: AsyncSession = Depends(get_db), tenant_id=Depends(get_current_tenant_id),
+                     user: User = Depends(require_active)) -> StreamingResponse:
+    tenant = await session.get(Tenant, tenant_id)
+    try:
+        name, content, made = await submission.proof_zip(session, tenant, track)
+    except ReportError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    session.add(_audit(user, "QUALITATIVE_PROOFS_DOWNLOAD", tenant, f"정성 증빙 묶음 내려받기: 파일 {made['files']}개", made))
+    await session.commit()
+    return _zip(name, content)

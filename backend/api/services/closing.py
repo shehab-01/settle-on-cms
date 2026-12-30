@@ -1,7 +1,7 @@
 """점검, 마감 and 마감 해제 of a 평가연도 (WO-R2, U7, Y3, Y4; year management stage 4).
 
 :func:`check` counts what still has to be settled. ``required`` items must be 0 (소명 사유 미입력, 소명 증빙 없음, 공시
-불일치 without a 사유); ``warning`` items (no 공시값, 확정 불가 지표, 수료일 없음) only have to be seen and ticked (the CEO's answer 7).
+불일치 without a 사유); ``warning`` items (no 공시값, 확정 불가 지표, 수료일 없음, 정성 미완) only have to be seen and ticked (the CEO's answer 7).
 진행 중 승격 (WO-Y9, ``api/services/draft.py``) uses the same check, and also needs the 공시값 and the year before closed;
 the final report (WO-21~) will use it too.
 
@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from api.services import ieqas_inputs, tenant_reset, years
+from api.services import ieqas_inputs, qualitative, tenant_reset, years
 from api.services.ieqas_recalc import compute, load_dept_map, load_ruleset, recalculate
 from api.services.years import SCHOOL_PROFILE, YearError
 from ieqas.calc.language import completion_unknown
@@ -103,7 +103,11 @@ async def items_for(session: AsyncSession, tenant: Tenant, calc: Calculation) ->
         label = LABELS.get(key, key)
         mismatch.add(label, int(entry["status"] == "mismatch" and not entry.get("reason")))
         no_value.add(label, int(entry["status"] == "missing"))
-    return [reason, evidence, mismatch, no_value, open_, completed]
+    # the 신규인증 report prints them; one made without is never 제출용, and a closed year takes no more text
+    texts = Item("qualitative", WARNING, "정성 미완", "개", "/dashboard/qualitative")
+    if tenant.track == "new" and not years.on_draft(session):
+        texts.add("정성 실적 자료", await qualitative.unfinished(session, tenant))
+    return [reason, evidence, mismatch, no_value, open_, completed, texts]
 
 
 async def check(session: AsyncSession, tenant_id, year: int) -> dict:

@@ -17,6 +17,7 @@ from api.services.report_hwpx import P, _text
 from ieqas.calc.dropout import DropoutClaimIn, DropoutDisclosureIn
 from ieqas.calc.law_edu import LawAttendanceIn, LawProgramIn
 from ieqas.pipeline import calculate
+from ieqas.qualitative import CODES
 from ieqas.reports.content import TRACKS, claim_sentence, settings
 from tests.ieqas_sample import sample_ctx, sample_data
 from tests.report_files import SECTION, cells, form_names, lines, package, plain, report, sample, section, tables, texts
@@ -43,7 +44,7 @@ def full(track: str, programs: int = 3):
 
 def test_a_blank_report_has_the_texts_of_the_samples() -> None:
     """The widths and lines are 재단's own; what is meant to differ from the samples is taken out here."""
-    for track in TRACKS:
+    for track in ("monitoring", "survey"):  # there is none for the 신규인증: test_report_new.py
         root = section(report(track))
         made = [plain(t) for t in lines(root)]
         found = [t for table in tables(root) if (t := [plain(x) for _, x in sorted(table.items()) if plain(x)])]
@@ -84,8 +85,12 @@ def test_the_form_names_every_value_of_the_report(track) -> None:
     law = {"law.enrolled", "law.subtotal", "law.rate", "program.name", "program.topic", "program.count"}
     formulas = {"formula.tuition", *(f"formula.lang_{k}.{stage}" for k in ("new", "enrolled") for stage in ("before", "after"))}
     wanted = language | tuition | law | formulas | {
-        "draft", "school", "school_type", "campus", "year", "claims.tuition", "claims.law_edu", "claims.lang_enrolled"}
-    if track == "monitoring":
+        "draft", "school", "school_type", "campus", "year", "claims.tuition", "claims.law_edu"}
+    wanted.add("claims.language" if track == "new" else "claims.lang_enrolled")
+    if track == "new":
+        wanted |= {"input.video30_rule", "yy", "for.univ4.grad_univ", "for.college", "for.all"}
+        wanted |= {f"qualitative.{code}" for code in CODES}
+    if track in ("new", "monitoring"):
         wanted |= {f"dropout.{stage}.{name}" for stage in ("before", "after") for name in ("dropped", "enrolled", "ratio")}
         wanted |= {"claims.dropout", "formula.dropout"}
         rules = set(settings()["rules"]) - {"tuition_univ", "tuition_college"}

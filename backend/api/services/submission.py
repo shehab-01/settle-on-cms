@@ -2,7 +2,8 @@
 
 별첨1 is the 재단's own 02 workbook, as it is or with SettleOn's values (``form_xlsx.py``). 별첨3 is a zip of the 소명 증빙 with its 목차; its files carry the 연번 of the
 workbook's 명단 (``ieqas/reports/appendix.py``). 별첨2 and 우수사례 are the staff's work: only "준비했음" is kept, in
-``report_inputs`` beside the texts of the report, per 평가연도 and track.
+``report_inputs`` beside the texts of the report, per 평가연도 and track. The 별첨2 of the 신규인증 is a zip of the files of
+정성 실적 자료 (``qualitative.proof_zip``).
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import io
 import tempfile
 import zipfile
 from dataclasses import dataclass
+from typing import IO
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
@@ -19,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from api.services import form_xlsx, years
+from api.services import form_xlsx, qualitative, years
 from api.services.ieqas_recalc import context_for, load_data, load_ruleset
 from api.services.report_hwpx import UNWRITABLE
 from api.services.reports import ReportError, check_track, ensure_settled
@@ -35,7 +37,6 @@ from models import ClaimEvidenceFile, ExemptionRecord, ReportInput, Tenant, User
 CHECKS = {"evidence": "ready.evidence", "best_practice": "ready.best_practice"}  # 별첨2, 우수사례
 INDEX_NAME = "00_증빙목차.xlsx"
 INDEX_COLUMNS = (("연번", 8), ("지표", 20), ("학번", 16), ("소명 사유", 50), ("파일명", 60))
-STORED = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".zip", ".docx", ".xlsx", ".hwpx")  # already compressed
 
 
 @dataclass
@@ -132,6 +133,15 @@ async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
     }
 
 
+async def proof_zip(session: AsyncSession, tenant: Tenant, track: str) -> tuple[str, IO[bytes], dict]:
+    if check_track(track) != "new":
+        raise ReportError("정성 증빙 묶음은 신규 인증에만 있습니다")
+    try:
+        return await qualitative.proof_zip(session, tenant)
+    except qualitative.QualitativeError as exc:
+        raise ReportError(str(exc)) from exc
+
+
 async def save_checks(session: AsyncSession, tenant: Tenant, track: str, checks: dict[str, bool], user: User) -> dict:
     check_track(track)
     for name, ready in checks.items():
@@ -144,7 +154,7 @@ async def save_checks(session: AsyncSession, tenant: Tenant, track: str, checks:
     return await _checks(session, tenant, track)
 
 
-async def evidence_zip(session: AsyncSession, tenant: Tenant, track: str) -> tuple[str, io.IOBase, dict]:
+async def evidence_zip(session: AsyncSession, tenant: Tenant, track: str) -> tuple[str, IO[bytes], dict]:
     """(file name, the zip in a temporary file, what is in it). One 증빙 is held in memory at a time."""
     check_track(track)
     lists, files = (await _load(session, tenant, track)).lists, await _files(session, tenant)
@@ -165,7 +175,7 @@ async def evidence_zip(session: AsyncSession, tenant: Tenant, track: str) -> tup
                         name = f"{FOLDERS[key]}/{numbered(e.seq, f.file_name, taken)}"
                         content = await session.scalar(select(ClaimEvidenceFile.content).where(
                             ClaimEvidenceFile.id == f.id, ClaimEvidenceFile.tenant_id == tenant.id))
-                        how = zipfile.ZIP_STORED if name.lower().endswith(STORED) else zipfile.ZIP_DEFLATED
+                        how = zipfile.ZIP_STORED if name.lower().endswith(qualitative.COMPRESSED) else zipfile.ZIP_DEFLATED
                         await run_in_threadpool(made.writestr, name, content, how)
                         index.append((*row, name))
                         count += 1

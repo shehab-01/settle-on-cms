@@ -537,8 +537,11 @@ class YearClosingFile(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
 
 
+REPORT_TRACKS = ("new", "monitoring", "survey")
+
+
 class ReportFile(Base, YearScoped, CreatedAtMixin):
-    """A 정량지표 보고서 that was made (WO-29, migration 0042). Making it again adds a row; none is changed."""
+    """A report that was made (WO-29, migrations 0042 and 0044). Making it again adds a row; none is changed."""
 
     __tablename__ = "report_files"
 
@@ -547,6 +550,8 @@ class ReportFile(Base, YearScoped, CreatedAtMixin):
     track: Mapped[str] = mapped_column(String(20), nullable=False)
     is_draft: Mapped[bool] = mapped_column(Boolean, nullable=False)  # made while the year was a 초안
     with_cover: Mapped[bool] = mapped_column(Boolean, nullable=False)  # 표지·목차 포함
+    # 정성 미완: a 신규인증 report made before all its 정성 지표 were 완료 or 해당없음
+    unfinished: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     # the 마감 차수 whose values it holds; empty while the year was open
     closing_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("year_closings.id", ondelete="SET NULL")
@@ -561,7 +566,7 @@ class ReportFile(Base, YearScoped, CreatedAtMixin):
     )
 
     __table_args__ = (
-        CheckConstraint(_in("track", ("monitoring", "survey")), name="ck_report_file_track"),
+        CheckConstraint(_in("track", REPORT_TRACKS), name="ck_report_file_track"),
         Index("ix_report_files_tenant_year", "tenant_id", "eval_year", "track", "created_at"),
     )
 
@@ -582,7 +587,7 @@ class ReportInput(Base, YearScoped, TimestampMixin):
     )
 
     __table_args__ = (
-        CheckConstraint(_in("track", ("monitoring", "survey")), name="ck_report_input_track"),
+        CheckConstraint(_in("track", REPORT_TRACKS), name="ck_report_input_track"),
         UniqueConstraint("tenant_id", "eval_year", "track", "field", name="uq_report_input"),
     )
 
