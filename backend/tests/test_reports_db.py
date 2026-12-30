@@ -121,7 +121,6 @@ def test_the_files_are_kept_and_only_those_of_the_closed_values_are_for_submissi
             state = await overview(client)
             assert state["closed"] and {f["id"]: f["submission"] for f in state["files"]} == {
                 first["id"]: False, r.json()["id"]: True}
-            assert (await client.put("/ieqas/report-inputs/survey", json={"values": {"video30_rule": "x"}})).status_code == 409
 
             await closing.reopen(session, tenant.id, 2026, "다시 확인")
             assert [f["submission"] for f in (await overview(client))["files"]] == [False, False]
@@ -162,7 +161,7 @@ def test_a_draft_year_is_always_reported_as_a_draft(run_db) -> None:
             assert "초안 · 확인용 — 제출용 값이 아닙니다" in zipfile.ZipFile(BytesIO(content)).read(SECTION).decode()
             assert (await overview(client, "survey"))["files"] == []  # not among the current year's
 
-            await client.put("/ieqas/report-inputs/survey", json={"values": {"video30_rule": "별첨"}}, headers=NEXT)
+            await client.put("/ieqas/submission/survey/checks", json={"checks": {"evidence": True}}, headers=NEXT)
             assert (await client.delete("/tenant/years/2027")).status_code == 200
             for model in (ReportFile, ReportInput):
                 assert not await session.scalar(select(func.count()).select_from(model).where(
@@ -170,7 +169,7 @@ def test_a_draft_year_is_always_reported_as_a_draft(run_db) -> None:
     run_db(body)
 
 
-def test_the_cells_written_by_the_staff(run_db) -> None:
+def test_the_rule_text_is_the_one_of_the_verdict_screen(run_db) -> None:
     async def body(session):
         tenant, _ = await closable(session)
         tenant.video30_rule_exists = True
@@ -183,19 +182,13 @@ def test_the_cells_written_by_the_staff(run_db) -> None:
                 rows = await rows_of_file(client, (await make(client, "survey")).json()["id"])
                 return rows[next(i for i, r in enumerate(rows) if r == ["제정(규정제출)"]) + 1]
             assert await cell() == [""]
-            tenant.video30_rule_text = "학칙 제45조의2"  # 규정 내용 on the 실태조사 screen: there until the cell is saved
-            await session.flush()
-            assert (await overview(client, "survey"))["inputs"] == {"video30_rule": "학칙 제45조의2"}
-            assert await cell() == ["학칙 제45조의2"]
-            for text in ("학칙 시행세칙 제12조", "학칙 시행세칙 제12조\r\n(별첨) "):
-                r = await client.put("/ieqas/report-inputs/survey", json={"values": {"video30_rule": text}})
+            for typed, kept in (("학칙 제45조의2", "학칙 제45조의2"), ("학칙 시행세칙 제12조\r\n(별첨) ", "학칙 시행세칙 제12조\n(별첨)")):
+                r = await client.put("/tenant/config", json={"video30_rule_text": typed})
                 assert r.status_code == 200, r.text
-            assert r.json() == {"video30_rule": "학칙 시행세칙 제12조\n(별첨)"} and await cell() == ["학칙 시행세칙 제12조\n(별첨)"]
-            for track, values in (("survey", {"x": "1"}), ("survey", {"video30_rule": "가" * 2001}),
-                                  ("monitoring", {"video30_rule": "1"}), ("new", {})):
-                assert (await client.put(f"/ieqas/report-inputs/{track}", json={"values": values})).status_code == 422
-            await client.put("/ieqas/report-inputs/survey", json={"values": {"video30_rule": ""}})
-            assert await cell() == [""]  # emptied by the staff: the 규정 내용 does not come back
+                assert (await overview(client, "survey"))["inputs"] == {"video30_rule": kept} and await cell() == [kept]
+            assert (await client.put("/tenant/config", json={"video30_rule_text": "가" * 2001})).status_code == 422
+            await client.put("/tenant/config", json={"video30_rule_text": ""})
+            assert await cell() == [""]
     run_db(body)
 
 

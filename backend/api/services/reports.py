@@ -9,19 +9,17 @@ from __future__ import annotations
 
 import hashlib
 
-from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from api.services import closing, report_hwpx, years
 from api.services.ieqas_recalc import compute, load_ruleset
 from ieqas.pipeline import Calculation
-from ieqas.reports.content import INPUTS, TRACKS, Report, ReportData, file_name
-from models import ReportFile, ReportInput, Tenant, User, YearClosing
+from ieqas.reports.content import TRACKS, Report, ReportData, file_name
+from models import ReportFile, Tenant, User, YearClosing
 
 BLOCKING = ("roster", "claim_reason", "claim_evidence", "disclosure_reason", "undetermined")
-INPUT_LIMIT = 2000
 
 
 class ReportError(ValueError):
@@ -49,11 +47,9 @@ async def ensure_settled(session: AsyncSession, tenant: Tenant, calc: Calculatio
                           + ", ".join(f"{b['label']} {b['count']}{b['unit']}" for b in blocks))
 
 
-async def _inputs(session: AsyncSession, tenant: Tenant, track: str) -> dict[str, str]:
-    saved = {r.field: r.value for r in await session.scalars(select(ReportInput).where(
-        ReportInput.tenant_id == tenant.id, ReportInput.track == track))}
-    default = {"video30_rule": tenant.video30_rule_text}  # 규정 내용 on the 실태조사 screen, until this cell is saved
-    return {f: saved.get(f, default.get(f) or "") for f in INPUTS.get(track, ())}
+def _inputs(tenant: Tenant, track: str) -> dict[str, str]:
+    """제정(규정제출) of the 실태조사 is the 규정 내용 of 종합 판정, the only place it is typed (WO-33, 7-1)."""
+    return {"video30_rule": tenant.video30_rule_text or ""} if track == "survey" else {}
 
 
 async def _closing(session: AsyncSession, tenant: Tenant) -> YearClosing | None:
@@ -82,7 +78,7 @@ async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
         .order_by(ReportFile.created_at.desc(), ReportFile.id))).all()
     return {"track": track, "year": tenant.eval_year, "draft": years.on_draft(session), "closed": closed is not None,
             "blocks": await open_items(session, tenant, await compute(session, tenant, track)),
-            "inputs": await _inputs(session, tenant, track), "files": [_file(f, by, closed) for f, by in files]}
+            "inputs": _inputs(tenant, track), "files": [_file(f, by, closed) for f, by in files]}
 
 
 async def make(session: AsyncSession, tenant: Tenant, track: str, with_cover: bool, user: User) -> dict:
@@ -92,7 +88,7 @@ async def make(session: AsyncSession, tenant: Tenant, track: str, with_cover: bo
     await ensure_settled(session, tenant, calc, "보고서를 만들")
     rules = await load_ruleset(session, tenant, track)
     data = ReportData(track=track, year=tenant.eval_year, school=tenant.name, campus=tenant.campus, rules=rules,
-                      outcomes=calc.outcomes, inputs=await _inputs(session, tenant, track),
+                      outcomes=calc.outcomes, inputs=_inputs(tenant, track),
                       draft=years.on_draft(session), cover=with_cover)
     name = file_name(data)
     content = await run_in_threadpool(report_hwpx.write, Report(data), name.removesuffix(".hwpx"))
@@ -105,18 +101,3 @@ async def make(session: AsyncSession, tenant: Tenant, track: str, with_cover: bo
     await session.flush()
     await session.refresh(f, ["created_at"])
     return _file(f, user.name, closed)
-
-
-async def save_inputs(session: AsyncSession, tenant: Tenant, track: str, values: dict[str, str], user: User) -> dict:
-    """The texts of the cells the staff write; an empty one leaves the cell empty."""
-    known = INPUTS.get(check_track(track), ())
-    for field, value in values.items():
-        if field not in known:
-            raise ReportError(f"보고서에 없는 입력 칸입니다: {field}")
-        if len(value) > INPUT_LIMIT:
-            raise ReportError(f"{INPUT_LIMIT}자까지 입력할 수 있습니다")
-        row = {"value": value.replace("\r\n", "\n").strip(), "updated_by": user.id}
-        await session.execute(pg_insert(ReportInput).values(
-            tenant_id=tenant.id, eval_year=tenant.eval_year, track=track, field=field, **row,
-        ).on_conflict_do_update(constraint="uq_report_input", set_={**row, "updated_at": func.now()}))
-    return await _inputs(session, tenant, track)

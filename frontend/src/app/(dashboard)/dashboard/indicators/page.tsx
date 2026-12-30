@@ -13,21 +13,21 @@ import {
   DETAIL_HREF,
   formCode,
   fmtRatio,
-  judgmentLook,
   marginText,
   TRACK_LABEL,
   VERDICT_TONE,
   verdictSummary,
 } from "@/components/ieqas/format";
 import { LoadState, schoolLine, useSchool } from "@/components/ieqas/indicator-shell";
-import { ReportCards } from "@/components/ieqas/report-card";
+import { ReportLink } from "@/components/ieqas/report-link";
+import { TrackTabs, useTrack } from "@/components/ieqas/track-tabs";
+import { indicatorOf, itemOf, Judgment, pct, ROW_LABEL, video30Value } from "@/components/ieqas/verdict-parts";
 import { VerdictHistory } from "@/components/ieqas/verdict-history";
 import {
   getDisclosureCompare,
   getMissing,
   getVerdict,
   type IndicatorKey,
-  type IndicatorSummary,
   type Track,
   type Verdict,
   type VerdictArea,
@@ -35,33 +35,26 @@ import {
 } from "@/lib/api/ieqas";
 import { updateTenantConfig } from "@/lib/api/tenant";
 import { cn } from "@/lib/utils";
-import { useDraftYear, useOtherYear } from "@/stores/year-store";
-
-const TRACKS: Track[] = ["new", "monitoring", "survey"];
-
-const ROW_LABEL: Partial<Record<IndicatorKey, string>> = {
-  dropout: "중도탈락률",
-  tuition: "등록금 부담률",
-  law_edu: "한국법령 이수율",
-  lang_new: "언어능력 · 신입",
-  lang_enrolled: "언어능력 · 재학",
-  video30: "단순동영상 30% 규정",
-};
+import { useDraftYear } from "@/stores/year-store";
 
 /** 트랙별 종합 판정 (WO-11, wireframe screens 1–3): the school's own track, and the other two as previews. */
 export default function Page() {
+  return (
+    <React.Suspense fallback={<LoadState error={null} loading />}>
+      <Verdicts />
+    </React.Suspense>
+  );
+}
+
+function Verdicts() {
   const [config, reloadConfig] = useSchool();
   const draft = useDraftYear();
-  const other = useOtherYear();
-  const past = other !== null && draft === null; // only the track it applied for: the others were never calculated then
-  const [track, setTrack] = React.useState<Track | null>(null);
+  const track = useTrack(config);
+  const { own, shown } = track;
   const [verdicts, setVerdicts] = React.useState<Partial<Record<Track, Verdict>>>({});
   const [error, setError] = React.useState<string | null>(null);
   const [missing, setMissing] = React.useState<number | null>(null);
   const [mismatch, setMismatch] = React.useState<number | null>(null);
-
-  const own = (config?.track ?? null) as Track | null;
-  const shown = track ?? own;
 
   const load = React.useCallback((t: Track) => {
     setError(null);
@@ -90,7 +83,10 @@ export default function Page() {
   );
 
   function refresh() {
-    setVerdicts({});
+    if (shown) {
+      setVerdicts((cur) => ({ [shown]: cur[shown] })); // it stays on the screen until the new one is there
+      load(shown);
+    }
     reloadConfig();
   }
 
@@ -102,37 +98,13 @@ export default function Page() {
         breadcrumb={["인증관리", "트랙별 종합 판정"]}
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
-          {TRACKS.filter((t) => !past || t === own).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTrack(t)}
-              className={cn(
-                "rounded-md px-3.5 py-1.5 text-[12.5px] font-bold transition",
-                shown === t ? "bg-blue text-white" : "text-slate-600 hover:text-blue",
-              )}
-            >
-              {TRACK_LABEL[t]}
-              {own === t && <span className="ml-1 text-[10px] font-semibold opacity-80">(신청)</span>}
-            </button>
-          ))}
-        </div>
-        <span className="text-[11.5px] font-medium text-slate-500">
-          {past ? (
-            "지난 연도는 그해 신청한 트랙만 보여 줍니다."
-          ) : (
-            <>
-              신청 트랙은{" "}
-              <Link href="/dashboard/settings" className="font-semibold text-blue hover:underline">
-                대학 기준 설정
-              </Link>
-              에서 정하며, 다른 트랙은 미리보기입니다.
-            </>
-          )}
-        </span>
-      </div>
+      <TrackTabs {...track}>
+        신청 트랙은{" "}
+        <Link href="/dashboard/settings" className="font-semibold text-blue hover:underline">
+          대학 기준 설정
+        </Link>
+        에서 정하며, 다른 트랙은 미리보기입니다.
+      </TrackTabs>
 
       {draft !== null && (
         <SectionCard title="초안을 진행 중으로 올리기" className="mb-4">
@@ -172,7 +144,7 @@ export default function Page() {
             </Notice>
           )}
 
-          <ReportCards track={verdict.track} />
+          <ReportLink key={verdict.track} track={verdict.track} version={verdict} />
         </>
       )}
     </>
@@ -189,26 +161,6 @@ function VerdictBanner({ verdict }: { verdict: Verdict }) {
         {d.label}
       </Pill>
     </div>
-  );
-}
-
-function indicatorOf(verdict: Verdict, key: string): IndicatorSummary | undefined {
-  return verdict.indicators?.find((i) => i.indicator === key);
-}
-
-function itemOf(verdict: Verdict, key: string): VerdictItem | undefined {
-  return verdict.detail.items.find((i) => i.key === key);
-}
-
-function Judgment({ item, ind }: { item?: VerdictItem; ind?: IndicatorSummary }) {
-  if (!item) return <span className="text-slate-300">—</span>;
-  const look = item.state === "missing" ? judgmentLook(null, "missing_input") : judgmentLook(item.judgment, ind?.after?.status);
-  const afterOnly = item.judgment === "met" && item.before_judgment && item.before_judgment !== "met";
-  return (
-    <Pill tone={look.tone}>
-      {look.text}
-      {afterOnly ? " (소명 후)" : ""}
-    </Pill>
   );
 }
 
@@ -375,15 +327,6 @@ function IndicatorTable({
   );
 }
 
-function pct(v: string | null | undefined): string {
-  return v === null || v === undefined ? "—" : `${fmtRatio(v)}%`;
-}
-
-function video30Value(item?: VerdictItem): string {
-  if (!item || item.state === "missing") return "입력 없음";
-  return item.judgment === "not_poor" ? "규정 있음" : "규정 없음";
-}
-
 function Survey({
   verdict,
   missing,
@@ -442,6 +385,12 @@ function Video30Input({ preview, onSaved }: { preview: boolean; onSaved: () => v
   const [saving, setSaving] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
 
+  const loaded = config !== null;
+  React.useEffect(() => {
+    // from 보고서 생성: the card was not on the page yet when the browser looked for it
+    if (loaded && window.location.hash === "#video30") document.getElementById("video30")?.scrollIntoView();
+  }, [loaded]);
+
   React.useEffect(() => {
     if (!config) return;
     setExists(config.video30_rule_exists === null ? "" : config.video30_rule_exists ? "Y" : "N");
@@ -466,7 +415,7 @@ function Video30Input({ preview, onSaved }: { preview: boolean; onSaved: () => v
   }
 
   return (
-    <div id="video30" className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+    <div id="video30" className="mt-4 scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4">
       <div className="mb-3 text-[13px] font-bold text-slate-800">단순동영상 30% 규정 (핵심3 양식 B6:C6)</div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[180px_1fr]">
         <label className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500">
@@ -483,18 +432,20 @@ function Video30Input({ preview, onSaved }: { preview: boolean; onSaved: () => v
         </label>
         <label className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500">
           규정 내용
-          <input
+          <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
+            rows={3}
+            maxLength={2000}
             disabled={exists !== "Y"}
             placeholder={exists === "Y" ? "예: 학칙 제40조 (원격수업 학점 제한)" : "규정이 없으면 입력하지 않음"}
-            className="h-9 rounded-md border border-slate-200 bg-amber-lt px-2 text-[13px] font-medium text-slate-800 disabled:bg-slate-50"
+            className="rounded-md border border-slate-200 bg-amber-lt px-2 py-1.5 text-[13px] font-medium text-slate-800 disabled:bg-slate-50"
           />
         </label>
       </div>
       <div className="mt-2 text-[11px] font-medium leading-[1.6] text-slate-500">
         강제력 있는 규정만 인정하며 지침이나 가이드는 인정하지 않습니다. 학기 이수학점의 30% 이하, 재학 유학생의
-        90% 이상 준수가 필요합니다.
+        90% 이상 준수가 필요합니다. 규정 내용은 보고서의 제정(규정제출) 칸에 그대로 들어갑니다.
       </div>
       <div className="mt-3 flex items-center gap-3">
         <button

@@ -121,7 +121,7 @@ class TenantConfigUpdate(BaseModel):
     new_foreign_override_grad: int | None = None
     illegal_stay_count_official: int | None = None
     video30_rule_exists: bool | None = None
-    video30_rule_text: str | None = None
+    video30_rule_text: str | None = Field(default=None, max_length=2000)  # printed in a cell of the 보고서
 
 
 async def _capital_sidos(session: AsyncSession, tenant: Tenant) -> set[str]:
@@ -174,7 +174,7 @@ def _apply_v23(tenant: Tenant, body: TenantConfigUpdate, capital: set[str]) -> N
     if "video30_rule_exists" in sent:
         tenant.video30_rule_exists = body.video30_rule_exists
     if "video30_rule_text" in sent:
-        tenant.video30_rule_text = (body.video30_rule_text or "").strip() or None
+        tenant.video30_rule_text = (body.video30_rule_text or "").replace("\r\n", "\n").strip() or None
 
 
 def _plain(value):

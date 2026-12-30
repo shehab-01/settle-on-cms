@@ -23,7 +23,6 @@ from ieqas.rules.engine import COMPARATOR_TEXT, RuleNotFound, RuleSet
 from ieqas.rules.loader import TRACK_KO, load_seed_rules, seed_years
 
 TRACKS = ("monitoring", "survey")  # 신규인증 waits for its form
-INPUTS = {"survey": ("video30_rule",)}  # the cells the staff write themselves (WO-28)
 LANGUAGE = (Indicator.LANG_NEW, Indicator.LANG_ENROLLED)
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 ROSTER_NOTE = "(명단은 엑셀 비고란 '소명자' 참조)"
@@ -50,7 +49,7 @@ class ReportData:
     campus: str  # main | branch
     rules: RuleSet  # of the track
     outcomes: dict  # Calculation.outcomes
-    inputs: dict[str, str] = field(default_factory=dict)
+    inputs: dict[str, str] = field(default_factory=dict)  # the cells the staff write themselves (WO-28)
     draft: bool = False
     cover: bool = True  # 표지·목차 포함
 

@@ -567,7 +567,8 @@ class ReportFile(Base, YearScoped, CreatedAtMixin):
 
 
 class ReportInput(Base, YearScoped, TimestampMixin):
-    """A text the staff write into the report themselves, e.g. 제정(규정제출) (WO-28), per 평가연도 and track."""
+    """What the staff say about the files of a report, per 평가연도 and track: the ticks of 제출 파일 준비 (``ready.*``).
+    A ``video30_rule`` from before 2026-12-30 is no longer read: that text is ``tenants.video30_rule_text``."""
 
     __tablename__ = "report_inputs"
 

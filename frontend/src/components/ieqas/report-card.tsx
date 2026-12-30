@@ -2,8 +2,9 @@
 
 import * as React from "react";
 
-import { Pill } from "@/components/common/pill";
+import { Pill, type PillTone } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
+import { TenantLink as Link } from "@/components/common/tenant-link";
 import { TRACK_LABEL } from "@/components/ieqas/format";
 import { SubmissionCard } from "@/components/ieqas/submission-card";
 import { CheckRow, message, Tick } from "@/components/settings/year-check";
@@ -12,24 +13,20 @@ import {
   downloadReport,
   getReports,
   makeReport,
-  saveReportInputs,
   type ReportFile,
   type ReportState,
   type ReportTrack,
 } from "@/lib/api/reports";
 
 const SLOW_SECONDS = 5; // a report that took longer is offered as a link instead of being downloaded at once
-const INPUT_LIMIT = 2000;
 
 const primary = "rounded-md bg-blue px-3.5 py-1.5 text-[12px] font-bold text-white hover:brightness-110 disabled:opacity-50";
-const plain =
-  "rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:text-blue disabled:opacity-50";
 
 /** What goes to the 재단, for the track and the 평가연도 on the screen: 보고서 생성 (WO-21, 28, 29), 제출 파일 준비 and the
  * 이력 of the reports (WO-31). */
 export function ReportCards({ track }: { track: Track }) {
   return (
-    <div id="report" className="mt-4 flex scroll-mt-20 flex-col gap-4 pb-16">
+    <div className="flex flex-col gap-4">
       {track === "new" ? (
         <SectionCard title={makeTitle(track)} action={<Pill>준비 중</Pill>}>
           <p className="text-[12px] font-medium text-slate-500">신규 인증 보고서는 준비 중입니다.</p>
@@ -47,19 +44,14 @@ function Report({ track }: { track: ReportTrack }) {
   const [state, setState] = React.useState<ReportState | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [cover, setCover] = React.useState(true);
-  const [text, setText] = React.useState("");
-  const [busy, setBusy] = React.useState<"make" | "save" | null>(null);
+  const [busy, setBusy] = React.useState(false);
   const [seconds, setSeconds] = React.useState(0);
   const [made, setMade] = React.useState<ReportFile | null>(null);
-  const [saved, setSaved] = React.useState(false);
 
   const load = React.useCallback(
     () =>
       getReports(track)
-        .then((s) => {
-          setState(s);
-          setText(s.inputs.video30_rule ?? "");
-        })
+        .then(setState)
         .catch((e) => setError(message(e, "불러오지 못했습니다."))),
     [track],
   );
@@ -67,14 +59,8 @@ function Report({ track }: { track: ReportTrack }) {
     void load();
   }, [load]);
 
-  const loaded = state !== null;
   React.useEffect(() => {
-    // opened from the menu: the card was not on the page yet when the browser looked for it
-    if (loaded && window.location.hash === "#report") document.getElementById("report")?.scrollIntoView();
-  }, [loaded]);
-
-  React.useEffect(() => {
-    if (busy !== "make") return;
+    if (!busy) return;
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, [busy]);
@@ -87,45 +73,26 @@ function Report({ track }: { track: ReportTrack }) {
     );
   }
 
-  const typed = state.inputs.video30_rule;
-  const changed = typed !== undefined && text !== typed;
+  const rule = state.inputs.video30_rule;
 
-  async function saveText() {
-    const inputs = await saveReportInputs(track, { video30_rule: text });
-    setState((s) => s && { ...s, inputs });
-    setText(inputs.video30_rule ?? "");
-    setSaved(true);
-  }
-
-  async function run(what: "make" | "save", action: () => Promise<void>, fallback: string) {
-    setBusy(what);
-    setError(null);
-    try {
-      await action();
-    } catch (e) {
-      setError(message(e, fallback));
-      if (what === "make") await load(); // what blocks it may have changed since the page was opened
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const make = () => {
+  async function make() {
+    setBusy(true);
     setSeconds(0);
     setMade(null);
+    setError(null);
     const started = Date.now();
-    return run(
-      "make",
-      async () => {
-        if (changed && !state.closed) await saveText();
-        const file = await makeReport(track, cover);
-        setMade(file);
-        setState((s) => s && { ...s, files: [file, ...s.files] });
-        if (Date.now() - started < SLOW_SECONDS * 1000) await downloadReport(file);
-      },
-      "보고서를 만들지 못했습니다.",
-    );
-  };
+    try {
+      const file = await makeReport(track, cover);
+      setMade(file);
+      setState((s) => s && { ...s, files: [file, ...s.files] });
+      if (Date.now() - started < SLOW_SECONDS * 1000) await downloadReport(file);
+    } catch (e) {
+      setError(message(e, "보고서를 만들지 못했습니다."));
+      await load(); // what blocks it may have changed since the page was opened
+    } finally {
+      setBusy(false);
+    }
+  }
   const download = (f: ReportFile) => downloadReport(f).catch((e) => setError(message(e, "내려받지 못했습니다.")));
 
   return (
@@ -137,36 +104,16 @@ function Report({ track }: { track: ReportTrack }) {
           {!state.draft && !state.closed && " 마감한 뒤에 만든 파일만 제출용으로 표시됩니다."}
         </p>
 
-        {typed !== undefined && (
-          <div className="mt-3">
-            <label className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500">
-              단순동영상 30% 규정 · 제정(규정제출) 칸에 적을 내용
-              <textarea
-                value={text}
-                onChange={(e) => {
-                  setText(e.target.value);
-                  setSaved(false);
-                }}
-                rows={3}
-                maxLength={INPUT_LIMIT}
-                disabled={state.closed || busy !== null}
-                placeholder="비워 두면 보고서에도 빈칸으로 나옵니다"
-                className="rounded-md border border-slate-200 bg-amber-lt px-2 py-1.5 text-[13px] font-medium text-slate-800 disabled:bg-slate-50"
-              />
-            </label>
-            {!state.closed && (
-              <div className="mt-1.5 flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => run("save", saveText, "저장하지 못했습니다.")}
-                  disabled={!changed || busy !== null}
-                  className={plain}
-                >
-                  저장
-                </button>
-                {saved && !changed && <span className="text-[11.5px] font-semibold text-slate-600">저장했습니다.</span>}
-              </div>
-            )}
+        {rule !== undefined && (
+          <div className="mt-3 text-[11.5px] font-medium text-slate-500">
+            <div className="font-bold">단순동영상 30% 규정 · 제정(규정제출) 칸에 적을 내용</div>
+            <div className="my-1 whitespace-pre-wrap break-words rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-[13px] text-slate-800">
+              {rule || <span className="text-slate-400">입력한 내용이 없어 보고서에도 빈칸으로 나옵니다.</span>}
+            </div>
+            이 내용이 보고서에 그대로 들어갑니다.{" "}
+            <Link href="/dashboard/indicators?track=survey#video30" className="font-semibold text-blue hover:underline">
+              종합 판정에서 수정
+            </Link>
           </div>
         )}
 
@@ -182,15 +129,15 @@ function Report({ track }: { track: ReportTrack }) {
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <button type="button" onClick={make} disabled={busy !== null || state.blocks.length > 0} className={primary}>
+          <button type="button" onClick={make} disabled={busy || state.blocks.length > 0} className={primary}>
             보고서 생성
           </button>
-          <Tick checked={cover} disabled={busy !== null} onChange={setCover}>
+          <Tick checked={cover} disabled={busy} onChange={setCover}>
             표지·목차 포함
           </Tick>
           <span role="status" className="text-[11.5px] font-semibold text-slate-600">
-            {busy === "make" && `만드는 중… ${seconds}초`}
-            {made && busy !== "make" && (
+            {busy && `만드는 중… ${seconds}초`}
+            {made && !busy && (
               <>
                 만들었습니다.{" "}
                 <button type="button" onClick={() => download(made)} className="text-blue hover:underline">
@@ -201,7 +148,6 @@ function Report({ track }: { track: ReportTrack }) {
           </span>
         </div>
         {error && <p className="mt-2 text-[11.5px] font-semibold text-red">{error}</p>}
-
       </SectionCard>
 
       <SubmissionCard track={track} blocked={state.blocks.length > 0} report={state.files.find((f) => f.submission)} onDownload={download} />
@@ -211,7 +157,13 @@ function Report({ track }: { track: ReportTrack }) {
   );
 }
 
-const time = (s: string) => new Date(s).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
+export const reportTime = (f: ReportFile) =>
+  new Date(f.created_at).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
+
+export function reportKind(f: ReportFile): { text: string; tone: PillTone } {
+  if (f.draft) return { text: "초안", tone: "amber" };
+  return f.submission ? { text: "제출용", tone: "green" } : { text: "확인용", tone: "slate" };
+}
 
 /** 만든 보고서 이력, folded (WO-31): the latest one in a line. The 제출용 files are always shown, and come first. */
 function Files({ files, onDownload }: { files: ReportFile[]; onDownload: (f: ReportFile) => void }) {
@@ -234,7 +186,7 @@ function Files({ files, onDownload }: { files: ReportFile[]; onDownload: (f: Rep
       }
     >
       <p className="text-[12px] font-medium text-slate-600">
-        최신 {time(latest.created_at)} · {latest.draft ? "초안" : latest.submission ? "제출용" : "확인용"} · {latest.rule_year}년 기준
+        최신 {reportTime(latest)} · {reportKind(latest).text} · {latest.rule_year}년 기준
       </p>
       {shown.length > 0 && <FileTable files={shown} onDownload={onDownload} />}
     </SectionCard>
@@ -257,7 +209,7 @@ function FileTable({ files, onDownload }: { files: ReportFile[]; onDownload: (f:
         <tbody>
           {files.map((f) => (
             <tr key={f.id} className="[&>td]:border-b [&>td]:border-slate-100 [&>td]:px-2.5 [&>td]:py-1.5">
-              <td className="tabular-nums text-slate-500">{time(f.created_at)}</td>
+              <td className="tabular-nums text-slate-500">{reportTime(f)}</td>
               <td className="text-slate-600">{f.created_by ?? "—"}</td>
               <td>
                 <button type="button" onClick={() => onDownload(f)} className="font-semibold text-blue hover:underline">
@@ -266,7 +218,7 @@ function FileTable({ files, onDownload }: { files: ReportFile[]; onDownload: (f:
                 {!f.with_cover && <span className="ml-1.5 text-[11px] text-slate-400">표지·목차 없음</span>}
               </td>
               <td>
-                {f.draft ? <Pill tone="amber">초안</Pill> : f.submission ? <Pill tone="green">제출용</Pill> : <Pill>확인용</Pill>}
+                <Pill tone={reportKind(f).tone}>{reportKind(f).text}</Pill>
               </td>
               <td className="text-slate-500">{f.rule_year}년 기준</td>
             </tr>

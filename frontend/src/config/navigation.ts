@@ -83,9 +83,11 @@ export const primaryNav: PrimarySection[] = [
     items: [{ type: "group", id: "operations", label: "운영센터", basePath: "/dashboard/operations" }],
   },
   {
-    label: "정성지표",
-    badge: { text: "Phase 1-B", tone: "phase-b" },
-    items: [{ type: "locked", label: "정성지표 5종", badge: "잠김" }],
+    label: "보고서", // WO-33, 7-1
+    items: [
+      { type: "locked", label: "정성 실적 자료", badge: "준비 중" },
+      { type: "link", label: "보고서 생성", href: "/dashboard/report" },
+    ],
   },
   {
     label: "데이터관리",
@@ -93,7 +95,6 @@ export const primaryNav: PrimarySection[] = [
       { type: "link", label: "엑셀 업로드", href: "/dashboard/upload" },
       { type: "link", label: "보완 입력", href: "/dashboard/supplement" },
       { type: "link", label: "서식 검증", href: "/dashboard/form-check" },
-      { type: "link", label: "보고서 생성", href: "/dashboard/indicators#report" },
     ],
   },
   {

@@ -41,7 +41,7 @@ const SHEET3_GUIDE = [
 
 type Row = { name: string; optional?: boolean; state: React.ReactNode; action: React.ReactNode };
 
-/** 제출 파일 준비 (WO-31): the state of every file the 재단 takes; the values and judgments stay in the table above. */
+/** 제출 파일 준비 (WO-31): the state of every file the 재단 takes; the values and judgments stay on 종합 판정. */
 export function SubmissionCard({
   track,
   blocked,
@@ -211,7 +211,7 @@ export function SubmissionCard({
   return (
     <SectionCard title={`제출 파일 준비 · ${TRACK_LABEL[track]}`}>
       <p className="text-[12px] font-medium text-slate-500">
-        재단에 내는 파일의 준비 상태만 보여 줍니다. 지표 값과 판정은 위 표에서 봅니다.
+        재단에 내는 파일의 준비 상태만 보여 줍니다. 지표 값과 판정은 종합 판정에서 봅니다.
       </p>
       {!state && !error && <p className="mt-3 text-[12px] font-medium text-slate-400">불러오는 중…</p>}
       <ul className="mt-2 divide-y divide-slate-100">

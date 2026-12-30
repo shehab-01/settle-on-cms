@@ -40,7 +40,7 @@ export function CertWorkflow() {
     { label: "학생관리", sub: enrollment != null ? `${enrollment}명 등록` : "—", href: "/dashboard/students", state: "done" },
     { label: "비자관리", sub: "체류 모니터링", href: "/dashboard/visa", state: "done" },
     { label: "인증지표", sub: verdict ? trackProgress(verdict).short : "—", href: "/dashboard/indicators", state: "current" },
-    { label: "보고서 생성", sub: "만들기", href: "/dashboard/indicators#report", state: "pending" },
+    { label: "보고서 생성", sub: "만들기", href: "/dashboard/report", state: "pending" },
     { label: "교육부 제출", sub: "예정", href: "/dashboard/history", state: "pending" },
   ];
 

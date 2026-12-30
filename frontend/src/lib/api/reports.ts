@@ -4,10 +4,9 @@ import { saveBlob, type YearCheckItem } from "@/lib/api/tenant";
 /**
  * 정량지표 보고서 .hwpx (WO-21, 28, 29), for the 평가연도 on the screen; 모니터링 and 실태조사 only.
  *
- *   getReports       → GET  /ieqas/reports?track=…
- *   makeReport       → POST /ieqas/reports
- *   downloadReport   → GET  /ieqas/reports/{id}/file
- *   saveReportInputs → PUT  /ieqas/report-inputs/{track}
+ *   getReports     → GET  /ieqas/reports?track=…
+ *   makeReport     → POST /ieqas/reports
+ *   downloadReport → GET  /ieqas/reports/{id}/file
  */
 
 export type ReportTrack = "monitoring" | "survey";
@@ -31,7 +30,7 @@ export type ReportState = {
   closed: boolean;
   /** what has to be 0 before a report can be made; always empty for a 초안 */
   blocks: Omit<YearCheckItem, "level">[];
-  /** the cells the staff write themselves */
+  /** the texts of the report that are typed on another screen */
   inputs: { video30_rule?: string };
   files: ReportFile[];
 };
@@ -47,8 +46,4 @@ export async function makeReport(track: ReportTrack, withCover: boolean): Promis
 export async function downloadReport(f: ReportFile): Promise<void> {
   const res = await axiosInstance.get<Blob>(`/ieqas/reports/${f.id}/file`, { responseType: "blob" });
   saveBlob(res.data, f.file_name);
-}
-
-export async function saveReportInputs(track: ReportTrack, values: ReportState["inputs"]): Promise<ReportState["inputs"]> {
-  return (await axiosInstance.put<ReportState["inputs"]>(`/ieqas/report-inputs/${track}`, { values })).data;
 }

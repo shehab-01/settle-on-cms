@@ -1,9 +1,8 @@
 """정량지표 보고서 .hwpx (work order v1.1, WO-21~29), for the 평가연도 being worked on.
 
-GET  /ieqas/reports?track=…       — what blocks it, the typed texts, and the files made before
+GET  /ieqas/reports?track=…       — what blocks it, the texts typed elsewhere, and the files made before
 POST /ieqas/reports               — make one: {"track", "with_cover"} (409 while something blocks it)
 GET  /ieqas/reports/{id}/file     — download a file of the 이력 again
-PUT  /ieqas/report-inputs/{track} — the cells the staff write themselves: {"values": {"video30_rule": "…"}}
 
 모니터링 and 실태조사 only; 신규인증 waits for its form.
 """
@@ -34,10 +33,6 @@ router = APIRouter(prefix="/ieqas", tags=["reports"])
 class MakeReport(BaseModel):
     track: str
     with_cover: bool = True
-
-
-class ReportInputs(BaseModel):
-    values: dict[str, str]
 
 
 def _audit(user: User, action: str, tenant: Tenant, summary: str, after: dict) -> AuditLog:
@@ -79,16 +74,3 @@ async def download_report(report_id: uuid.UUID, session: AsyncSession = Depends(
         raise HTTPException(status_code=404, detail="보고서 파일을 찾을 수 없습니다")
     return Response(f.content, media_type=HWPX, headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.file_name)}"})
-
-
-@router.put("/report-inputs/{track}")
-async def put_report_inputs(track: str, body: ReportInputs, session: AsyncSession = Depends(get_db),
-                            tenant_id=Depends(get_current_tenant_id), user: User = Depends(require_active)) -> dict:
-    tenant = await session.get(Tenant, tenant_id)
-    try:
-        saved = await reports.save_inputs(session, tenant, track, body.values, user)
-    except ReportError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    session.add(_audit(user, "REPORT_INPUT", tenant, f"보고서 입력 칸 저장: {TRACK_KO[track]}", saved))
-    await session.commit()
-    return saved
