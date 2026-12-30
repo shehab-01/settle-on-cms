@@ -46,6 +46,16 @@ def test_cell_names_follow_the_form_order() -> None:
         f"n{i}" for i in range(1, 9)]
 
 
+@pytest.mark.parametrize(
+    ("grade", "met"),
+    [("4급", 1), ("4", 1), ("4.0", 1), ("4등급", 1), ("5급(195점)", 1), ("3급 (125점)", 0), ("2급(145점)", 0), ("156", 0),
+     ("120점", 0), ("7급", 0)],
+)
+def test_topik_grade_text_with_points(grade: str, met: int) -> None:
+    out = compute_lang_enrolled(roster(student("a")), [sc("a", "TOPIK", grade=grade)], [], ctx("monitoring", "univ4"))
+    assert out.before.numerator == met
+
+
 # ───────────── 신입 ─────────────
 
 

@@ -7,6 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from ieqas.core.terms import normalize_term
+from ieqas.core.topik import topik_grade
 from ieqas.domain import (
     CLAIM_CODES,
     GRADE_LETTERS,
@@ -240,7 +241,8 @@ _TESTS = (  # (pattern on the compact upper-case text, family); order matters (N
 
 
 def parse_test(value) -> tuple[str, str | None, Decimal | None] | None:
-    """'TOPIK 5급' → (TOPIK, '5급', None); 'TOEFL IBT 72' → (TOEFL_IBT, None, 72); 'CEFR B2' → (CEFR, 'B2', None)."""
+    """'TOPIK 5급' → (TOPIK, '5급', None); 'TOPIK 185' (points) has no 급;
+    'TOEFL IBT 72' → (TOEFL_IBT, None, 72); 'CEFR B2' → (CEFR, 'B2', None)."""
     s = text(value)
     if s is None:
         return None
@@ -252,8 +254,8 @@ def parse_test(value) -> tuple[str, str | None, Decimal | None] | None:
         raise ValueError(f"시험명을 알 수 없습니다: {s}")
     grade = score = None
     if family == TestFamily.TOPIK:
-        m = re.search(r"(\d)\s*급", s) or re.search(r"(\d)\s*$", s)
-        grade = f"{m.group(1)}급" if m else None
+        level = topik_grade(s)
+        grade = f"{level}급" if level else None
     elif family == TestFamily.CEFR:
         m = re.search(r"\b([ABC][12])\b", s.upper())
         grade = m.group(1) if m else None

@@ -20,6 +20,8 @@ from datetime import date
 from ieqas.calc.common import (
     NOTE_NO_EVIDENCE_SKIPPED,
     apply_rule,
+    came_back_after,
+    came_back_note,
     claims_summary,
     enrolled_on,
     evidence_rule,
@@ -161,6 +163,8 @@ def compute_law_edu(
                           missing_value(Indicator.LAW_EDU, Stage.AFTER, msg, threshold), [], [])
     members, leavers, basis, start, end = population(students, ctx)
     member_set = set(members)
+    allowed = levels(rules, "LAW_POPULATION")
+    came_back = [s.student_no for s in students.values() if s.program_level in allowed and came_back_after(s, basis)]
     min_minutes = rules.get("LAW_EDU_MIN_MINUTES")
     min_sessions = rules.find("LAW_EDU_MIN_SESSIONS")
     rate_rule = rules.get("LAW_EDU")
@@ -261,6 +265,8 @@ def compute_law_edu(
                 value.judgment = Judgment.NOT_MET
         if outside:
             value.warnings.append(f"기준일 재학생이 아닌 이수자 {len(outside)}명은 산입하지 않았습니다")
+        if came_back:
+            value.warnings.append(came_back_note(came_back, f"기준일({basis.isoformat()})", "모수에서 뺐습니다"))
         if unknown_programs:
             value.warnings.append(f"운영현황(양식 9)에 없는 프로그램ID: {', '.join(sorted(unknown_programs))}")
         return value

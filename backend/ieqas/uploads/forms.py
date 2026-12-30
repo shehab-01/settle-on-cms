@@ -14,6 +14,7 @@ from pathlib import Path
 
 import yaml
 
+from ieqas.core.topik import topik_grade
 from ieqas.domain import CLAIM_CODES, EnrollmentStatus, TestFamily
 from ieqas.uploads import values as V
 
@@ -103,8 +104,11 @@ def _language_checks(row: dict) -> list[str]:
         family, grade, score = test
         if family not in (TestFamily.NONE, TestFamily.TOEFL_IBT) and row.get("test_date") is None:
             errors.append("성적취득일자가 필요합니다")
-        if family in (TestFamily.TOPIK, TestFamily.CEFR) and grade is None and row.get("grade") is None:
-            errors.append("등급(예: TOPIK 4급, CEFR B2)이 필요합니다")
+        written = grade or row.get("grade")
+        if family in (TestFamily.TOPIK, TestFamily.CEFR) and written is None:
+            errors.append("등급(예: TOPIK 4급, CEFR B2)이 필요합니다. 점수만으로는 등급을 정하지 않습니다")
+        elif family == TestFamily.TOPIK and topik_grade(written) is None:
+            errors.append(f"TOPIK 등급(1~6급)을 읽을 수 없습니다: {written} (예: 4급)")
         if family not in (TestFamily.TOPIK, TestFamily.CEFR, TestFamily.NONE, TestFamily.KIIP, TestFamily.SEJONG) \
                 and score is None and row.get("score") is None:
             errors.append("점수가 필요합니다")

@@ -157,3 +157,13 @@ def test_law_missing_uploads_wait_for_input() -> None:
     assert (no_roster.after.status, no_roster.after.judgment) == ("missing_input", None)
     no_forms = compute_law_edu(roster(student("a")), [], [], ctx("monitoring"))
     assert no_forms.before.warnings == ["법령교육 운영현황(양식 9)·이수 명단(양식 7) 업로드 필요"]
+
+
+def test_law_warns_about_students_read_as_on_leave_by_a_later_return() -> None:
+    out = compute_law_edu(_students(), [P_OK], [att(1, "a", "P1")],
+                          ctx("monitoring", "univ4", law_basis_option="option1"))
+    found = [w for w in out.after.warnings if "복학일" in w]
+    assert len(found) == 1 and "재학생 1명" in found[0] and "2025-04-01" in found[0] and found[0].endswith("학번 back")
+    out = compute_law_edu(_students(), [P_OK], [att(1, "a", "P1")],
+                          ctx("monitoring", "univ4", law_basis_option="option2"))
+    assert not [w for w in out.after.warnings if "복학일" in w]  # back by 2026-04-01

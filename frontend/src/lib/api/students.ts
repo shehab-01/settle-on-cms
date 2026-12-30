@@ -49,8 +49,9 @@ export type StudentBasic = {
   department: string | null;
   major: string | null;
   grade_year: number | null;
-  degree_program: string | null; // UNDERGRAD | MASTERS | DOCTORAL
-  academic_status: string; // ENROLLED | LEAVE | GRADUATED | EXPELLED
+  degree_program: string | null; // a key of DEGREE_LABELS
+  academic_status: string; // a key of STATUS_LABELS
+  status_changed_on: string | null; // 학적변동일, yyyy-mm-dd
   admission_ym: string | null;
   visa_type: string | null;
   advisor_professor: string | null;
@@ -94,15 +95,18 @@ export async function getStudentDetail(id: string): Promise<StudentDetail> {
   return axiosInstance.get<StudentDetail>(`/students/${id}/detail`).then((r) => r.data);
 }
 
-export async function createStudent(body: StudentBasic): Promise<StudentBasic> {
-  return axiosInstance.post<StudentBasic>("/students", body).then((r) => r.data);
+/** recalc: "ok", or why the indicators could not be recalculated */
+export type StudentSaved = StudentBasic & { recalc: string };
+
+export async function createStudent(body: StudentBasic): Promise<StudentSaved> {
+  return axiosInstance.post<StudentSaved>("/students", body).then((r) => r.data);
 }
 
 export async function updateStudent(
   id: string,
   body: Partial<Omit<StudentBasic, "id">>,
-): Promise<StudentBasic> {
-  return axiosInstance.patch<StudentBasic>(`/students/${id}`, body).then((r) => r.data);
+): Promise<StudentSaved> {
+  return axiosInstance.patch<StudentSaved>(`/students/${id}`, body).then((r) => r.data);
 }
 
 /** P2 — upsert one student's single record for a domain (recalcs the indicator). */
@@ -126,8 +130,9 @@ export async function deleteStudentRecord(
 }
 
 export const DEGREE_LABELS: Record<string, string> = {
-  UNDERGRAD: "학부", MASTERS: "석사", DOCTORAL: "박사",
+  UNDERGRAD: "학부", ASSOCIATE: "전문학사", MASTERS: "석사", DOCTORAL: "박사", INTEGRATED: "석박사통합",
+  PRO_TECH_MASTER: "전문기술석사",
 };
 export const STATUS_LABELS: Record<string, string> = {
-  ENROLLED: "재학", LEAVE: "휴학", GRADUATED: "졸업", EXPELLED: "제적",
+  ENROLLED: "재학", LEAVE: "휴학", WITHDRAWN: "자퇴", EXPELLED: "제적", GRADUATED: "졸업", COMPLETED: "수료",
 };

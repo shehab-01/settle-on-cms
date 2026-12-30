@@ -37,8 +37,8 @@ const TEXT_FIELDS: [keyof StudentBasic, string][] = [
   ["phone", "연락처"],
 ];
 
-const DEGREES = ["UNDERGRAD", "MASTERS", "DOCTORAL"];
-const STATUSES = ["ENROLLED", "LEAVE", "GRADUATED", "EXPELLED"];
+const DEGREES = Object.keys(DEGREE_LABELS);
+const STATUSES = Object.keys(STATUS_LABELS);
 
 type Props = {
   mode: "create" | "edit";
@@ -59,6 +59,7 @@ export function StudentBasicForm({ mode, initial, onSubmit, onDone }: Props) {
     grade_year: initial?.grade_year != null ? String(initial.grade_year) : "",
     degree_program: initial?.degree_program ?? "",
     academic_status: initial?.academic_status ?? "ENROLLED",
+    status_changed_on: initial?.status_changed_on ?? "",
     admission_ym: initial?.admission_ym ?? "",
     visa_type: initial?.visa_type ?? "",
     advisor_professor: initial?.advisor_professor ?? "",
@@ -84,6 +85,7 @@ export function StudentBasicForm({ mode, initial, onSubmit, onDone }: Props) {
       grade_year: f.grade_year.trim() ? Number(f.grade_year) : null,
       degree_program: f.degree_program || null,
       academic_status: f.academic_status || "ENROLLED",
+      status_changed_on: f.status_changed_on || null,
       admission_ym: s(f.admission_ym),
       visa_type: s(f.visa_type),
       advisor_professor: s(f.advisor_professor),
@@ -95,9 +97,14 @@ export function StudentBasicForm({ mode, initial, onSubmit, onDone }: Props) {
     return mode === "create" ? { id: f.id.trim(), ...base } : base;
   }
 
+  const statusChanged = f.academic_status !== (initial?.academic_status ?? "ENROLLED")
+    || f.status_changed_on !== (initial?.status_changed_on ?? "");
+
   async function submit() {
     if (mode === "create" && !f.id.trim()) return setError("학번은 필수입니다.");
     if (!f.name.trim()) return setError("성명은 필수입니다.");
+    if (f.academic_status !== "ENROLLED" && !f.status_changed_on && (mode === "create" || statusChanged))
+      return setError("재학이 아닌 학생은 학적변동일이 필요합니다.");
     setSaving(true);
     setError(null);
     try {
@@ -159,6 +166,13 @@ export function StudentBasicForm({ mode, initial, onSubmit, onDone }: Props) {
               ))}
             </SelectContent>
           </Select>
+        </Field>
+        <Field label={f.academic_status === "ENROLLED" ? "학적변동일 (복학한 학생만)" : "학적변동일 (필수)"}>
+          <Input
+            type="date"
+            value={f.status_changed_on}
+            onChange={(e) => set("status_changed_on", e.target.value)}
+          />
         </Field>
         <div className="col-span-2 sm:col-span-3">
           <Field label="비고">

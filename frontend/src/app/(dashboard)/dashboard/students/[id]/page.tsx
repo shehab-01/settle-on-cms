@@ -201,7 +201,8 @@ export default function Page() {
     ["국적코드", b.nationality_code || "-"], ["학과", b.department || "-"], ["전공", b.major || "-"],
     ["학년", b.grade_year ?? "-"],
     ["학위과정", b.degree_program ? DEGREE_LABELS[b.degree_program] ?? b.degree_program : "-"],
-    ["학적상태", STATUS_LABELS[b.academic_status] ?? b.academic_status], ["입학", b.admission_ym || "-"],
+    ["학적상태", STATUS_LABELS[b.academic_status] ?? b.academic_status],
+    ["학적변동일", b.status_changed_on || "-"], ["입학", b.admission_ym || "-"],
     ["비자유형", b.visa_type || "-"], ["지도교수", b.advisor_professor || "-"], ["담당자", b.staff_manager || "-"],
     ["이메일", b.email || "-"], ["연락처", b.phone || "-"], ["비고", b.note || "-"],
   ];
@@ -276,7 +277,10 @@ export default function Page() {
               </DialogTrigger>
               <DialogContent className="sm:max-w-2xl">
                 <StudentBasicForm mode="edit" initial={b}
-                  onSubmit={(patch) => updateStudent(b.id, patch)}
+                  onSubmit={async (patch) => {
+                    const { recalc } = await updateStudent(b.id, patch);
+                    setMsg(recalc === "ok" ? "저장됨 · 재계산 완료" : `저장됨 · 재계산 보류: ${recalc}`);
+                  }}
                   onDone={() => { setEditOpen(false); load(); }} />
               </DialogContent>
             </Dialog>

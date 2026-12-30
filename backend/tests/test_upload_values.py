@@ -23,6 +23,28 @@ def test_parse_test(raw: str, expected: tuple) -> None:
     assert V.parse_test(raw) == expected
 
 
+@pytest.mark.parametrize(
+    ("raw", "grade"),
+    [("TOPIK 4", "4급"), ("TOPIK II 4급", "4급"), ("TOPIK 3급(125점)", "3급"), ("TOPIK 4등급", "4급"),
+     ("TOPIK 185", None), ("TOPIK II 124", None), ("TOPIK 150", None), ("TOPIK 5점", None), ("TOPIK 7급", None),
+     ("TOPIK 9", None), ("TOPIK", None)],
+)
+def test_topik_points_are_not_a_grade(raw: str, grade: str | None) -> None:
+    assert V.parse_test(raw) == ("TOPIK", grade, None)
+
+
+@pytest.mark.parametrize(
+    ("test", "grade", "problem"),
+    [("TOPIK 4급", "", None), ("TOPIK", "4급", None), ("TOPIK 185", "4급", None), ("TOPIK", "2급(145점)", None),
+     ("TOPIK 185", "", "등급(예: TOPIK 4급"), ("TOPIK", "156", "읽을 수 없습니다: 156"), ("TOPIK", "합격", "읽을 수 없습니다"),
+     ("CEFR", "B2", None)],
+)
+def test_form2_refuses_a_topik_row_without_a_clear_grade(test: str, grade: str, problem: str | None) -> None:
+    csv = f"학번,구분,언어능력시험,등급,성적취득일자\nD1,신입,{test},{grade},2025-11-16\n".encode()
+    errors = parse_upload(csv, "a.csv", FORMS["2"], row_limit=100).rows[0].errors
+    assert (problem in errors[0]) if problem else not errors
+
+
 def test_parse_test_unknown() -> None:
     with pytest.raises(ValueError, match="시험명을 알 수 없습니다"):
         V.parse_test("JLPT N2")

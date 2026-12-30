@@ -103,3 +103,13 @@ def test_u18_paid_amount_without_billed_amount_says_what_is_missing() -> None:
                              paid_amount=3_500_000)
     rows = classify([record], student("a"))
     assert not rows[1].included_after and rows[1].reasons == ["고지액 누락 (납부액만 있음: 고지액 필요)"]
+
+
+def test_a_payment_left_out_by_a_later_return_is_warned_about() -> None:
+    back = student("a", enrollment_status="재학", status_changed_on=date(2026, 3, 2))
+    out = compute_tuition([rec(1, "a"), rec(2, "b")], roster(back, student("b")), DOMESTIC, ctx())
+    assert [r.included_before for r in out.rows] == [False, True]
+    found = [w for w in out.after.warnings if "복학일" in w]
+    assert len(found) == 1 and "재학생 1명" in found[0] and found[0].endswith("학번 a")
+    out = compute_tuition([rec(2, "b")], roster(back, student("b")), DOMESTIC, ctx())
+    assert not [w for w in out.after.warnings if "복학일" in w]  # no payment of that semester was left out

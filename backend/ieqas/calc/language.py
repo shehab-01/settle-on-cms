@@ -17,7 +17,6 @@ floor(cap% × (⑨+⑩)) students in student-number order (user decision 1). 재
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -37,6 +36,7 @@ from ieqas.calc.formulas import lang_ratio
 from ieqas.calc.types import CalcContext, IndicatorValue, StudentIn
 from ieqas.core.decimal_utils import floor_int, format_decimal, to_decimal
 from ieqas.core.terms import months_before, normalize_term, term_start
+from ieqas.core.topik import topik_grade
 from ieqas.domain import (
     CEFR_ORDER,
     ENGLISH_TEST_LABELS,
@@ -69,7 +69,6 @@ CLAIM_COMPLETION_OUT = "completion_out"  # 자체평가: 어학연수 수료일�
 CLAIM_NO_EVIDENCE = "no_evidence"  # 증빙이 없으면 반영하지 않는 설정에서 증빙 없음
 CHECK_MET, CHECK_NOT_MET, CHECK_UNKNOWN = "met", "not_met", "unknown"
 SCALE_MISMATCH = "점수 체계 확인 필요"
-_DIGITS = re.compile(r"\d+")
 
 
 @dataclass(frozen=True)
@@ -193,8 +192,7 @@ def topik_level(score: LanguageScoreIn, rules: RuleSet) -> int | None:
     """The 급 of a TOPIK record: from the grade, else from the score (a small number is a 급, a larger one is
     TOPIK II points converted with the official cut scores)."""
     if score.grade:
-        found = _DIGITS.findall(score.grade)
-        return int(found[-1]) if found else None
+        return topik_grade(score.grade)
     if score.score is None:
         return None
     cuts = topik_cut_scores(rules)
@@ -314,6 +312,8 @@ class _Scorer:
                 level = topik_level(sc, self.ctx.rules)
                 if level is not None and topik_rule.holds(level):
                     best.setdefault(TOPIK, sc)
+                elif level is None:
+                    row.notes.append(f"{_label(sc)}: TOPIK 등급(1~6급)을 읽을 수 없어 인정하지 않음")
                 else:
                     row.notes.append(f"{_label(sc)}: {topik_rule.threshold_text} 미달")
             elif sc.test_family in ENGLISH_TESTS:

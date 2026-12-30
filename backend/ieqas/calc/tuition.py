@@ -29,6 +29,8 @@ from ieqas.calc.common import (
     NOTE_NEEDS_EVIDENCE,
     NOTE_NO_EVIDENCE_SKIPPED,
     apply_rule,
+    came_back_after,
+    came_back_note,
     claims_summary,
     evidence_rule,
     levels,
@@ -279,6 +281,14 @@ def _returned_on(student: StudentIn | None):
     return None
 
 
+def _came_back(rows: list[TuitionRow], students: dict[str, StudentIn], ctx: CalcContext) -> set[str]:
+    """Students whose payment is left out as 휴학 only by reading their 학적변동일 as the 복학일."""
+    population, semesters = levels(ctx.rules, "TUITION_POPULATION"), ctx.rules.items("TUITION_SEMESTERS")
+    return {r.student_no for r in rows if not r.included_before and r.semester in semesters
+            and (s := students.get(r.student_no)) is not None and s.program_level in population
+            and came_back_after(s, term_end(r.semester))}
+
+
 def missing_items(rows: list[TuitionRow], domestic: list[DomesticIn], ctx: CalcContext) -> list[gaps_mod.MissingItem]:
     """미입력 of the tuition indicator: row items, the students' form (1) items, and form (10) semesters."""
     items: dict[tuple, gaps_mod.MissingItem] = {}
@@ -355,6 +365,9 @@ def compute_tuition(
     if status_override is None:
         for v in (before, after):
             gaps_mod.mark_missing(v, missing_items(rows, domestic, ctx))
+        if came_back := _came_back(rows, students, ctx):
+            for v in (before, after):
+                v.warnings.append(came_back_note(came_back, "해당 학기", "그 학기 등록금을 집계에서 뺐습니다"))
     claimed = {r.student_no: r for r in records if r.is_claim}
     counted = {row.student_no for row in rows if row.is_claim and row.included_after}
     after.detail["claims"] = claims_summary(len(claimed), len(counted),

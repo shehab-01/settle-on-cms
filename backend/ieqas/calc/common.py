@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from ieqas.calc.types import IndicatorValue, StudentIn
 from ieqas.core.terms import term_start
+from ieqas.core.texts import quoted
 from ieqas.domain import EnrollmentStatus, Judgment, ResultStatus
 from ieqas.rules.engine import Rule, RuleSet
 
@@ -63,6 +64,17 @@ def status_on(student: StudentIn, day: date) -> str | None:
     if changed is not None and changed > day:
         return EnrollmentStatus.ENROLLED
     return status
+
+
+def came_back_after(student: StudentIn, day: date) -> bool:
+    """Read as on leave on ``day`` only because a student now 재학 has a later 학적변동일. Only the latest change is
+    kept, so the student may have been 재학 that day and left after it."""
+    return student.enrollment_status == EnrollmentStatus.ENROLLED and status_on(student, day) == EnrollmentStatus.LEAVE
+
+
+def came_back_note(student_nos, when: str, effect: str) -> str:
+    return (f"재학생 {len(student_nos)}명은 학적변동일(복학일)이 {when} 뒤여서 그때 휴학으로 보고 {effect}. "
+            f"그때 재학이었다면 학적변동일을 확인하세요: 학번 {quoted(student_nos)}")
 
 
 def enrolled_on(student: StudentIn, day: date) -> bool:

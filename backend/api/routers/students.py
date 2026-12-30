@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import tenant_eval_year
 from api.deps import get_current_tenant_id, require_active
+from api.services import ieqas_vocab as vocab
+from api.services.ieqas_recalc import recalculate_quietly
 from api.services.ieqas_undo import revive_claims
 from api.services.risk import compute_risk_map
 from api.services.rule_engine import resolve_threshold
@@ -387,8 +389,8 @@ async def get_student_profile(
 
 # --- Student detail page + single-student CRUD (P1) ------------------------- #
 
-DEGREES = {"UNDERGRAD", "MASTERS", "DOCTORAL"}
-STATUSES = {"ENROLLED", "LEAVE", "GRADUATED", "EXPELLED"}
+DEGREES = set(vocab.DEGREE_PROGRAM)
+STATUSES = set(vocab.ACADEMIC_STATUS)
 
 
 class StudentBasic(BaseModel):
@@ -402,6 +404,7 @@ class StudentBasic(BaseModel):
     grade_year: int | None = None
     degree_program: str | None = None
     academic_status: str = "ENROLLED"
+    status_changed_on: date | None = None  # 학적변동일
     admission_ym: str | None = None
     visa_type: str | None = None
     advisor_professor: str | None = None
@@ -411,12 +414,16 @@ class StudentBasic(BaseModel):
     note: str | None = None
 
 
+class StudentSaved(StudentBasic):
+    recalc: str  # "ok", or why the indicators could not be recalculated
+
+
 def _basic(s: Student) -> StudentBasic:
     return StudentBasic(
         id=s.student_no, name=s.name, name_en=s.name_en, nationality=s.nationality,
         nationality_code=s.nationality_code, department=s.department, major=s.major,
         grade_year=s.grade_year, degree_program=s.degree_program,
-        academic_status=s.academic_status, admission_ym=s.admission_ym,
+        academic_status=s.academic_status, status_changed_on=s.status_changed_on, admission_ym=s.admission_ym,
         visa_type=s.visa_type, advisor_professor=s.advisor_professor,
         staff_manager=s.staff_manager, email=s.email, phone=s.phone, note=s.note,
     )
@@ -523,6 +530,7 @@ class StudentUpdate(BaseModel):
     grade_year: int | None = None
     degree_program: str | None = None
     academic_status: str | None = None
+    status_changed_on: date | None = None
     admission_ym: str | None = None
     visa_type: str | None = None
     advisor_professor: str | None = None
@@ -539,17 +547,30 @@ def _validate_enums(degree_program, academic_status):
         raise HTTPException(status_code=422, detail=f"invalid academic_status (allowed: {', '.join(sorted(STATUSES))})")
 
 
-@router.post("", response_model=StudentBasic, status_code=201)
+def _check_status_date(academic_status: str, status_changed_on: date | None) -> None:
+    """The same rule as form (1)."""
+    if academic_status != "ENROLLED" and status_changed_on is None:
+        raise HTTPException(status_code=422, detail="재학이 아닌 학생은 학적변동일이 필요합니다")
+
+
+async def _saved(session: AsyncSession, tenant_id, s: Student) -> StudentSaved:
+    basic = _basic(s)
+    result = await recalculate_quietly(session, tenant_id)  # failures are logged, never raised
+    return StudentSaved(**basic.model_dump(), recalc="ok" if result["ok"] else result["error"])
+
+
+@router.post("", response_model=StudentSaved, status_code=201)
 async def create_student(
     body: StudentBasic,
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
     user: User = Depends(require_active),
-) -> StudentBasic:
+) -> StudentSaved:
     sno = body.id.strip()
     if not sno:
         raise HTTPException(status_code=422, detail="학번(student_no)은 필수입니다.")
     _validate_enums(body.degree_program, body.academic_status)
+    _check_status_date(body.academic_status or "ENROLLED", body.status_changed_on)
     exists = await session.scalar(
         select(Student.id).where(Student.tenant_id == tenant_id, Student.student_no == sno)
     )
@@ -561,7 +582,7 @@ async def create_student(
         nationality=body.nationality, nationality_code=body.nationality_code,
         department=body.department, major=body.major, grade_year=body.grade_year,
         degree_program=body.degree_program, academic_status=body.academic_status or "ENROLLED",
-        admission_ym=body.admission_ym, visa_type=body.visa_type,
+        status_changed_on=body.status_changed_on, admission_ym=body.admission_ym, visa_type=body.visa_type,
         advisor_professor=body.advisor_professor, staff_manager=body.staff_manager,
         email=body.email, phone=body.phone, note=body.note,
     )
@@ -572,28 +593,31 @@ async def create_student(
         tenant_id=tenant_id, actor_user_id=user.id, action="STUDENT_CREATE",
         target_type="students", target_id=sno, meta={"student_no": sno, "name": s.name},
     ))
-    return _basic(s)
+    return await _saved(session, tenant_id, s)
 
 
-@router.patch("/{student_no}", response_model=StudentBasic)
+@router.patch("/{student_no}", response_model=StudentSaved)
 async def update_student(
     student_no: str,
     body: StudentUpdate,
     session: AsyncSession = Depends(get_db),
     tenant_id=Depends(get_current_tenant_id),
     user: User = Depends(require_active),
-) -> StudentBasic:
+) -> StudentSaved:
     s = await session.scalar(
         select(Student).where(Student.tenant_id == tenant_id, Student.student_no == student_no)
     )
     if s is None:
         raise HTTPException(status_code=404, detail=f"student {student_no} not found")
     _validate_enums(body.degree_program, body.academic_status)
+    old = (s.academic_status, s.status_changed_on)
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(s, field, value)
+    if (s.academic_status, s.status_changed_on) != old:  # a date that was already blank does not stop other edits
+        _check_status_date(s.academic_status, s.status_changed_on)
     await session.flush()
     session.add(AuditLog(
         tenant_id=tenant_id, actor_user_id=user.id, action="STUDENT_UPDATE",
         target_type="students", target_id=student_no, meta={"student_no": student_no, "name": s.name},
     ))
-    return _basic(s)
+    return await _saved(session, tenant_id, s)
