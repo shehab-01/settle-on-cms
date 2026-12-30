@@ -16,8 +16,9 @@ from openpyxl import load_workbook
 from sqlalchemy import delete, select, update
 
 from api.services import closing, ieqas_recalc
+from ieqas.reports import best_practice
 from ieqas.reports.appendix import claimants, lists_of, numbered
-from models import AuditLog, ClaimEvidenceFile, ExemptionRecord, LawEducationCompletion, TuitionRecord
+from models import AuditLog, ClaimEvidenceFile, ExemptionRecord, LawEducationCompletion, Student, TuitionRecord
 from tests.test_ieqas_recalc_db import make_school
 from tests.test_year_closing_db import closable
 from tests.test_year_view_db import client_of, full_school
@@ -134,6 +135,45 @@ def test_the_ticks_are_kept_by_track_and_work_after_the_closing(run_db) -> None:
             assert (await client.put("/ieqas/submission/survey/checks", json={"checks": {"x": True}})).status_code == 422
             inputs = (await client.get("/ieqas/reports", params={"track": "survey"})).json()["inputs"]
             assert not any(k.startswith("ready.") for k in inputs)  # not a text of the report
+    run_db(body)
+
+
+def test_the_cover_and_the_values_for_the_best_practice(run_db) -> None:
+    async def body(session):
+        tenant, seen = await closable(session)
+        tenant.name, tenant.campus = "=한국대학교", "branch"
+        async with client_of(session, tenant) as client:
+            async def values() -> list[list]:
+                r = await client.get("/ieqas/submission/monitoring/best-practice/values")
+                assert r.status_code == 200, r.text
+                assert unquote(r.headers["content-disposition"].split("''")[1]) == names["values"]
+                return [list(row) for row in load_workbook(BytesIO(r.content)).active.iter_rows(values_only=True)]
+            names = (await state(client))["best_practice"]
+            assert names == {"cover": "한국대학교_2026_우수사례_표지.hwpx", "values": "한국대학교_2026_우수사례_근거자료.xlsx"}
+            r = await client.get("/ieqas/submission/monitoring/best-practice/cover", params={"name_open": False})
+            assert r.status_code == 200 and unquote(r.headers["content-disposition"].split("''")[1]) == names["cover"]
+            page = zipfile.ZipFile(BytesIO(r.content)).read("Contents/section0.xml").decode()
+            assert all(t in page for t in ("=한국대학교", ">분교<", "비공개(×)", ">2026<"))
+            assert (await client.get("/ieqas/submission/monitoring/best-practice/cover")).status_code == 422  # not assumed
+            for file in ("cover?name_open=true", "values"):
+                assert (await client.get(f"/ieqas/submission/x/best-practice/{file}")).status_code == 422
+
+            rows = await values()
+            assert rows[0][0] == "2026년 우수사례 보고서 근거 자료 · =한국대학교 (모니터링)"
+            assert "2025.9.1.~2026.8.31." in rows[1][0] and rows[3][0].startswith("마감 전")
+            shown = {r[1]: r for r in rows[6:]}
+            calc = await ieqas_recalc.compute(session, tenant, "monitoring")
+            for key, name in best_practice.NAMES.items():
+                after = calc.outcomes[key].after
+                assert shown[name][6] == f"{after.ratio:.2f}" and shown[name][7] == after.threshold
+            students = (await session.execute(select(Student.student_no, Student.name).where(Student.tenant_id == tenant.id))).all()
+            text = "\n".join(str(c) for r in rows for c in r if c)
+            assert students and not [s for s in students if s.student_no in text or s.name in text]
+
+            assert (await client.post("/tenant/years/2026/close", json={"acknowledged": seen})).status_code == 200
+            assert (await values())[3][0] == "마감한 값입니다."
+            r = await client.put("/ieqas/submission/monitoring/checks", json={"checks": {"best_practice": True}})
+            assert r.json()["best_practice"] and not (await state(client, "new"))["checks"]["best_practice"]
     run_db(body)
 
 

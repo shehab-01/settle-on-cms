@@ -233,6 +233,8 @@ class Report:
         group, _, rest = name.partition(".")
         if group == "input":
             return (self.data.inputs.get(rest) or "").strip()
+        if group == "mark":  # 학교실명 공개여부 of the 우수사례 표지: the one that is not chosen keeps the form's blank
+            return self.data.inputs.get(name, "   ")
         if group == "claims":
             if rest == "language":  # one place for the two tables of 언어능력
                 found = [(k, claim_sentence(k, self.data.outcomes.get(k))) for k in LANGUAGE]

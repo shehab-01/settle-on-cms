@@ -1,9 +1,9 @@
 """제출 파일 준비 (WO-31): the state of the files the 재단 takes besides the report, and the ones SettleOn can give.
 
 별첨1 is the 재단's own 02 workbook, as it is or with SettleOn's values (``form_xlsx.py``). 별첨3 is a zip of the 소명 증빙 with its 목차; its files carry the 연번 of the
-workbook's 명단 (``ieqas/reports/appendix.py``). 별첨2 and 우수사례 are the staff's work: only "준비했음" is kept, in
+workbook's 명단 (``ieqas/reports/appendix.py``). 별첨2 and 우수사례 are the staff's work: only "준비했음" and "제출함" are kept, in
 ``report_inputs`` beside the texts of the report, per 평가연도 and track. The 별첨2 of the 신규인증 is a zip of the files of
-정성 실적 자료 (``qualitative.proof_zip``).
+정성 실적 자료 (``qualitative.proof_zip``). For the 우수사례 SettleOn makes the 표지 and a table of the values.
 """
 
 from __future__ import annotations
@@ -11,30 +11,33 @@ from __future__ import annotations
 import io
 import tempfile
 import zipfile
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from typing import IO
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.worksheet.properties import PageSetupProperties
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from api.services import form_xlsx, qualitative, years
+from api.services import form_xlsx, qualitative, report_hwpx, years
 from api.services.ieqas_recalc import context_for, load_data, load_ruleset
 from api.services.report_hwpx import UNWRITABLE
-from api.services.reports import ReportError, check_track, ensure_settled
+from api.services.reports import ReportError, check_track, closing_of, ensure_settled
 from ieqas.calc.verdict import LABELS
 from ieqas.forms import original_name, template_path
 from ieqas.pipeline import Calculation, calculate
 from ieqas.reports.appendix import FOLDERS, Entry, claimants, lists_of, missing_evidence, numbered
-from ieqas.reports.content import ReportData, file_name
+from ieqas.reports import best_practice
+from ieqas.reports.content import Report, ReportData, file_name, settings
 from ieqas.reports.filled_form import FilledForm, filled_form
 from ieqas.rules.loader import TRACK_KO
 from models import ClaimEvidenceFile, ExemptionRecord, ReportInput, Tenant, User
 
-CHECKS = {"evidence": "ready.evidence", "best_practice": "ready.best_practice"}  # 별첨2, 우수사례
+CHECKS = {"evidence": "ready.evidence", "best_practice": "submitted.best_practice"}  # 별첨2 준비했음, 우수사례 제출함
+VALUE_WIDTHS = (8, 30, 34, 40, 12, 40, 12, 22, 36)  # of best_practice.COLUMNS
 INDEX_NAME = "00_증빙목차.xlsx"
 INDEX_COLUMNS = (("연번", 8), ("지표", 20), ("학번", 16), ("소명 사유", 50), ("파일명", 60))
 
@@ -85,9 +88,14 @@ def form_of(tenant: Tenant, track: str) -> tuple[str, bytes] | None:
     return (name, template_path(track, tenant.eval_year).read_bytes()) if name else None
 
 
+def _about(session: AsyncSession, tenant: Tenant, track: str, rules=None, inputs: dict | None = None) -> ReportData:
+    """The school and the year, without values."""
+    return ReportData(track=track, year=tenant.eval_year, school=tenant.name, campus=tenant.campus,
+                      rules=rules, outcomes={}, inputs=inputs or {}, draft=years.on_draft(session))
+
+
 def _name(session: AsyncSession, tenant: Tenant, track: str, kind: str) -> str:
-    return file_name(ReportData(track=track, year=tenant.eval_year, school=tenant.name, campus=tenant.campus,
-                                rules=None, outcomes={}, draft=years.on_draft(session)), kind)
+    return file_name(_about(session, tenant, track), kind)
 
 
 async def filled(session: AsyncSession, tenant: Tenant, track: str) -> tuple[str, bytes, dict] | None:
@@ -130,7 +138,57 @@ async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
         "claims": {"total": total, "attached": attached, "missing": missing,
                    "folders": list(dict.fromkeys(FOLDERS[k].split("/")[0] for k in lists))},
         "checks": await _checks(session, tenant, track),
+        "best_practice": {"cover": _name(session, tenant, track, "best_practice_cover"),
+                          "values": _name(session, tenant, track, "best_practice_values")},
     }
+
+
+async def best_practice_cover(session: AsyncSession, tenant: Tenant, track: str, name_open: bool) -> tuple[str, bytes]:
+    """The 표지 of the 우수사례 보고서, the 재단's own page. ``name_open``: 학교실명 공개."""
+    mark = "open" if name_open else "closed"
+    data = _about(session, tenant, check_track(track), await load_ruleset(session, tenant, track),
+                  {f"mark.{mark}": settings()["best_practice"][mark]})
+    name = file_name(data, "best_practice_cover")
+    return name, await run_in_threadpool(report_hwpx.write, Report(data), name.removesuffix(".hwpx"), "best_practice")
+
+
+async def best_practice_values(session: AsyncSession, tenant: Tenant, track: str) -> tuple[str, bytes]:
+    """The values to write the 우수사례 from, for the whole school. Open items do not stop it: it is not submitted."""
+    check_track(track)
+    rules = await load_ruleset(session, tenant, track)
+    ctx = context_for(tenant, rules, track)
+    found = best_practice.rows(calculate(await load_data(session, tenant, rules), ctx).outcomes, ctx)
+    period = best_practice.period_of_form(tenant.eval_year)
+    lines = [
+        f"{tenant.eval_year}년 우수사례 보고서 근거 자료 · {tenant.name} ({TRACK_KO[track]})",
+        f"우수사례 대상 기간: {period} (지표 상황에 따라 조정 가능)" if period
+        else f"우수사례 대상 기간: {tenant.eval_year}년 재단 서식에서 확인하세요.",
+        "아래 값은 평가 지표의 값입니다. 지표마다 산출 기간이 우수사례 대상 기간과 다를 수 있습니다.",
+        "마감한 값입니다." if await closing_of(session, tenant) else "마감 전 값입니다. 보고서와 같은 값인지 마감 뒤에 다시 확인하세요.",
+    ]
+    return _name(session, tenant, track, "best_practice_values"), await run_in_threadpool(_values_table, lines, found)
+
+
+def _values_table(lines: list[str], found: list[best_practice.Row]) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "우수사례 근거자료"
+    for r, line in enumerate(lines, 1):
+        _put(ws.cell(r, 1), line)
+    ws["A1"].font = Font(bold=True, size=14)
+    top, thin = len(lines) + 2, Side(style="thin", color="999999")
+    for r, row in enumerate([best_practice.COLUMNS, *(astuple(f) for f in found)], top):
+        for col, (value, width) in enumerate(zip(row, VALUE_WIDTHS, strict=True), 1):
+            cell = ws.cell(r, col)
+            _put(cell, value)
+            cell.border = Border(thin, thin, thin, thin)
+            cell.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center" if width < 14 else None)
+            ws.column_dimensions[cell.column_letter].width = width
+            if r == top:
+                cell.font, cell.fill = Font(bold=True), PatternFill("solid", "DDEBF7")
+    ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = "landscape", 1, 0
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    return _saved(wb)
 
 
 async def proof_zip(session: AsyncSession, tenant: Tenant, track: str) -> tuple[str, IO[bytes], dict]:
@@ -201,12 +259,20 @@ def _index(rows: list[tuple]) -> bytes:
         for col, value in enumerate(row, 1):
             cell = ws.cell(r, col)
             if isinstance(value, str):
-                cell.value = UNWRITABLE.sub("", value)
-                cell.data_type = "s"  # a memo or a file name that begins with "=" is not a formula
+                _put(cell, value)
                 cell.alignment = Alignment(wrap_text=True, vertical="top")
             else:
                 cell.value = value
     ws.freeze_panes = "A2"
+    return _saved(wb)
+
+
+def _put(cell, text: str) -> None:
+    cell.value = UNWRITABLE.sub("", text)
+    cell.data_type = "s"  # a memo or a name that begins with "=" is not a formula
+
+
+def _saved(wb: Workbook) -> bytes:
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()

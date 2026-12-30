@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { Pill, type PillTone } from "@/components/common/pill";
+import type { Track } from "@/lib/api/ieqas";
 import { getQualitative, type QualOverview, type QualState } from "@/lib/api/qualitative";
 
 export const QUAL_LOOK: Record<QualState, { text: string; tone: PillTone }> = {
@@ -22,9 +23,9 @@ export function QualPill({ of, className }: { of: { state: QualState; needs_reas
 
 export type QualFrom = "verdict" | "report";
 
-/** 정성 실적 자료, opened on one 지표; `from` gives it the way back. */
-export function qualHref(from: QualFrom, code?: string): string {
-  return `/dashboard/qualitative?${code ? `code=${code}&` : ""}from=${from}`;
+/** 정성 실적 자료, opened on one 지표; `from` and `track` give it the way back. */
+export function qualHref(from: QualFrom, code?: string, track: Track = "new"): string {
+  return `/dashboard/qualitative?${code ? `code=${code}&` : ""}from=${from}${track === "new" ? "" : `&track=${track}`}`;
 }
 
 /** How far the six are; null until loaded, or when it could not be. */

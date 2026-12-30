@@ -29,8 +29,8 @@ export default function Page() {
 }
 
 const BACK: Record<QualFrom, { href: string; label: string }> = {
-  verdict: { href: "/dashboard/indicators?track=new", label: "← 종합 판정으로 돌아가기" },
-  report: { href: "/dashboard/report?track=new", label: "← 보고서 생성으로 돌아가기" },
+  verdict: { href: "/dashboard/indicators", label: "← 종합 판정으로 돌아가기" },
+  report: { href: "/dashboard/report", label: "← 보고서 생성으로 돌아가기" },
 };
 const TABS = [
   { key: "input", label: "입력" },
@@ -44,6 +44,7 @@ function Qualitative() {
   const params = useSearchParams();
   const from = params.get("from");
   const back = from === "verdict" || from === "report" ? BACK[from] : null;
+  const track = params.get("track") ?? "new"; // of the screen it was opened from
   const [all, setAll] = React.useState<QualOverview | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState<(typeof TABS)[number]["key"]>("input");
@@ -70,13 +71,13 @@ function Qualitative() {
     }
   }
   const pick = (next: string) =>
-    leave(() => window.history.replaceState(null, "", `?code=${next}${from ? `&from=${from}` : ""}`));
+    leave(() => window.history.replaceState(null, "", `?code=${next}${from ? `&from=${from}&track=${track}` : ""}`));
 
   return (
     <>
       {back && (
         <Link
-          href={back.href}
+          href={`${back.href}?track=${encodeURIComponent(track)}`}
           className="mb-3 inline-block rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:text-blue"
         >
           {back.label}

@@ -1,4 +1,4 @@
-"""Fills 재단's form (``ieqas/reports/{track}.hwpx``) with a report's values.
+"""Fills 재단's form (``ieqas/reports/{track}.hwpx``) with a report's values; the 표지 of the 우수사례 보고서 is another form.
 
 A .hwpx is a zip of XML. The text of the document is in ``Contents/section0.xml``; only its ``${names}`` are replaced, so
 fonts, lines and the pages the school fills in itself (신청서, 체크리스트) stay as 재단 made them.
@@ -194,15 +194,16 @@ def _about(xml: bytes, title: str, pictures: list[tuple]) -> bytes:
     return _xml(root)
 
 
-def write(report: Report, title: str) -> bytes:
+def write(report: Report, title: str, form: str = "") -> bytes:
+    """``form``: another form than the one of the report's track."""
     out = BytesIO()
-    with (zipfile.ZipFile(FORMS / f"{report.data.track}.hwpx") as form, zipfile.ZipFile(out, "w") as made):
-        root, head = (etree.fromstring(form.read(name)) for name in (SECTION, HEAD))
+    with (zipfile.ZipFile(FORMS / f"{form or report.data.track}.hwpx") as source, zipfile.ZipFile(out, "w") as made):
+        root, head = (etree.fromstring(source.read(name)) for name in (SECTION, HEAD))
         pictures = _section(root, head, report)
-        changed = {SECTION: _xml(root), HEAD: _xml(head), ABOUT: _about(form.read(ABOUT), title, pictures),
+        changed = {SECTION: _xml(root), HEAD: _xml(head), ABOUT: _about(source.read(ABOUT), title, pictures),
                    PREVIEW: title.encode()}
-        for item in form.infolist():  # in the form's order: mimetype comes first, uncompressed
-            made.writestr(item, changed[item.filename] if item.filename in changed else form.read(item),
+        for item in source.infolist():  # in the form's order: mimetype comes first, uncompressed
+            made.writestr(item, changed[item.filename] if item.filename in changed else source.read(item),
                           compress_type=item.compress_type)
         for _, name, _, content in pictures:
             made.writestr(name, content, zipfile.ZIP_STORED)

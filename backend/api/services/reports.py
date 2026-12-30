@@ -53,7 +53,7 @@ def _inputs(tenant: Tenant, track: str) -> dict[str, str]:
     return {"video30_rule": tenant.video30_rule_text or ""} if track in ("new", "survey") else {}
 
 
-async def _closing(session: AsyncSession, tenant: Tenant) -> YearClosing | None:
+async def closing_of(session: AsyncSession, tenant: Tenant) -> YearClosing | None:
     """The 마감 the year is closed with now."""
     return await session.scalar(select(YearClosing).where(
         YearClosing.tenant_id == tenant.id, YearClosing.eval_year == tenant.eval_year,
@@ -73,7 +73,7 @@ def _file(f: ReportFile, by: str | None, closed: YearClosing | None) -> dict:
 async def overview(session: AsyncSession, tenant: Tenant, track: str) -> dict:
     """The 보고서 생성 card of a track, for the 평가연도 being worked on."""
     check_track(track)
-    closed = await _closing(session, tenant)
+    closed = await closing_of(session, tenant)
     files = (await session.execute(
         select(ReportFile, User.name).outerjoin(User, User.id == ReportFile.created_by)
         .where(ReportFile.tenant_id == tenant.id, ReportFile.track == track)
@@ -98,7 +98,7 @@ async def make(session: AsyncSession, tenant: Tenant, track: str, with_cover: bo
                       draft=years.on_draft(session), cover=with_cover, **texts)
     name = file_name(data)
     content = await run_in_threadpool(report_hwpx.write, Report(data), name.removesuffix(".hwpx"))
-    closed = await _closing(session, tenant)
+    closed = await closing_of(session, tenant)
     f = ReportFile(tenant_id=tenant.id, eval_year=tenant.eval_year, track=track, is_draft=data.draft,
                    with_cover=with_cover, unfinished=data.unfinished, closing_id=closed.id if closed else None, rule_year=rules.year,
                    file_name=name, content=content, size_bytes=len(content),

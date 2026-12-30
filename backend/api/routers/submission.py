@@ -1,11 +1,13 @@
 """제출 파일 준비 (WO-31), for the 평가연도 being worked on.
 
 GET /ieqas/submission?track=…          — the state of 별첨1·2·3 and 우수사례
-PUT /ieqas/submission/{track}/checks   — "준비했음": {"checks": {"evidence": true, "best_practice": false}}
+PUT /ieqas/submission/{track}/checks   — "준비했음" of 별첨2, "제출함" of 우수사례: {"checks": {"evidence": true, "best_practice": false}}
 GET /ieqas/submission/{track}/form     — the 재단's blank workbook, as it is (별첨1)
 GET /ieqas/submission/{track}/filled   — the same workbook with SettleOn's values and 명단; logged, 409 while an item is open
 GET /ieqas/submission/{track}/evidence — the 소명 증빙 as a zip with a 목차 (별첨3); logged, it holds personal data
 GET /ieqas/submission/new/proofs       — the files of 정성 실적 자료 as a zip (별첨2 of the 신규인증); logged
+GET /ieqas/submission/{track}/best-practice/cover?name_open=true — the 표지 of the 우수사례 보고서, .hwpx
+GET /ieqas/submission/{track}/best-practice/values — the values to write it from, .xlsx; nothing about a student
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from ieqas.rules.loader import TRACK_KO
 from models import AuditLog, Tenant, User
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+HWPX = "application/hwp+zip"
 CHUNK = 1024 * 1024
 
 router = APIRouter(prefix="/ieqas/submission", tags=["submission"])
@@ -133,3 +136,23 @@ async def get_proofs(track: str, session: AsyncSession = Depends(get_db), tenant
     session.add(_audit(user, "QUALITATIVE_PROOFS_DOWNLOAD", tenant, f"정성 증빙 묶음 내려받기: 파일 {made['files']}개", made))
     await session.commit()
     return _zip(name, content)
+
+
+@router.get("/{track}/best-practice/cover")
+async def get_best_practice_cover(track: str, name_open: bool, session: AsyncSession = Depends(get_db),
+                                  tenant_id=Depends(get_current_tenant_id)) -> Response:
+    try:
+        name, content = await submission.best_practice_cover(session, await session.get(Tenant, tenant_id), track, name_open)
+    except ReportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(content, media_type=HWPX, headers=_named(name))
+
+
+@router.get("/{track}/best-practice/values")
+async def get_best_practice_values(track: str, session: AsyncSession = Depends(get_db),
+                                   tenant_id=Depends(get_current_tenant_id)) -> Response:
+    try:
+        name, content = await submission.best_practice_values(session, await session.get(Tenant, tenant_id), track)
+    except ReportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(content, media_type=XLSX, headers=_named(name))

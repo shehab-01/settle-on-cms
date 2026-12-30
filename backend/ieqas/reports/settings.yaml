@@ -4,6 +4,8 @@ file_name_new: "${school}_${year}_${track}_보고서${draft}.hwpx"  # its 정성
 workbook: "02. (${year}년_${track}_학위과정) ${school}${draft}.xlsx"  # 별첨1 with SettleOn's values: the 재단's own name
 evidence_zip: "${school}_소명증빙${draft}.zip"  # 별첨3 (WO-31)
 proof_zip: "${school}_정성증빙${draft}.zip"  # 별첨2 of the 신규인증 (WO-33)
+best_practice_cover: "${school}_${year}_우수사례_표지${draft}.hwpx"  # WO-31
+best_practice_values: "${school}_${year}_우수사례_근거자료${draft}.xlsx"
 draft: {header: "초안 · 확인용 — 제출용 값이 아닙니다", file: "_초안"}
 school_types: {univ4: 대학, college: 전문대학, grad_univ: 대학원대학}
 campuses: {main: 본교, branch: 분교}  # 대학 기준 설정
@@ -17,6 +19,12 @@ qualitative:
   missing: "[미작성: 정성 실적 자료에서 입력]"
   not_applicable: 해당사항 없음
   reason: "사유: "
+
+# 우수사례 보고서 (WO-31): 대상 기간 of the 재단's form of each 평가연도. A new year is added when its form is here.
+best_practice:
+  periods: {2026: "2025.9.1.~2026.8.31."}
+  open: "●"  # 학교실명 공개여부, as the form asks
+  closed: "×"
 
 # ${name} in a form → the 판정 기준 of the 평가연도
 rules:

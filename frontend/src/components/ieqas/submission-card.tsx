@@ -2,16 +2,20 @@
 
 import * as React from "react";
 
+import { Notice } from "@/components/common/notice";
 import { Pill } from "@/components/common/pill";
 import { SectionCard } from "@/components/common/section-card";
 import { TenantLink as Link } from "@/components/common/tenant-link";
 import { TRACK_LABEL } from "@/components/ieqas/format";
+import { qualHref } from "@/components/qualitative/state";
 import { message, Tick } from "@/components/settings/year-check";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Track } from "@/lib/api/ieqas";
 import type { QualOverview } from "@/lib/api/qualitative";
 import type { ReportFile } from "@/lib/api/reports";
 import {
+  downloadBestPracticeCover,
+  downloadBestPracticeValues,
   downloadBlankForm,
   downloadEvidenceZip,
   downloadFilledForm,
@@ -64,6 +68,7 @@ export function SubmissionCard({
   const [state, setState] = React.useState<SubmissionState | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [nameOpen, setNameOpen] = React.useState<boolean | null>(null); // 학교 실명 공개: always chosen, never assumed
   const [guide, setGuide] = React.useState<"evidence" | "sheet3" | null>(null);
 
   React.useEffect(() => {
@@ -231,11 +236,56 @@ export function SubmissionCard({
         {
           name: "우수사례 보고서",
           optional: survey,
-          state: survey ? "필요 시 제출 (실태조사는 선택)" : track === "new" ? "신규 인증은 제출 대상" : "모니터링은 제출 대상",
+          state: (
+            <>
+              {!survey && <Pill tone="red">필수</Pill>}{" "}
+              {survey ? "필요 시 제출 (실태조사는 선택)" : "미제출 시 미신청으로 간주될 수 있습니다"}
+              <span className="block text-[11.5px] text-slate-500">
+                본문은 담당자가 한글에서 씁니다. 참고할 실적은{" "}
+                <Link href={qualHref("report", undefined, track)} className={linkClass}>
+                  정성 실적 자료
+                </Link>
+                에 있습니다.
+              </span>
+              <fieldset className="mt-1 flex flex-wrap items-center gap-x-3 text-[11.5px]">
+                <legend className="float-left mr-3 text-slate-500">표지의 학교 실명 공개 여부</legend>
+                {[true, false].map((open) => (
+                  <label key={String(open)} className="flex items-center gap-1">
+                    <input
+                      type="radio"
+                      name="name-open"
+                      checked={nameOpen === open}
+                      onChange={() => setNameOpen(open)}
+                    />
+                    {open ? "공개" : "비공개"}
+                  </label>
+                ))}
+              </fieldset>
+            </>
+          ),
           action: (
-            <Tick checked={state.checks.best_practice} disabled={busy} onChange={(on) => tick("best_practice", on)}>
-              {survey ? "제출함" : "준비했음"}
-            </Tick>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy || nameOpen === null}
+                title={nameOpen === null ? "학교 실명 공개 여부를 먼저 고르세요" : undefined}
+                onClick={() => nameOpen !== null && run(() => downloadBestPracticeCover(state, nameOpen), "표지를 만들지 못했습니다.")}
+                className={plain}
+              >
+                표지 만들기
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => run(() => downloadBestPracticeValues(state), "내려받지 못했습니다.")}
+                className={plain}
+              >
+                근거 자료 받기
+              </button>
+              <Tick checked={state.checks.best_practice} disabled={busy} onChange={(on) => tick("best_practice", on)}>
+                제출함
+              </Tick>
+            </div>
           ),
         },
       ]
@@ -246,6 +296,9 @@ export function SubmissionCard({
       <p className="text-[12px] font-medium text-slate-500">
         재단에 내는 파일의 준비 상태만 보여 줍니다. 지표 값과 판정은 종합 판정에서 봅니다.
       </p>
+      {state && !survey && !state.checks.best_practice && (
+        <Notice tone="warn">우수사례 보고서가 아직 제출 확인되지 않았습니다. 필수 서류입니다.</Notice>
+      )}
       {!state && !error && <p className="mt-3 text-[12px] font-medium text-slate-400">불러오는 중…</p>}
       <ul className="mt-2 divide-y divide-slate-100">
         {rows.map((r) => (
