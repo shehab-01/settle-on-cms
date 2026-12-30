@@ -115,7 +115,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SheetContent side="left" className="w-[300px] gap-0 p-0">
           <SheetTitle className="sr-only">메뉴</SheetTitle>
           <div className="flex h-full">
-            <PrimarySidebar onNavigate={() => setMobileNavOpen(false)} />
+            <PrimarySidebar idPrefix="nav-sheet" onNavigate={() => setMobileNavOpen(false)} />
             {activeGroup && (
               <SecondarySidebar
                 group={activeGroup}
