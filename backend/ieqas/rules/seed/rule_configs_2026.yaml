@@ -191,7 +191,7 @@ rules:
   - {mapping_key: "TUITION.제외.대학원만", indicator: VERDICT_AREA_MIN, tracks: [new], school_types: [univ4], variant: grad_only_a, comparator: gte, value: 2, unit: 개, source: "편람 p.19 (등록금 제외 시 전략·선발 영역 2개 모두 충족)"}
   - {mapping_key: "VERDICT.모니터링", indicator: VERDICT_CORE_MIN, tracks: [monitoring], school_types: ["*"], comparator: gte, value: 3, unit: 개, source: "편람 p.25 (핵심 4개 중 3개)"}
   - {mapping_key: "VERDICT.실태조사", indicator: VERDICT_POOR_MIN, tracks: [survey], school_types: ["*"], comparator: gte, value: 3, unit: 개, outcome: poor, source: "편람 p.103 (핵심 5개 중 3개 이상 부실)"}
-  - {mapping_key: "VERDICT.언어3조건", indicator: VERDICT_LANG_CONDITIONS, tracks: [new], school_types: ["*"], comparator: gte, value: 3, unit: 개, source: "편람 p.18~19", status: "확정(졸업요건 규정은 정성 입력, Phase 1-B)"}
+  - {mapping_key: "VERDICT.언어3조건", indicator: VERDICT_LANG_CONDITIONS, tracks: [new], school_types: ["*"], comparator: gte, value: 3, unit: 개, source: "편람 p.18~19", status: "확정(졸업요건 규정은 정성 실적 자료에서 서술)"}
 
   # ───────────── 소명 공통 (WO-08) ─────────────
   # Which 소명 유형 of each indicator need 증빙 (WO-R1): all, none, or their numbers ("1,2,3": the code of a 언어·중도탈락

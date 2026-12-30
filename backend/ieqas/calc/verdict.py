@@ -185,7 +185,7 @@ def _compute(outcomes: dict[str, Staged | None], ctx: CalcContext) -> VerdictOut
     # 신규인증
     singles = [_item(k, outcomes.get(k)) for k in (Indicator.TUITION, Indicator.LAW_EDU, Indicator.DROPOUT)]
     quantitative = {i.key: i for i in singles}
-    graduation_rule = VerdictItem("graduation_rule", "졸업요건 언어능력 학교 규정", PENDING, notes=["정성 입력 (Phase 1-B)"])
+    graduation_rule = VerdictItem("graduation_rule", "졸업요건 언어능력 학교 규정", PENDING, notes=["정성 실적 자료에서 서술"])
     quantitative["language"] = _combine("language", "유학생 공인 언어능력 (3조건)", [*lang_parts, graduation_rule],
                                         rules.get("VERDICT_LANG_CONDITIONS"))
     areas = []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,8 @@ from openpyxl import Workbook
 from sqlalchemy import select
 
 from api.services import closing, past_results
+from ieqas.qualitative import CODES
+from models import QualitativeText
 from models.foundation import AuditLog
 from tests.test_year_closing_db import closable
 from tests.test_year_draft_db import NEXT, START
@@ -131,8 +134,12 @@ def test_a_year_with_its_own_data(run_db) -> None:
 
             await upload(client, "student-info", STUDENT_HEADERS, [student_row("202500001")], PAST)
             row = (await history(client))[2025]
-            assert (row["state"], row["track"], row["core"], row["values"]) == ("input", "new", None, [])
+            assert (row["state"], row["track"], row["core"], row["values"]) == ("input", "new", "정성 실적 대기", [])
             assert row["verdict"] != "충족"
+            session.add_all(QualitativeText(tenant_id=tenant.id, eval_year=2025, code=code, doc={}, not_applicable=True,
+                                            na_reason="없음", done_at=datetime.now(timezone.utc)) for code in CODES)
+            await session.flush()
+            assert (await history(client))[2025]["core"] == "정성 실적 완료"
             r = (await send(client, typed)).json()
             assert r["imported"] == 0 and "넣을 필요가 없습니다" in r["errors"][0]["message"]
 

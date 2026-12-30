@@ -1,15 +1,18 @@
 "use client";
 
+import * as React from "react";
 import { usePathname } from "next/navigation";
-import { ChevronRight, ShieldCheck } from "lucide-react";
+import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
 
 import {
   primaryNav,
   activeGroupFromPath,
   type PrimaryItem,
   type PhaseBadge,
+  type PrimarySection,
 } from "@/config/navigation";
 import { TenantLink as Link } from "@/components/common/tenant-link";
+import { setNavGroup, showNavGroup, useNavGroups } from "@/lib/nav-groups";
 import { splitTenantPath } from "@/lib/tenant-path";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +28,37 @@ function PhaseBadgePill({ badge }: { badge: PhaseBadge }) {
     >
       {badge.text}
     </span>
+  );
+}
+
+/** The name of a section: a button when the section opens and closes (WO-34, 1), else a plain heading. */
+function SectionHead({ section, open, first }: { section: PrimarySection; open: boolean; first: boolean }) {
+  const { group, label, badge } = section;
+  if (group) {
+    return (
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setNavGroup(group.id, !open)}
+        className="mt-1.5 flex w-full items-center px-[18px] py-[9px] text-left text-[11.5px] font-bold text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700"
+      >
+        {label}
+        <ChevronDown
+          className={cn("ml-auto size-[13px] shrink-0 text-slate-400 transition-transform", !open && "-rotate-90")}
+        />
+      </button>
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "px-[18px] pb-[7px] pt-4 text-[10px] font-bold uppercase tracking-[.08em] text-slate-400",
+        first && "pt-0.5",
+      )}
+    >
+      {label}
+      {badge && <PhaseBadgePill badge={badge} />}
+    </div>
   );
 }
 
@@ -45,22 +79,22 @@ export function PrimarySidebar({ onNavigate }: PrimarySidebarProps) {
     return false;
   }
 
+  // the group of the page on the screen opens by itself; it can still be closed
+  const opened = useNavGroups();
+  const isOpen = ({ group }: PrimarySection) => !group || (opened[group.id] ?? group.open);
+  const here = primaryNav.find((s) => s.items.some(isItemActive))?.group?.id;
+  React.useEffect(() => {
+    if (here) showNavGroup(here);
+  }, [here, base]);
+
   return (
     <nav className="h-full w-[13rem] shrink-0 overflow-y-auto border-r border-slate-200 bg-white py-[14px]">
       {primaryNav.map((section, si) => (
         <div key={section.label}>
           {section.divider && <div className="mx-[18px] my-[10px] h-px bg-slate-100" />}
-          <div
-            className={cn(
-              "px-[18px] pb-[7px] pt-4 text-[10px] font-bold uppercase tracking-[.08em] text-slate-400",
-              si === 0 && "pt-0.5",
-            )}
-          >
-            {section.label}
-            {section.badge && <PhaseBadgePill badge={section.badge} />}
-          </div>
+          <SectionHead section={section} open={isOpen(section)} first={si === 0} />
 
-          {section.items.map((item) => {
+          {isOpen(section) && section.items.map((item) => {
             const active = isItemActive(item);
 
             if (item.type === "cert") {

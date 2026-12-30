@@ -119,6 +119,15 @@ def _settled(texts: dict[str, QualitativeText]) -> int:
     return sum(_state(texts.get(code), 0) in SETTLED for code in CODES)
 
 
+async def settled_by_year(session: AsyncSession, tenant_id: uuid.UUID) -> dict[int, int]:
+    """평가연도 → how many of the 지표 are 완료 or 해당없음 (a change takes ``done_at`` back, so it is enough)."""
+    rows = await session.execute(
+        select(QualitativeText.eval_year, func.count()).where(
+            QualitativeText.tenant_id == tenant_id, QualitativeText.code.in_(CODES), QualitativeText.done_at.is_not(None))
+        .group_by(QualitativeText.eval_year).execution_options(all_years=True))
+    return {year: count for year, count in rows}
+
+
 async def unfinished(session: AsyncSession, tenant: Tenant) -> int:
     """How many of the 지표 are neither 완료 nor 해당없음."""
     return len(CODES) - _settled(await _texts(session, tenant))

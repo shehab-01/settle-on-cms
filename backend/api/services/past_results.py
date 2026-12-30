@@ -18,8 +18,10 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.services.qualitative import settled_by_year
 from api.services.upload_schemas import normalize_header
 from api.services.years import overview
+from ieqas.qualitative import CODES as QUALITATIVE
 from models.domain import Student
 from models.foundation import Tenant
 from models.ieqas import VerdictResult
@@ -277,13 +279,16 @@ async def results(session: AsyncSession, tenant_id, *years: int) -> dict[int, di
     return found
 
 
-def _core(verdict: VerdictResult | None) -> str | None:
+def _core(verdict: VerdictResult | None, written: int) -> str | None:
+    """``written``: how many 정성 지표 of the year are 완료 or 해당없음."""
     counts = (verdict.detail or {}).get("counts") if verdict else None
     if counts and verdict.track == "monitoring":
         return f"{counts.get('good', 0)} / {counts.get('of', 4)}"
     if counts and verdict.track == "survey":
         return f"부실 {counts.get('poor', 0)} / {counts.get('of', 5)}"
-    return None  # 신규 인증 is judged by 평가영역, not by a number of 핵심 지표
+    if verdict and verdict.track == "new":  # judged by 평가영역, not by a number of 핵심 지표 (WO-34, 3)
+        return "정성 실적 완료" if written == len(QUALITATIVE) else "정성 실적 대기"
+    return None
 
 
 async def verdict_history(session: AsyncSession, tenant_id) -> list[dict]:
@@ -294,6 +299,7 @@ async def verdict_history(session: AsyncSession, tenant_id) -> list[dict]:
     verdicts = {v.eval_year: v for v in await session.scalars(select(VerdictResult).where(
         VerdictResult.tenant_id == tenant_id, VerdictResult.course_type == course)) if v.eval_year in filled}
     typed = await results(session, tenant_id)
+    written = await settled_by_year(session, tenant_id)
     rows = {}
     for y in school["years"]:
         if y["state"] == "not_started":
@@ -305,8 +311,8 @@ async def verdict_history(session: AsyncSession, tenant_id) -> list[dict]:
         if y["state"] == "draft":
             label, tone = "확인용", "slate"
         rows[y["year"]] = {"year": y["year"], "track": y["track"], "verdict": label, "tone": tone,
-                           "core": None if y["state"] == "draft" else _core(verdict), "state": y["state"],
-                           "closed": y["closed"], "values": []}
+                           "core": None if y["state"] == "draft" else _core(verdict, written.get(y["year"], 0)),
+                           "state": y["state"], "closed": y["closed"], "values": []}
     for year, entry in typed.items():
         said = {"verdict": entry["verdict"], "tone": TYPED_VERDICTS.get(entry["verdict"], "slate"),
                 "values": entry["values"]}

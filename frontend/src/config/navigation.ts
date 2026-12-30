@@ -28,8 +28,12 @@ export type PrimaryItem =
   | { type: "group"; id: CertGroupId; label: string; basePath: string }
   | { type: "locked"; label: string; badge?: string };
 
+export type NavGroupId = "cert" | "students" | "reports" | "data" | "settings";
+
 export type PrimarySection = {
   label: string;
+  /** a group that opens and closes (WO-34, 1), and how it is on the first visit; without it the label is a plain heading */
+  group?: { id: NavGroupId; open: boolean };
   badge?: PhaseBadge;
   /** render a hairline divider above this section (the `.ndiv` in the HTML) */
   divider?: boolean;
@@ -57,6 +61,7 @@ export const primaryNav: PrimarySection[] = [
   },
   {
     label: "인증관리",
+    group: { id: "cert", open: true },
     items: [
       // wireframe v2 order (WO v2.3): track verdict, then the 핵심 indicators, illegal stay last (참고용)
       { type: "link", label: "트랙별 종합 판정", href: "/dashboard/indicators" },
@@ -72,6 +77,7 @@ export const primaryNav: PrimarySection[] = [
   },
   {
     label: "학생관리",
+    group: { id: "students", open: false },
     items: [
       { type: "link", label: "학생 명단", href: "/dashboard/students" },
       { type: "group", id: "visa", label: "비자 관리", basePath: "/dashboard/visa" },
@@ -79,11 +85,8 @@ export const primaryNav: PrimarySection[] = [
     ],
   },
   {
-    label: "운영관리",
-    items: [{ type: "group", id: "operations", label: "운영센터", basePath: "/dashboard/operations" }],
-  },
-  {
     label: "보고서", // WO-33, 7-1
+    group: { id: "reports", open: true },
     items: [
       { type: "link", label: "정성 실적 자료", href: "/dashboard/qualitative" },
       { type: "link", label: "보고서 생성", href: "/dashboard/report" },
@@ -91,6 +94,7 @@ export const primaryNav: PrimarySection[] = [
   },
   {
     label: "데이터관리",
+    group: { id: "data", open: false },
     items: [
       { type: "link", label: "엑셀 업로드", href: "/dashboard/upload" },
       { type: "link", label: "보완 입력", href: "/dashboard/supplement" },
@@ -99,9 +103,11 @@ export const primaryNav: PrimarySection[] = [
   },
   {
     label: "설정",
+    group: { id: "settings", open: false },
     items: [
       { type: "link", label: "대학 기준 설정", href: "/dashboard/settings" },
       { type: "link", label: "사용자 관리", href: "/dashboard/users" },
+      { type: "group", id: "operations", label: "운영센터", basePath: "/dashboard/operations" },
     ],
   },
   {

@@ -21,6 +21,7 @@ import officialText from "@/data/official-text.json";
 import type { IndicatorDetail, LawAttendance, LawProgram, Stage } from "@/lib/api/ieqas";
 import { updateTenantConfig, type TenantConfig } from "@/lib/api/tenant";
 import { basisTexts } from "@/lib/eval-year";
+import { cn } from "@/lib/utils";
 import { useClosedYear, useYear } from "@/stores/year-store";
 
 type Detail = IndicatorDetail<never>;
@@ -140,7 +141,11 @@ function LeaversToggle({ config, onSaved }: { config: TenantConfig | null; onSav
   );
 }
 
-/** The B-1 program table of one stage: 재학생수 ① once, 참여학생수 per program, 소계 ② de-duplicated. */
+/** The form has this many program rows (B-1 E12:E16). */
+const FORM_ROWS = 5;
+
+/** The B-1 program table of one stage, in the form's shape (WO-34, 5): 구분 and 재학생수 ① each one cell beside all rows,
+ * 참여학생수 per program, 소계 ② de-duplicated. The same rows before and after 소명. */
 function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
   const programs = detail.programs ?? [];
   const attendance = detail.attendance ?? [];
@@ -156,6 +161,26 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
   const enrolled = stage.cells.enrolled;
   const leavers = detail.excluded_leavers?.length ?? 0;
   const cell = "border border-slate-200 px-2.5 py-1.5";
+  type Line = { key: string; name: React.ReactNode; count: React.ReactNode; input?: boolean };
+  const lines: Line[] = programs.map((p) => ({
+    key: p.program_id,
+    name: (
+      <>
+        {p.name}
+        {!p.qualifies && <span className="ml-2 text-[10.5px] font-bold text-red">인정 안 됨: {p.reasons.join(", ")}</span>}
+      </>
+    ),
+    count: p.qualifies ? fmtInt(shownCount(p)) : "—",
+    input: true,
+  }));
+  if (programs.length === 0) lines.push({ key: "none", name: <span className="text-slate-400">운영현황(양식 9) 없음</span>, count: "" });
+  if (direct > 0 && placedOn === null) {
+    lines.push({ key: "direct", name: "소명 인정 (입학 전 이수 · 사회통합프로그램 · 조기적응프로그램)", count: fmtInt(direct) });
+  }
+  // the 소명 line of the 소명 후 table is a blank row in the other one, so both have the same rows
+  const claimLine = Number(detail.after.detail.direct_claims ?? 0) > 0 && !detail.after.detail.direct_program ? 1 : 0;
+  const rows = Math.max(FORM_ROWS, programs.length + claimLine);
+  while (lines.length < rows) lines.push({ key: `blank${lines.length}`, name: "\u00a0", count: "", input: true });
   return (
     <table className="w-full min-w-max border-collapse text-[11.5px]">
       <thead className="bg-slate-50 text-slate-500">
@@ -163,50 +188,31 @@ function ProgramTable({ detail, stage }: { detail: Detail; stage: Stage }) {
           <th className={`${cell} text-left font-bold`}>1) 구분</th>
           <th className={`${cell} text-left font-bold`}>2) 교육프로그램명</th>
           <th className={`${cell} text-right font-bold`}>3) 선택 기준일 재학생수(명) ①</th>
-          <th className={`${cell} text-right font-bold`}>4) 참여학생수(명)</th>
+          <th className={`${cell} text-right font-bold`}>4) 참여학생수(명) ②</th>
         </tr>
       </thead>
       <tbody>
-        {programs.length === 0 && (
-          <tr>
-            <td className={cell}>평가대상 기준시점</td>
-            <td className={`${cell} text-slate-400`}>운영현황(양식 9) 없음</td>
-            <td className={`${cell} text-right font-bold tabular-nums`}>{fmtInt(enrolled)}</td>
-            <td className={cell} />
-          </tr>
-        )}
-        {programs.map((p, i) => (
-          <tr key={p.program_id}>
-            <td className={cell}>{i === 0 ? "평가대상 기준시점" : ""}</td>
-            <td className={`${cell} bg-amber-lt font-semibold text-slate-800`}>
-              {p.name}
-              {!p.qualifies && <span className="ml-2 text-[10.5px] font-bold text-red">인정 안 됨: {p.reasons.join(", ")}</span>}
-            </td>
-            <td className={`${cell} text-right font-bold tabular-nums`}>
-              {i === 0 ? (
-                <>
-                  {fmtInt(enrolled)}
-                  {leavers > 0 && <span className="ml-1 text-[10.5px] font-semibold text-slate-400">(기준시점 후 {leavers}명 제외)</span>}
-                </>
-              ) : (
-                ""
-              )}
-            </td>
-            <td className={`${cell} bg-amber-lt text-right font-bold tabular-nums`}>{p.qualifies ? fmtInt(shownCount(p)) : "—"}</td>
+        {lines.map((line, i) => (
+          <tr key={line.key}>
+            {i === 0 && (
+              <td rowSpan={lines.length + 1} className={`${cell} bg-slate-50 font-semibold text-slate-700`}>
+                평가대상 기준시점
+              </td>
+            )}
+            <td className={cn(cell, "font-semibold text-slate-800", line.input && "bg-amber-lt")}>{line.name}</td>
+            {i === 0 && (
+              <td rowSpan={lines.length + 1} className={`${cell} text-right font-bold tabular-nums`}>
+                {fmtInt(enrolled)}
+                {leavers > 0 && (
+                  <span className="block text-[10.5px] font-semibold text-slate-400">(기준시점 후 {leavers}명 제외)</span>
+                )}
+              </td>
+            )}
+            <td className={cn(cell, "text-right font-bold tabular-nums", line.input && "bg-amber-lt")}>{line.count}</td>
           </tr>
         ))}
-        {direct > 0 && placedOn === null && (
-          <tr>
-            <td className={cell} />
-            <td className={`${cell} font-semibold text-slate-800`}>소명 인정 (입학 전 이수 · 사회통합프로그램 · 조기적응프로그램)</td>
-            <td className={cell} />
-            <td className={`${cell} text-right font-bold tabular-nums`}>{fmtInt(direct)}</td>
-          </tr>
-        )}
         <tr className="bg-slate-50">
-          <td className={cell} />
-          <td className={`${cell} font-bold text-slate-700`}>소계 ②</td>
-          <td className={cell} />
+          <td className={`${cell} font-bold text-slate-700`}>소계</td>
           <td className={`${cell} text-right font-extrabold tabular-nums`}>
             {fmtInt(participants)}
             {total > participants && (

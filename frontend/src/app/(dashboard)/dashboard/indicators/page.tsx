@@ -153,17 +153,23 @@ function Verdicts() {
   );
 }
 
-function VerdictBanner({ verdict, children }: { verdict: Verdict; children?: React.ReactNode }) {
+function VerdictBanner({ verdict, qual }: { verdict: Verdict; qual?: QualOverview | null }) {
   const d = verdict.detail;
   const summary = verdictSummary(verdict);
+  const written = qual ? `정성 실적 ${qual.settled} / ${qual.total}` : null;
+  const held = verdict.verdict === "on_hold" && written; // one pill for both (WO-34, 3)
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4">
       <div className="text-[12.5px] font-semibold text-slate-600">{summary}</div>
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone={VERDICT_TONE[verdict.verdict]} className="px-3 py-1 text-[12.5px]">
-          {d.label}
+          {held ? `판정 보류: ${written} · 위원회 심의` : d.label}
         </Pill>
-        {children}
+        {written && !held && (
+          <Pill tone="blue" className="px-3 py-1 text-[12.5px]">
+            {written}
+          </Pill>
+        )}
       </div>
     </div>
   );
@@ -495,7 +501,7 @@ function areaCounts(area: VerdictArea, qual: QualOverview | null): string {
   const texts = area.subs.filter((s) => QUALITATIVE.has(s.code));
   const numbers = area.subs.length - texts.length;
   const written = texts.filter((s) => ["done", "na"].includes(qual?.indicators.find((i) => i.sub === s.code)?.state ?? ""));
-  return `정량 충족 ${area.good} / ${numbers} · 정성 입력 ${qual ? written.length : "—"} / ${texts.length}`;
+  return `정량 충족 ${area.good} / ${numbers} · 정성 실적 ${qual ? written.length : "—"} / ${texts.length}`;
 }
 
 function NewTrack({ verdict }: { verdict: Verdict }) {
@@ -510,13 +516,7 @@ function NewTrack({ verdict }: { verdict: Verdict }) {
   ];
   return (
     <>
-      <VerdictBanner verdict={verdict}>
-        {qual && (
-          <Pill tone="blue" className="px-3 py-1 text-[12.5px]">
-            정성 {qual.settled} / {qual.total} 입력
-          </Pill>
-        )}
-      </VerdictBanner>
+      <VerdictBanner verdict={verdict} qual={qual} />
       <div className="mb-4 grid grid-cols-1 gap-3 xl:grid-cols-3">
         {areas.map((a) => {
           return (
@@ -624,7 +624,7 @@ function NewTrack({ verdict }: { verdict: Verdict }) {
           </Link>
         </div>
         <div className="mt-2 text-[11px] font-medium leading-[1.6] text-slate-500">
-          졸업요건 서술은 신규인증 보고서 Ⅲ-2 공인 언어능력(공통)에 들어갑니다. 정성 입력은 판정에 직접 반영되지 않고
+          졸업요건 서술은 신규인증 보고서 Ⅲ-2 공인 언어능력(공통)에 들어갑니다. 정성 실적은 판정에 직접 반영되지 않고
           위원회 심의 자료가 됩니다.
         </div>
       </div>
